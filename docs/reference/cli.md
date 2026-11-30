@@ -7,28 +7,28 @@ Exit codes: `0` clean, `1` findings or failed checks, `2` usage or environment e
 ## `suspect`
 
 ```text
-OpenAPI/Arazzo/Overlay toolkit
+OpenAPI, Arazzo, and Overlay toolkit: validate, lint, test, mock, and generate SDKs
 
 Usage: suspect <COMMAND>
 
 Commands:
   check     Run every check the editor runs; exit 1 when an error-severity finding remains
   validate  Validate document structure and semantics: `check` with the validation checks
-  lint      Run spectral-style, markdown and TypeScript rules: `check` with the lint checks
+  lint      Run Spectral-compatible, Markdown, and TypeScript rules: `check` with the lint checks
   fmt       Re-emit a document in canonical JSON/YAML form
   bundle    Bundle a document and its `$ref` closure into one file
   upgrade   Upgrade Swagger 2.0 documents to OpenAPI 3.1
   stats     Structural counts and the `$ref` census for a document
   overlay   Apply, explain, or synthesize (`diff`) Overlay 1.0/1.1 documents
-  diff      Compare two documents or revisions: structure, breaks, impact, SDKs, routes
+  diff      Compare two documents or revisions: structure, breaking changes, impact, SDKs, routes
   gen       Generate docs, SDKs, stubs, contracts, and applications from a spec
   test      Run workflows, stateful sequences, fuzzing, load, or replay against a server
   traffic   Serve, record, and analyze HTTP traffic
   release   Plan, publish, and automate SDK releases
   project   Build and check a suspect project from one manifest
-  ci        Run validate, contract, breaking, codegen, and tests across every project in a workspace as one gate
+  ci        Run check, contract, breaking, codegen, and test stages across every project in a workspace as one gate
   why       Trace a validation failure to its origin: source location, git blame, and whether recorded traffic ever passed it
-  rules     Run TS/JS custom rules (Bun sidecar) over documents
+  rules     Run TypeScript/JavaScript custom rules on Bun over documents
   config    Show the configuration in effect, or with `--explain` every setting and where its value came from
   auth      Manage and verify credentials for the testing flows
   acquire   Acquire a hash-pinned document closure or verify its offline cache
@@ -66,7 +66,7 @@ Options:
       --min-severity <MIN_SEVERITY>
           Report only findings at or above this severity (default: hint, or `lint.min_severity`) [possible values: hint, info, warning, error]
       --strict-format
-          Assert JSON-Schema `format` keywords (`validate.strict_format`)
+          Assert JSON Schema `format` keywords (`validate.strict_format`)
       --reference-allowlist <REFERENCE_ALLOWLIST>
           JSON array of absolute document paths; deny every unlisted reference load
       --baseline <FILE>
@@ -93,7 +93,7 @@ Options:
       --reference-allowlist <REFERENCE_ALLOWLIST>
           JSON array of absolute document paths; deny every unlisted reference load
       --strict-format
-          Assert JSON-Schema `format` keywords (RFC 2020-12 makes them annotations by default; this validates declared formats)
+          Assert JSON Schema `format` keywords (JSON Schema 2020-12 makes them annotations by default; this validates declared formats)
       --format <FORMAT>
           Output format for the finding list [default: text] [possible values: text, json, sarif, junit]
   -h, --help
@@ -103,7 +103,7 @@ Options:
 ## `suspect lint`
 
 ```text
-Run spectral-style, markdown and TypeScript rules: `check` with the lint checks
+Run Spectral-compatible, Markdown, and TypeScript rules: `check` with the lint checks
 
 Usage: suspect lint [OPTIONS] <PATHS>...
 
@@ -111,7 +111,7 @@ Arguments:
   <PATHS>...  Documents to lint
 
 Options:
-      --ruleset <RULESET>            Ruleset document (default: built-in spectral ruleset)
+      --ruleset <RULESET>            Ruleset document (default: built-in Spectral ruleset)
       --min-severity <MIN_SEVERITY>  Report only findings at or above this severity (default: hint, or `lint.min_severity` from `.suspect.yaml`) [possible values: hint, info, warning, error]
       --format <FORMAT>              Output format for the finding list [default: text] [possible values: text, json, sarif, junit]
   -h, --help                         Print help (see more with '--help')
@@ -252,7 +252,7 @@ Options:
 ## `suspect diff`
 
 ```text
-Compare two documents or revisions: structure, breaks, impact, SDKs, routes
+Compare two documents or revisions: structure, breaking changes, impact, SDKs, routes
 
 Usage: suspect diff <COMMAND>
 
@@ -362,14 +362,14 @@ Usage: suspect gen <COMMAND>
 
 Commands:
   docs       Generate API reference docs (HTML, Markdown, or a SvelteKit site)
-  sdk        Generate a source-selected native SDK package
+  sdk        Generate a native SDK package from an OpenAPI document
   stubs      Generate typed server stubs from an OpenAPI document
   contract   Emit or verify a machine-readable contract package
   terraform  Generate a Terraform provider through explicit lifecycle mappings and the generated Go SDK
   cli        Generate a Go/Cobra API CLI application over its own embedded generated Go SDK
   mcp        Generate a TypeScript stdio MCP server over its own embedded generated TypeScript SDK
   template   Render custom template manifests (or the `docs-md` starter preset) from an OpenAPI document
-  session    Persistent canonical SDK generation with readonly preview and watch mode
+  session    Incremental multi-target SDK generation with read-only preview and watch mode
   bridge     Run the live contract bridge: watch the spec and emit regeneration plans, evolution proposals, and reconciliation conflicts
   profiles   List the native SDK or application profiles available in this CLI build
   admission  Run the generation admission layer over documents without generating
@@ -399,7 +399,7 @@ Options:
 ## `suspect gen sdk`
 
 ```text
-Generate a source-selected native SDK package
+Generate a native SDK package from an OpenAPI document
 
 Usage: suspect gen sdk [OPTIONS] [SPEC]
 
@@ -588,7 +588,7 @@ Options:
 ## `suspect gen session`
 
 ```text
-Persistent canonical SDK generation with readonly preview and watch mode
+Incremental multi-target SDK generation with read-only preview and watch mode
 
 Usage: suspect gen session [OPTIONS] --config <CONFIG>
 
@@ -597,8 +597,8 @@ Options:
   -o, --output <DIR>               Owned output root [default: sdk-out]
       --watch                      Preserve a process/session across input and configuration changes
       --check                      Check disk drift and conflicts without writing
-      --preview                    Return complete generated contents as readonly preview artifacts
-      --format <FORMAT>            Human-readable status or versioned newline-delimited JSON records (`ndjson`; `json` is accepted) [default: text] [possible values: text, ndjson]
+      --preview                    Return complete generated contents as read-only preview artifacts
+      --format <FORMAT>            Human-readable status (`text`) or versioned newline-delimited JSON records (`ndjson`) [default: text] [possible values: text, ndjson]
       --interval-ms <INTERVAL_MS>  Content-fingerprint polling interval, in milliseconds. 50ms keeps perceived refresh latency low; a poll hashes only the closure's bytes, so the cost is negligible next to any real change [default: 50]
   -h, --help                       Print help (see more with '--help')
 ```
@@ -763,7 +763,7 @@ Options:
       --seed <SEED>                 RNG seed for reproducible scenario selection, pools and jitter
       --jitter <JITTER>             Inter-arrival jitter: deterministic spacing or a Poisson process [default: none] [possible values: none, poisson]
       --format <FORMAT>             Event stream format: human lines or one JSON object per line [default: text] [possible values: text, ndjson]
-      --report-interval <DURATION>  Seconds between progress snapshots; overrides the profile
+      --report-interval <DURATION>  Interval between progress snapshots (for example `5s`); overrides the profile
       --grace <DURATION>            How long to wait for in-flight users after the last phase
       --timeout <DURATION>          Per-request timeout; overrides the profile
       --http1                       Disable HTTP/2 negotiation
@@ -801,7 +801,7 @@ Serve, record, and analyze HTTP traffic
 Usage: suspect traffic <COMMAND>
 
 Commands:
-  gateway  Serve a spec as a mock, or proxy/validate/record against an upstream, or replay a recorded cassette
+  gateway  Serve a spec as a mock or scripted scenario, proxy/validate/record against an upstream, or replay a recorded cassette
   drift    Cross-reference recorded traffic against the spec: endpoints the traffic exercised that the spec does not declare, undeclared query parameters, and declared operations the traffic never touched
   har      Export recorded traffic as an HTTP Archive (HAR 1.2) — the interchange format profiling and debugging tools read. Accepts a Suspect Cassette or a Suspect Journal
   help     Print this message or the help of the given subcommand(s)
@@ -813,19 +813,19 @@ Options:
 ## `suspect traffic gateway`
 
 ```text
-Serve a spec as a mock, or proxy/validate/record against an upstream, or replay a recorded cassette
+Serve a spec as a mock or scripted scenario, proxy/validate/record against an upstream, or replay a recorded cassette
 
 Usage: suspect traffic gateway [OPTIONS] <SPEC>
 
 Arguments:
-  <SPEC>  Entry OpenAPI document (mock/validate/record) or ignored (replay)
+  <SPEC>  Entry OpenAPI document (required for mock/proxy/validate/record; ignored for replay/scenario)
 
 Options:
   -p, --port <PORT>                  TCP port to bind on 127.0.0.1 (`0` picks a free port). The bound address is printed on stderr once the gateway can serve. Default: `gateway.port`, else 8080
       --mode <MODE>                  Operating mode. Default: `gateway.mode`, else `mock` [possible values: mock, proxy, validate, record, replay, scenario]
       --scenario <FILE>              Scenario mode: JSON file of scripted steps (`{"steps": [{"method", "path_suffix", "status", "body"}]}`)
       --upstream <URL>               Upstream base URL for proxy/validate/record modes (default: `gateway.upstream`)
-      --cassette <CASSETTE>          Cassette path for record output
+      --cassette <CASSETTE>          Cassette path for record output or replay input
       --enforce                      Reject a request that breaks the contract instead of serving it: in `validate` mode with `400` before it reaches the upstream, in `mock` mode with the rejection the operation declares (`400` when it declares none)
       --delay-ms <DELAY_MS>          Fault injection: delay in milliseconds [default: 0]
       --delay-pct <DELAY_PCT>        Fault injection: percent of requests delayed [default: 0]
@@ -945,7 +945,7 @@ Usage: suspect project <COMMAND>
 Commands:
   init   Write a starter `suspect.project.json` in the given directory
   check  Validate the manifest and every declared input
-  build  Execute the build pipeline: overlays → publish → profiles → validate → docs → tests
+  build  Execute the build pipeline: overlays → publish → profiles → check → contract → docs → codegen → tests
   help   Print this message or the help of the given subcommand(s)
 
 Options:
@@ -981,7 +981,7 @@ Options:
 ## `suspect project build`
 
 ```text
-Execute the build pipeline: overlays → publish → profiles → validate → docs → tests
+Execute the build pipeline: overlays → publish → profiles → check → contract → docs → codegen → tests
 
 Usage: suspect project build [OPTIONS]
 
@@ -994,7 +994,7 @@ Options:
 ## `suspect ci`
 
 ```text
-Run validate, contract, breaking, codegen, and tests across every project in a workspace as one gate
+Run check, contract, breaking, codegen, and test stages across every project in a workspace as one gate
 
 Usage: suspect ci [OPTIONS] [ROOT]
 
@@ -1033,7 +1033,7 @@ Options:
 ## `suspect rules`
 
 ```text
-Run TS/JS custom rules (Bun sidecar) over documents
+Run TypeScript/JavaScript custom rules on Bun over documents
 
 Usage: suspect rules <COMMAND>
 
@@ -1270,7 +1270,7 @@ Options:
 
 | Command | Status | Meaning |
 |---|---|---|
-| `suspect check` | `0`, `1`, `2` | 1: an error-severity finding remains after policy and the baseline; 2: a configuration, ruleset or baseline error, or a TypeScript rule id that reuses a builtin code |
+| `suspect check` | `0`, `1`, `2` | 1: an error-severity finding remains after policy and the baseline; 2: a configuration, ruleset or baseline error, or a TypeScript rule id that reuses a built-in code |
 | `suspect validate` | `0`, `1`, `2` | 1: an error-severity finding from the validation checks; 2: a configuration or baseline error |
 | `suspect lint` | `0`, `1`, `2` | 1: an error-severity lint, markdown or TypeScript rule finding; 2: a configuration, ruleset or baseline error |
 | `suspect fmt` | `0`, `2` | 2: the input cannot be read or written |
@@ -1319,7 +1319,7 @@ Options:
 | `suspect config` | `0`, `2` | 2: a configuration file or setting is invalid |
 | `suspect config migrate` | `0`, `2` | 2: the manifest cannot be migrated |
 | `suspect auth check` | `0`, `1`, `2` | 1: a security scheme does not resolve |
-| `suspect acquire` | `0`, `1`, `2`, `130` | 1: acquisition or verification failed; 130: cancelled |
+| `suspect acquire` | `0`, `1`, `2`, `130` | 1: acquisition or verification failed; 130: canceled |
 | `suspect watch` | `0`, `2` | server: 0 on Ctrl-C |
 | `suspect lsp` | `0`, `2` | server: 0 on Ctrl-C |
 | `suspect dev bench` | `0`, `2` | 2: the fixture cannot be loaded |

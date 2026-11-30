@@ -189,7 +189,7 @@ pub static SETTINGS: &[Setting] = &[
     )
     .env("SUSPECT_LINT_RULESET")
     .editor("lint.ruleset")
-    .flags(&["lint --ruleset"]),
+    .flags(&["check --ruleset", "lint --ruleset"]),
     row(
         "lint.min_severity",
         Kind::Severity,
@@ -198,7 +198,7 @@ pub static SETTINGS: &[Setting] = &[
     .default("hint")
     .env("SUSPECT_LINT_MIN_SEVERITY")
     .editor("lint.minSeverity")
-    .flags(&["lint --min-severity"]),
+    .flags(&["check --min-severity", "lint --min-severity"]),
     row(
         "lint.design",
         Kind::PolicySeverity,
@@ -227,19 +227,23 @@ pub static SETTINGS: &[Setting] = &[
     row(
         "validate.strict_format",
         Kind::Bool,
-        "Assert `format` keywords. The 2020-12 default is annotation-only, so this \
-         catches example drift that annotation-only mode would let through.",
+        "Assert `format` keywords. The JSON Schema 2020-12 default is \
+         annotation-only, so this catches example drift that annotation-only \
+         mode would let through.",
     )
     .default("false")
     .env("SUSPECT_STRICT_FORMAT")
     .editor("validate.strictFormat")
-    .flags(&["validate --strict-format"]),
+    .flags(&["check --strict-format", "validate --strict-format"]),
     row(
         "validate.reference_allowlist",
         Kind::Path,
         "File listing the documents `$ref`s may reach; others are reported.",
     )
-    .flags(&["validate --reference-allowlist"]),
+    .flags(&[
+        "check --reference-allowlist",
+        "validate --reference-allowlist",
+    ]),
     section("format", "Formatter output."),
     row(
         "format.json",
@@ -290,7 +294,8 @@ pub static SETTINGS: &[Setting] = &[
         "Native package identity, independent of the API title. The editor's SDK \
          commands and Live SDK Preview start from it.",
     )
-    .editor("codegen.packageName"),
+    .editor("codegen.packageName")
+    .flags(&["gen sdk --package-name"]),
     row(
         "codegen.package_version",
         Kind::Str,
@@ -307,7 +312,8 @@ pub static SETTINGS: &[Setting] = &[
          from the package name.",
     )
     .default("{}")
-    .editor("codegen.importNames"),
+    .editor("codegen.importNames")
+    .flags(&["gen sdk --import-name"]),
     row(
         "codegen.operation_ids",
         Kind::List,
@@ -315,7 +321,8 @@ pub static SETTINGS: &[Setting] = &[
          unsupported one fails rather than being dropped.",
     )
     .default("[]")
-    .editor("codegen.operationIds"),
+    .editor("codegen.operationIds")
+    .flags(&["gen sdk --operation-id"]),
     row(
         "codegen.compatibility_profiles",
         Kind::EnumList(COMPATIBILITY_PROFILES),
@@ -323,7 +330,8 @@ pub static SETTINGS: &[Setting] = &[
          --compatibility-profile`). Empty keeps ordinary OpenAPI semantics.",
     )
     .default("[]")
-    .editor("codegen.compatibilityProfiles"),
+    .editor("codegen.compatibilityProfiles")
+    .flags(&["gen sdk --compatibility-profile"]),
     section(
         "codegen.session",
         "The editor's SDK preview/watch session (`suspect gen session`).",
@@ -331,8 +339,8 @@ pub static SETTINGS: &[Setting] = &[
     row(
         "codegen.session.config",
         Kind::Path,
-        "Session config (JSON) naming the spec and targets. Unset: the editor asks \
-         for one.",
+        "Session config (JSON or YAML) naming the spec and targets. Unset: the \
+         editor asks for one.",
     )
     .editor("codegen.session.config"),
     row(
@@ -351,7 +359,7 @@ pub static SETTINGS: &[Setting] = &[
     )
     .default("500")
     .editor("ref.maxDocs"),
-    section("editor", "Editor-only behaviour."),
+    section("editor", "Editor-only behavior."),
     section("editor.inlay_hints", "Inlay hint toggles."),
     row(
         "editor.inlay_hints.refs",
@@ -385,11 +393,15 @@ pub static SETTINGS: &[Setting] = &[
          `.suspect/credentials.json` discovered upward.",
     )
     .env("SUSPECT_CREDENTIALS")
-    .flags(&["test run --credentials", "auth check --credentials"]),
+    .flags(&[
+        "test run --credentials",
+        "test load --credentials",
+        "auth check --credentials",
+    ]),
     row(
         "test.report",
         Kind::Enum(REPORTS),
-        "Event stream format for `suspect test`.",
+        "Event stream format for `suspect test run`.",
     )
     .default("text")
     .flags(&["test run --format"]),
@@ -429,7 +441,11 @@ pub static SETTINGS: &[Setting] = &[
     )
     .env("SUSPECT_GIT_BASE")
     .editor("diff.baseline")
-    .flags(&["ci --baseline"]),
+    .flags(&[
+        "ci --baseline",
+        "diff breaking --baseline",
+        "release plan --baseline",
+    ]),
     section("check", "The `suspect check` gate."),
     row(
         "check.baseline",
@@ -764,27 +780,27 @@ pub struct DebugVar {
 pub static DEBUG_VARS: &[DebugVar] = &[
     DebugVar {
         name: "SUSPECT_PROFILE",
-        doc: "lint/validate phase timings on stderr",
+        doc: "Print lint and validate phase timings to stderr.",
     },
     DebugVar {
         name: "SUSPECT_GW_PROFILE",
-        doc: "gateway request timings on stderr",
+        doc: "Print gateway request timings to stderr.",
     },
     DebugVar {
         name: "SUSPECT_BUILD_PROFILE",
-        doc: "project build and contract stage timings on stderr",
+        doc: "Print project build and contract stage timings to stderr.",
     },
     DebugVar {
         name: "SUSPECT_CONTRACT_TRACE",
-        doc: "contract compiler trace on stderr",
+        doc: "Print contract compiler trace output to stderr.",
     },
     DebugVar {
         name: "SUSPECT_RULES_DEBUG",
-        doc: "TypeScript rule host and worker trace on stderr",
+        doc: "Print TypeScript rule host and worker trace output to stderr.",
     },
     DebugVar {
         name: "SUSPECT_HLDBG",
-        doc: "semantic highlighting trace on stderr (language server)",
+        doc: "Print language server semantic highlighting trace output to stderr.",
     },
 ];
 

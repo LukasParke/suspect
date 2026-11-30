@@ -81,7 +81,7 @@ pub struct LoadArgs {
     /// Progress output: human text blocks or one JSON record per line.
     #[command(flatten)]
     pub stream: crate::Stream,
-    /// Seconds between progress snapshots; overrides the profile.
+    /// Interval between progress snapshots (for example `5s`); overrides the profile.
     #[arg(long, value_name = "DURATION")]
     pub report_interval: Option<String>,
     /// How long to wait for in-flight users after the last phase.
@@ -108,7 +108,7 @@ pub struct LoadArgs {
 /// Inter-arrival jitter choice.
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
 pub enum JitterArg {
-    /// Evenly spaced arrivals (Artillery behaviour).
+    /// Evenly spaced arrivals (deterministic pacing).
     None,
     /// Exponential inter-arrival times.
     Poisson,

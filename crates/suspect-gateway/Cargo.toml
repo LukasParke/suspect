@@ -1,6 +1,6 @@
 [package]
 name = "suspect-gateway"
-description = "HTTP contract gateway: mock, proxy, validate, record, and replay serving"
+description = "HTTP contract gateway: mock, scenario, proxy, validate, record, and replay serving"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

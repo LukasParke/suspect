@@ -2,6 +2,14 @@
   "name": "@suspect/rules-sdk",
   "version": "0.1.0",
   "description": "Author custom suspect lint rules in TypeScript; executed by the Bun rule worker",
+  "license": "MIT OR Apache-2.0",
+  "homepage": "https://github.com/LukasParke/suspect/tree/main/rules-runtime",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LukasParke/suspect.git",
+    "directory": "rules-runtime"
+  },
+  "keywords": ["openapi", "arazzo", "overlay", "lint", "suspect"],
   "type": "module",
   "main": "src/sdk.ts",
   "exports": {

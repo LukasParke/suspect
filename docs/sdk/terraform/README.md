@@ -1,22 +1,20 @@
-# Stretch goal: Terraform Provider generation
+# Terraform provider generation
 
-Added by the user **2026-09-10**, after resuming the original SDK plan.
+Generates an installable Terraform provider **built on the generated Go SDK**
+([ADR 0032](../../adr/0032-terraform-provider-over-the-go-sdk.md)).
 
-## Goal
+## Architecture
 
-Generate an installable Terraform Provider **built on the generated Go SDK**.
-Use Go and the Terraform Plugin Framework, with native provider schemas,
-resources/data sources, documentation and HCL examples. The shared OpenAPI
+Uses Go and the Terraform Plugin Framework, with native provider schemas,
+resources, data sources, documentation, and HCL examples. The shared OpenAPI
 Contract provides source bindings for the provider's lifecycle mapping plan.
 
-User requirement, 2026-09-10: the provider consumes the Go SDK so it benefits
-from SDK improvements. All API calls go through generated Go SDK operations.
-Authentication, serialization, checked codecs, validation, transport and response
-handling belong to that dependency. Provider code owns Terraform schema/state,
-planning, lifecycle and diagnostics, and passes Terraform's context to SDK calls.
-
-This is a stretch deliverable after the core SDK language/protocol work. It is
-tracked as a separate artifact target rather than a thirteenth SDK backend.
+All API calls go through generated Go SDK operations: authentication,
+serialization, checked codecs, validation, transport, and response handling
+belong to that dependency. Provider code owns Terraform schema/state, planning,
+lifecycle, and diagnostics, and passes Terraform's context to SDK calls. It is
+a separate artifact target (`suspect gen terraform`) rather than a thirteenth
+SDK language backend.
 
 ## Inputs and semantics
 

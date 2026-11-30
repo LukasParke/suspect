@@ -190,7 +190,7 @@ runtime uses bitsets instead of ordered sets.
 
 This does not claim full dialect conformance. Canonical `$id`/`$self` resources
 and dynamic scope are refused by `compile_v2` and belong to the v3 program
-([SDK-SCHEMA-RESOURCES.md](schema-resources.md)); no static reference or
+([schema resources](schema-resources.md)); no static reference or
 flattened property list substitutes for those semantics. Unicode property
 escapes in patterns remain outside the portable pattern subset
 ([ADR 0023](../adr/0023-portable-regex-subset.md)) and are refused with a located

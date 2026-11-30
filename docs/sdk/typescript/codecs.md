@@ -97,12 +97,9 @@ validation/branch traces, nested merge rules, limits and actual tracked
 OpenRouter caller/index inputs. These explicit conversion fixtures complement
 the generated planner tests; they do not substitute for them.
 
-The combined model/codec/intersection/JSON run passes 32 checks, including all
-required tracked OpenRouter inputs:
-`target/typescript-model-codecs-integrated-tests.log`. The source validator and
-generated schema validator retain separate normative/adversarial conformance
-gates. Complete workspace checks and native package/docs gates are recorded at
-their own checkpoints in [SDK-PROGRESS.md](../../internal/SDK-PROGRESS.md).
+The source validator and generated schema validator retain separate normative
+and adversarial conformance suites. See [SDK capabilities](../../reference/sdk-capabilities.md)
+for the overall backend verification scope.
 
 Additional-property admission and portable pattern validation now pass the
 actual tracked `ChatRequest` and `ChatResult` codec consumers, including

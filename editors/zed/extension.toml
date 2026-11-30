@@ -3,7 +3,7 @@ name = "Suspect"
 version = "0.1.0"
 schema_version = "1"
 authors = ["Luke"]
-description = "OpenAPI/Arazzo/Overlay language support backed by the `suspect` language server."
+description = "OpenAPI, Arazzo, and Overlay language support backed by the suspect language server."
 repository = "https://github.com/LukasParke/suspect"
 
 [language_servers.suspect-lsp]

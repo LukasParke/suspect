@@ -2,7 +2,7 @@
 
 The finding model shared by every suspect check: `Finding`, `Severity`,
 `Level` (a severity or `off`), the one severity-name parser, static rule
-metadata (`RuleInfo`), and the text, JSON and SARIF 2.1.0 renderers.
+metadata (`RuleInfo`), and the text, JSON, SARIF 2.1.0, and JUnit renderers.
 
 This is a leaf crate. It depends only on `suspect-source` (for `Uri`),
 `serde` and `serde_json`, so configuration, check crates and front ends can

@@ -1,7 +1,6 @@
 # Global artifacts job of the cargo-dist release (dist-workspace.toml,
 # `global-artifacts-jobs`). release.yml calls it after the binaries are built;
 # everything uploaded as `artifacts-*` is attached to the GitHub release.
-# docs/proposals/P5-release.md, "Editor packaging" and "Testing".
 name: package-editors
 
 on:
@@ -62,7 +61,7 @@ jobs:
             editors/vscode/suspect-vscode-*.vsix.sha256
 
   # One VSIX per VS Code target with the matching release binary at
-  # bin/suspect (docs/proposals/P4-editors.md, "Binary acquisition"). The
+  # bin/suspect. The
   # Marketplace and Open VSX serve each platform its own; the universal one
   # above covers every other platform, which then uses `suspect` on PATH.
   # scripts/package-target.cjs holds the same target -> triple table.

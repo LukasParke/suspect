@@ -62,7 +62,7 @@ unsafe cast is needed for an ordinary request.
 ## Explicit environment credential defaults
 
 The optional versioned policy in
-[SDK-CREDENTIAL-ENV.md](../../reference/credential-env.md) is supported on both Dart tiers:
+[runtime environment credentials](../../reference/credential-env.md) is supported on both Dart tiers:
 
 ```json
 {"credential_env":{"version":"v1","schemes":{"apiKey":"OPENROUTER_API_KEY"}}}
@@ -250,8 +250,8 @@ constructors and codecs. The generated README includes the scoped guide inline
 so dartdoc renders it; `doc/SCOPED-VALIDATION.md` is also shipped in the package.
 
 The executable rules are documented in
-[SDK-SCHEMA-APPLICATORS.md](../../design/schema-applicators.md), and native adoption
-requirements in [SDK-SCHEMA-NATIVE-ADOPTION.md](../../design/schema-native-adoption.md).
+[schema applicators](../../design/schema-applicators.md), and native adoption
+requirements in [native scoped-validation adoption](../../design/schema-native-adoption.md).
 
 ### V2 tests and selectors
 
@@ -358,7 +358,7 @@ Exact library-test selectors are
 Evidence: `floor-03.log`, `current-01.log`, `browser-i9f6Ub/report.json`,
 and `public-admission-01.log`. All previous native reports remain historical
 evidence; unaffected native matrices were not repeated. The stable executable
-contract is [SDK-SCHEMA-RESOURCES.md](../../design/schema-resources.md).
+contract is [schema resources](../../design/schema-resources.md).
 
 ## Protocol behavior
 
@@ -386,7 +386,7 @@ OAuth/OIDC. The default selects the first source-ordered complete alternative;
 and conflicting headers/query/cookies reject instead of overwriting each other.
 A source scheme named `apiKey` can still be HTTP bearer. Unless the package was
 generated with `credential_env` or `sdk_defaults` (see
-[SDK-GOLDEN-DEFAULTS.md](../../guide/sdk-generation.md)), the application supplies
+[SDK generation guide](../../guide/sdk-generation.md)), the application supplies
 environment lookup, token acquisition and refresh.
 
 `ServerSelection(index:, variables:, documentUrl:)` selects a server. Relative

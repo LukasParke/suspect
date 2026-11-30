@@ -6,10 +6,10 @@ Notes for the `python-http` backend, one page per area. Start with
 defaults, and [SDK capabilities](../../reference/sdk-capabilities.md)
 compares the backends.
 
-- [http](http.md): Python HTTP SDK — current M3 slice
+- [http](http.md): Python HTTP SDK
 - [protocol](protocol.md): Python HTTP protocol adapter
 - [dx](dx.md): Python SDK: public results and executable task guides
-- [model-plan](model-plan.md): Canonical Python model foundation
+- [model-plan](model-plan.md): Python model foundation
 - [codecs](codecs.md): Source-bound Python codecs
 - [json](json.md): Exact JSON for generated Python SDKs
 - [validation](validation.md): Python portable validation

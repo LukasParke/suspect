@@ -61,7 +61,7 @@ The actual source scheme named `apiKey` is HTTP bearer. Its header is
 in the operation documentation. The SDK applies supplied credentials and does not
 infer permissions from its spelling; it acquires tokens only for OAuth schemes
 under an opt-in `sdk_defaults` policy
-([SDK-GOLDEN-DEFAULTS.md](../../guide/sdk-generation.md)).
+([SDK generation guide](../../guide/sdk-generation.md)).
 
 A single declared success returns its concrete result directly. Multiple
 successes use a sealed result interface. Declared errors are source/status-bound

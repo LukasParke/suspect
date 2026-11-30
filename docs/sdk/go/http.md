@@ -2,7 +2,7 @@
 
 `suspect_codegen::go_http` plans source-selected Go packages using the standard
 library HTTP transport. Admission and wire semantics come from the shared
-`http_protocol::ProtocolPlan` ([SDK-HTTP-PROTOCOL.md](../../design/http-protocol.md));
+`http_protocol::ProtocolPlan` ([shared HTTP protocol plan](../../design/http-protocol.md));
 the adapter identity is `go-net-http-protocol-v1`. The native
 plan owns operation, constructor, field, setter and status-type names. Models
 and codecs retain native typed descriptors; documentation and examples reuse

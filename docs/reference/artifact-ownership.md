@@ -107,7 +107,6 @@ old manifest remain unowned and require explicit identical adoption. A damaged
 or unsupported manifest is never silently replaced to make the run succeed.
 Restore valid metadata or deliberately migrate reviewed output instead.
 
-Focused tests exercise the public writer, compiler/template generation and real
-CLI seams, including conflicts, obsolete removal, stale metadata, corruption,
-symlinks, collisions and unchanged inode/mtime. The tracked OpenRouter repeated
-generation check includes both generated output and ownership manifests.
+Focused tests exercise the public writer, compiler/template generation, and CLI
+seams, including conflicts, obsolete removal, stale metadata, corruption,
+symlinks, collisions, and unchanged inode/mtime across repeated generation runs.

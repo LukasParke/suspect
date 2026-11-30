@@ -64,7 +64,7 @@ pub const DOCUMENTED: &[(&str, &[Exit], &str)] = &[
         &[Clean, Findings, Usage],
         "1: an error-severity finding remains after policy and the baseline; \
          2: a configuration, ruleset or baseline error, or a TypeScript rule id \
-         that reuses a builtin code",
+         that reuses a built-in code",
     ),
     (
         "validate",
@@ -295,7 +295,7 @@ pub const DOCUMENTED: &[(&str, &[Exit], &str)] = &[
     (
         "acquire",
         &[Clean, Findings, Usage, Interrupted],
-        "1: acquisition or verification failed; 130: cancelled",
+        "1: acquisition or verification failed; 130: canceled",
     ),
     ("watch", &[Clean, Usage], "server: 0 on Ctrl-C"),
     ("lsp", &[Clean, Usage], "server: 0 on Ctrl-C"),

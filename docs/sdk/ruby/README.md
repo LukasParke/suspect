@@ -215,7 +215,7 @@ and `unevaluatedItems`. Every subschema has a fresh local property/index scope;
 only the documented successful contributions propagate. Set merges charge every
 candidate insertion, including duplicates, in Unicode-scalar/index order.
 Conditions, selected branches, contains counts and failed unions preserve the
-exact contribution rules in [SDK-SCHEMA-APPLICATORS.md](../../design/schema-applicators.md).
+exact contribution rules in [schema applicators](../../design/schema-applicators.md).
 Depth, NFA, numeric/equality and shared work failures remain noninvertible.
 
 `program_guard.rb` validates the complete portable envelope before execution:
@@ -294,7 +294,7 @@ The adapter identity is `ruby-http-protocol-v1`. Its native tests cover:
   scopes/roles, typed flow metadata and discovery/metadata URLs. Without an
   `sdk_defaults.oauth` policy no acquisition, discovery, refresh, token-type
   selection or retry is automatic; the opt-in OAuth lifecycle is described in
-  [SDK-GOLDEN-DEFAULTS.md](../../guide/sdk-generation.md).
+  [SDK generation guide](../../guide/sdk-generation.md).
 - Multiple and relative servers, declared variable defaults/enums and explicit
   overrides. Local file inputs require a supplied HTTP `document_url` for relative
   resolution. Standard methods, QUERY and case-preserved custom method tokens.

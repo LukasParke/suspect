@@ -55,4 +55,4 @@ SUSPECT_GO_TOOLCHAIN=go1.23.12 \
 
 General unproved intersections, unsupported applicators/representations and HTTP
 directional projections remain explicit diagnostics. See [model planning](model-plan.md),
-[HTTP](http.md), and [current acceptance](../../internal/SDK-PROGRESS.md).
+[HTTP](http.md), and [SDK capabilities](../../reference/sdk-capabilities.md).

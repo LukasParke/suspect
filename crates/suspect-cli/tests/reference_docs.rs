@@ -139,7 +139,7 @@ fn diagnostics_page() -> String {
     let mut out = String::from("# Diagnostic codes\n\n");
     out.push_str(&generated_note("the suspect-check rule registry"));
     out.push_str(
-        "Every code a builtin check reports, with the check that owns it, its \
+        "Every code a built-in check reports, with the check that owns it, its \
          default severity, its class and its aliases. `lint.rules.<code>` in \
          `.suspect.yaml` overrides a severity (or turns a code `off`), \
          `lint.design` sets every design-class code at once, and SDK-class \
@@ -333,7 +333,7 @@ fn config_page() -> String {
     let mut out = String::from("# Configuration reference\n\n");
     out.push_str(&generated_note("the suspect_config::schema setting tables"));
     out.push_str(
-        "suspect reads two files. `.suspect.yaml` holds the settings every \
+        "Suspect reads two files. `.suspect.yaml` holds the settings every \
          command, CI and the editor share. `suspect.project.json` describes what \
          a project builds. Both are validated against checked-in JSON Schemas \
          generated from the same tables: \
@@ -383,9 +383,7 @@ fn environment_page() -> String {
         "the suspect_config::schema tables (`env` column and `DEBUG_VARS`)",
     ));
     out.push_str(
-        "Every `SUSPECT_*` variable the `suspect` binary reads. A test \
-         (`crates/suspect-config/tests/env_registry.rs`) fails when the code \
-         reads one that is not listed here.\n\n\
+        "Every `SUSPECT_*` variable the `suspect` binary reads.\n\n\
          ## Settings\n\n\
          Each variable sets one [configuration key](config.md). It overrides \
          `.suspect.yaml` and is overridden by an editor setting or a flag; \

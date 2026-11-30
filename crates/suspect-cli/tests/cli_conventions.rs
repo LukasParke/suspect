@@ -1,5 +1,4 @@
-//! Flag conventions every `suspect` command follows
-//! (docs/proposals/P3-command-grammar.md, "Flag conventions").
+//! Flag conventions every `suspect` command follows.
 //!
 //! The test walks the clap tree, so a new command or flag that breaks a
 //! convention fails here. An allowlist entry names a `(command path, flag)`

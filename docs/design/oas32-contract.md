@@ -4,8 +4,8 @@ Updated 2026-09-10. The public entry point is
 `suspect_ir::contract::Contract::from_workspace`. It produces owned source
 documents, a finite source-addressed schema graph, and typed HTTP views for the
 shared protocol planner. Schema assertion admission is documented separately in
-[SDK-SCHEMA-DIALECTS.md](schema-dialects.md); wire capability admission lives
-in [SDK-HTTP-PROTOCOL.md](http-protocol.md).
+[schema dialect admission](schema-dialects.md); wire capability admission lives
+in [shared HTTP protocol plan](http-protocol.md).
 
 ## Public API handoff
 

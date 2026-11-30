@@ -112,7 +112,7 @@ pub struct CheckArgs {
     /// `lint.min_severity`).
     #[arg(long)]
     pub min_severity: Option<crate::output::Severity>,
-    /// Assert JSON-Schema `format` keywords (`validate.strict_format`).
+    /// Assert JSON Schema `format` keywords (`validate.strict_format`).
     #[arg(long)]
     pub strict_format: bool,
     /// JSON array of absolute document paths; deny every unlisted reference load.

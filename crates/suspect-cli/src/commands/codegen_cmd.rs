@@ -95,7 +95,7 @@ pub fn codegen(mut args: CodegenArgs) -> anyhow::Result<i32> {
         .set(
             "codegen.out",
             args.out.take().map(suspect_config::Raw::Path),
-            "--out",
+            "--output",
         );
     let resolved = crate::settings::resolve(&inputs, flags)?;
     let codegen = &resolved.settings.codegen;

@@ -66,8 +66,8 @@ Directional request/response models are not implemented in this slice.
 ## Exact-number runtime
 
 The generated model package has no external dependencies. It declares Rust 2024
-and Rust 1.88 as its minimum compiler version. Native floor/current evidence is
-recorded in [SDK-PROGRESS.md](../../internal/SDK-PROGRESS.md) and the linked milestone reports.
+and Rust 1.88 as its minimum compiler version (see
+[SDK capabilities](../../reference/sdk-capabilities.md)).
 
 The runtime scanner implements JSON numeric grammar directly. It rejects
 whitespace, leading plus signs/zeroes, incomplete fractions or exponents, NaN,

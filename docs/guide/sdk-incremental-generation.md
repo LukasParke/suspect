@@ -1,13 +1,14 @@
-# Canonical incremental SDK generation
+# Incremental SDK generation
 
-The M6 session, CLI watch/preview and native compatibility commands share the
-owned `Contract` and canonical language backends. Current scope and milestone
-acceptance are recorded in [today's goal](../internal/SDK-TODAY-M3-M6.md).
+`suspect gen session`, watch/preview mode, and `suspect diff sdk` share one
+owned `Contract` and the twelve native SDK backends. See
+[SDK capabilities](../reference/sdk-capabilities.md) for backend details.
 
-## Generate, check or preview
+## Generate, check, or preview
 
-Create a session configuration. `spec` is relative to this configuration file;
-package identities are explicit configuration, independent of OpenAPI `info`.
+Create a session configuration (JSON or YAML). `spec` is relative to this
+configuration file; package identities are explicit configuration, independent
+of OpenAPI `info`.
 
 ```json
 {
@@ -19,7 +20,7 @@ package identities are explicit configuration, independent of OpenAPI `info`.
     {"backend": "go-http", "package_name": "example.com/example-sdk", "package_version": "1.0.0"},
     {"backend": "swift-http", "package_name": "ExampleSDK", "package_version": "1.0.0"}
   ],
-  "operation_ids": ["getCredits"],
+  "operation_ids": ["listPets"],
   "owner": "example-sdk",
   "cache_entries": 4,
   "cache_bytes": 134217728
@@ -42,7 +43,7 @@ resolves its output choice from the configuration directory and passes an
 absolute path. `--preview` and `--check` perform read-only ownership/drift checks;
 preview includes generated artifact contents. `--watch` retains one process and
 checks source/configuration/disk content on a configurable polling interval
-(`--interval-ms`, default 250). Stop the CLI with normal process cancellation.
+(`--interval-ms`, default `50`). Stop the CLI with normal process cancellation.
 
 ## Pinned inputs
 
@@ -53,7 +54,7 @@ Remote references are acquired explicitly and pinned; compilation never fetches
 content-addressed cache from a versioned manifest of exact retrieval URIs and
 SHA-256 pins. `--refresh` or `--stale-before` refetch and reject byte or
 redirect drift, and `--offline` only verifies the cache; the manifest is never
-rewritten. `suspect codegen --pins api.pins.json --cache-dir .suspect-cache`
+rewritten. `suspect gen sdk --pins api.pins.json --cache-dir .suspect-cache`
 then generates offline from the verified cache instead of a positional source
 file. A session configuration chooses `spec` **or** a `pins` block
 (`{"manifest": "...", "cache_dir": "..."}`, paths relative to the

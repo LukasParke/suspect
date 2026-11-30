@@ -118,7 +118,7 @@ statuses take precedence over range responses and then `default` over the finite
 no declared response content is flagged separately; an empty content map is not
 silently treated as safe deletion of a media alternative.
 
-OpenAPI3.2 `itemSchema` has its own request/response variance and resolved schema
+OpenAPI 3.2 `itemSchema` has its own request/response variance and resolved schema
 closure. Changing a referenced item schema cannot disappear behind unchanged
 media or reference text; malformed item declarations remain unknown. Media Type
 Object references retain their mount locations while comparison reads effective
@@ -299,5 +299,3 @@ derive their oracle from emitted code or compare the implementation to itself.
 ```sh
 cargo test -p suspect-codegen --test shared sdk_compatibility:: --locked
 ```
-
-Current integrated verification is recorded in [SDK-PROGRESS.md](../internal/SDK-PROGRESS.md).

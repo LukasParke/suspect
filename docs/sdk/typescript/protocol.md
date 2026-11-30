@@ -90,7 +90,7 @@ bytes and constructor behavior; explicit auth is never supplemented from env.
 - OAuth2/OIDC uses a complete `{authorization: "Scheme credential"}` or a
   caller callback returning it. Callbacks receive source/flow/discovery metadata,
   located scopes versus roles, and AbortSignal. Without an `sdk_defaults`
-  OAuth policy ([golden defaults](../../guide/sdk-generation.md#5-oauth-lifecycle))
+  OAuth policy ([golden defaults](../../guide/sdk-generation.md#oauth-lifecycle))
   there is no acquisition, discovery, refresh, fallback retry, or inferred
   Bearer token type.
 - `server: {index}` or `{name}` selects a declared server. `variables` validates

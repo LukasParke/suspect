@@ -1,4 +1,4 @@
-# cargo-dist configuration (docs/proposals/P5-release.md, "Release tooling").
+# cargo-dist configuration.
 # After editing this file run `dist generate` and commit the regenerated
 # .github/workflows/release.yml; CI (`cargo xtask ci dist-plan`) fails when
 # they drift.

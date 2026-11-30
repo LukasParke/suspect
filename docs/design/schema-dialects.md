@@ -3,7 +3,7 @@
 Updated 2026-09-10. This is the capability boundary for
 `OwnedCompiler::compile(Arc<Contract>, roots)`, `OwnedSchema::program().check()`,
 and owned JSON-value evaluation. It expands the initial scope recorded in
-[SDK-OWNED-VALIDATION.md](owned-validation.md). It does **not** claim full
+[owned validation boundary](owned-validation.md). It does **not** claim full
 JSON Schema dialect conformance or end-to-end OpenAPI support by every native
 SDK backend.
 
@@ -137,7 +137,7 @@ Dot, complement/astral matches, `\u{...}`, legacy-only escapes, and `\s`/`\S`
 with version-dependent whitespace behavior are refused as requiring a separate
 pattern profile. This avoids silently giving `^.$` modern single-code-point
 behavior on astral text. Modern portable patterns retain their prior behavior
-and limitations; see [SDK-OWNED-VALIDATION.md](owned-validation.md).
+and limitations; see [owned validation boundary](owned-validation.md).
 
 ## Modern annotations and explicitly inert forms
 

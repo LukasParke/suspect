@@ -1,7 +1,7 @@
 # Rust runtime environment credentials — v1
 
 Rust implements the explicit policy in
-[SDK-CREDENTIAL-ENV.md](../../reference/credential-env.md). Both focused native gates passed on
+[runtime environment credentials](../../reference/credential-env.md). Both focused native gates passed on
 Rust **1.97.1** and **1.88.0**, using installed Cargo packages and controlled
 transports. Actual OpenRouter `getCurrentKey` and `getCredits` source schemas are
 covered; these checks make no real account requests.

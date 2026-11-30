@@ -1,27 +1,18 @@
 # Swift SDK: HTTP client
 
-This document retains the original slice and toolchain evidence. Later additive
-coverage is documented in [Swift HTTP protocol](protocol.md),
-[scoped validation v2](validation-v2.md), and
-[resources/dynamic references and physical server bases](resources.md).
+Overview of the `swift-http` backend. Additional notes cover
+[Swift HTTP protocol](protocol.md),
+[scoped validation v2](validation-v2.md),
+[resources/dynamic references and physical server bases](resources.md), and
+[runtime environment credentials](credential-env.md).
 
-The Swift backend emits a working Swift 6 package from the canonical contract.
-Swift is part of the **2026-09-09 M3 priority**, alongside Python, Go and Rust.
-The verification inputs are the original
-[`canonical.openapi.yaml`](../../../crates/suspect-codegen/tests/fixtures/m2/canonical.openapi.yaml)
-and these five operations in the actual `openrouter-web` checkout:
-
-- `getCredits`
-- `createKeys`
-- `updateKeys`
-- `listContainerFiles`
-- `getContainerFile`
+The Swift backend emits a Swift 6 package from the shared contract.
 
 ## Entry points and artifacts
 
 ```sh
-suspect gen sdk crates/suspect-codegen/tests/fixtures/m2/canonical.openapi.yaml \
-  --profile swift-http --package-name GeneratedSDK --package-version 0.1.0 \
+suspect gen sdk examples/contract-testing/petstore.openapi.yaml \
+  --profile swift-http --package-name PetstoreSDK --package-version 0.1.0 \
   --output generated-swift
 ```
 
@@ -163,7 +154,7 @@ bound the SDK's work and output, rather than promising a fixed process RSS.
 ## HTTP and concurrency
 
 Swift HTTP planning consumes the shared `http_protocol::ProtocolPlan`
-([SDK-HTTP-PROTOCOL.md](../../design/http-protocol.md)). The explicit adapter identity is
+([shared HTTP protocol plan](../../design/http-protocol.md)). The explicit adapter identity is
 **`swift-http-protocol-v1`**; the generator lists individual capabilities and
 never opts into `Capability::ALL`.
 
@@ -200,7 +191,7 @@ OAuth/OIDC providers are `@Sendable` async closures receiving
 scope metadata and discovery/metadata URLs. They return a **complete Authorization
 field**, so token type is caller-selected. A generated token lifecycle is added
 only through an `sdk_defaults` OAuth policy
-([golden defaults](../../guide/sdk-generation.md#5-oauth-lifecycle)).
+([golden defaults](../../guide/sdk-generation.md#oauth-lifecycle)).
 
 ### Stream limits
 

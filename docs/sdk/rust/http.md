@@ -55,7 +55,7 @@ when the generation config sets a `credential_env` policy or
 `Client::from_env()` and `Client::with_transport_from_env()`, which snapshot the
 mapped variables once at client creation
 ([ADR 0026](../../adr/0026-environment-credentials-are-opt-in.md),
-[SDK-CREDENTIAL-ENV.md](../../reference/credential-env.md)). Without a policy no variable is
+[runtime environment credentials](../../reference/credential-env.md)). Without a policy no variable is
 read.
 
 ## Native interface
@@ -113,7 +113,7 @@ pool internals remain the selected adapter's responsibility.
 ## Protocol profile and boundaries
 
 HTTP admission consumes the shared `http_protocol::ProtocolPlan`
-([SDK-HTTP-PROTOCOL.md](../../design/http-protocol.md)); the native profile is
+([shared HTTP protocol plan](../../design/http-protocol.md)); the native profile is
 `rust-http-protocol-v1`, and its explicitly enumerated capabilities are
 published by `rust_http::native_capabilities()`. New shared capabilities are
 never enabled automatically.
@@ -145,14 +145,7 @@ and conversion policies are not complete CPU or allocator accounting.
 
 ## Verification
 
-The native seams are maintained in `tests/rust_http.rs`,
-`tests/rust_http_runtime.rs`, `tests/rust_http_openrouter.rs`, CLI
-`tests/rust_sdk.rs`, and the editor's real helper-to-CLI test. Native checks cover
-generation, drift, model-only/custom/reqwest builds, Rustdoc and private packing
-for credits, keys and container-file groups. The integrated gate is documented
-in [SDK-M3-M6-EXIT.md](../../internal/SDK-M3-M6-EXIT.md).
-
-Results are recorded in [SDK-PROGRESS.md](../../internal/SDK-PROGRESS.md) and the
-[session handoff](../../internal/SDK-SESSION-HANDOFF.md). Generated-package consumers,
-Rustdoc/doctests and installed native HTTP checks pass on Rust 1.88.0 and the
-current compiler, including the recommended reqwest/rustls profile.
+Native tests run under `cargo test -p suspect-codegen --test rust` (with
+`-- --ignored` for toolchain-backed consumer builds), covering generation,
+drift checks, model-only/custom/`reqwest` builds, Rustdoc/doctests, and
+packaging on Rust 1.88 and current stable.

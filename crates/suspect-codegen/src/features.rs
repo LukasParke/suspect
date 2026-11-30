@@ -231,14 +231,33 @@ pub fn is_supported(feature: usize, backend: usize) -> bool {
     claim_for(feature, backend).is_some()
 }
 
+fn backend_display_name(backend: &str) -> &str {
+    match backend {
+        "cpp" => "C++",
+        "csharp" => "C#",
+        "dart" => "Dart",
+        "go" => "Go",
+        "java" => "Java",
+        "kotlin" => "Kotlin",
+        "php" => "PHP",
+        "python" => "Python",
+        "ruby" => "Ruby",
+        "rust" => "Rust",
+        "swift" => "Swift",
+        "typescript" => "TypeScript",
+        other => other,
+    }
+}
+
 /// Renders the manifest as the `docs/reference/sdk-features.md` table.
 #[must_use]
 pub fn feature_matrix_markdown() -> String {
     let mut out = String::from("# Generated-SDK feature matrix\n\n");
-    out.push_str("Machine-generated from [`crates/suspect-codegen/src/features.rs`](../../crates/suspect-codegen/src/features.rs). Every claim is verified against the acceptance test named in the evidence column; the sync test (`tests/feature_manifest.rs`) fails if this file, the registry, or the evidence drift apart. An unclaimed cell records test debt, not necessarily absence of implementation.\n\n");
+    out.push_str("<!-- Generated from crates/suspect-codegen/src/features.rs by `cargo xtask bless`; do not edit by hand. -->\n\n");
+    out.push_str("Capabilities verified by end-to-end acceptance tests across the twelve SDK backends. A `—` entry marks missing acceptance coverage rather than necessarily missing codegen support.\n\n");
     out.push_str("| Feature | ");
     for backend in BACKENDS {
-        out.push_str(backend);
+        out.push_str(backend_display_name(backend));
         out.push_str(" | ");
     }
     out.push_str("Evidence |\n");

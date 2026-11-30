@@ -73,10 +73,10 @@ title/version.
 Swift package and module names must be valid, non-keyword Swift identifiers.
 The CLI validates reserved module names as well. Swift requires exact stable
 SemVer without prerelease or build metadata. The picker shows the default module
-name; `codegen.importNames["swift-http"]` or a session target's `import_name` supplies
+name; `suspect.codegen.importNames["swift-http"]` or a session target's `import_name` supplies
 a custom Swift module name.
 Canonical Swift output is at `swift/README.md`, `swift/Package.swift`, and
-`swift/Sources/MODULE/`. See [SDK-SWIFT.md](../sdk/swift/README.md) for the native SDK gates.
+`swift/Sources/MODULE/`. See the [Swift SDK notes](../sdk/swift/README.md) for details.
 
 ### Explicit compatibility
 

@@ -76,9 +76,12 @@ pub fn bench_of(fixture: &Path, iters: usize) -> anyhow::Result<BenchReport> {
     let shown = fixture.display().to_string();
     let entry = shown.clone();
 
-    // Stage 1: raw load (IO + decode).
+    // Stage 1: raw load + tree-sitter CST parse.
     let parse_ms = mean_ms(iters, || {
-        Source::from_path(fixture)?;
+        let source = Source::from_path(fixture)?;
+        let uri = Uri::from_path(fixture)?;
+        let doc = suspect_syntax::SourceDoc::parse(uri, source);
+        std::hint::black_box(doc.root().byte_range());
         Ok(())
     })?;
 

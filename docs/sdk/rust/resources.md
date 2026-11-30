@@ -1,7 +1,7 @@
 # Rust physical resources and checked dynamic validation v3
 
 Rust implements the checked resource contract in
-[SDK-SCHEMA-RESOURCES.md](../../design/schema-resources.md), plus the shared HTTP physical
+[schema resources](../../design/schema-resources.md), plus the shared HTTP physical
 document-base contract. Native validation, installed SDKs, source-backed examples,
 mutable codecs, real reqwest requests and independent controls pass on Rust
 **1.97.1** and **1.88.0**.
@@ -117,7 +117,7 @@ an explicit empty override belongs to its declaring document. A caller's
 The reqwest/URL stack preserves encoded slashes and ordinary relative `.`/`..`.
 Rust explicitly refuses encoded dot segments before parsing/joining because this
 transport would normalize their path. Local files require a serving-document URL
-or absolute server override. See [SDK-RUST-PROTOCOL.md](protocol.md) for
+or absolute server override. See [Rust HTTP protocol](protocol.md) for
 native provenance fields and OAuth/OIDC URL-base metadata.
 
 ## Native tests

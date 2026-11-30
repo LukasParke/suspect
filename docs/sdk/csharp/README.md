@@ -53,7 +53,7 @@ NuGet package**. Byte recipes are explicitly labeled native fixtures.
   explicit `AuthorizationValue(scheme, parameter)`.
 - Without an `sdk_defaults` OAuth policy, no discovery, acquisition, refresh, flow
   selection, bearer inference or business permission check is performed; the opt-in
-  token lifecycle is described in [SDK-GOLDEN-DEFAULTS.md](../../guide/sdk-generation.md).
+  token lifecycle is described in [SDK generation guide](../../guide/sdk-generation.md).
   Conflicting attachments fail before sending.
 
 ### Servers, methods and parameters
@@ -213,7 +213,7 @@ applicators emits `suspect.validation.experimental.v2` with the exact
 program and native runtime bytes.
 
 The C# evaluator implements all nine instructions from
-[SDK-SCHEMA-APPLICATORS.md](../../design/schema-applicators.md): conditional branches,
+[schema applicators](../../design/schema-applicators.md): conditional branches,
 dependent required names and schemas, exact `contains` counts, property patterns,
 pattern-aware additional properties, property names and both unevaluated rules.
 
@@ -452,24 +452,10 @@ Protocol capability support is distinct from whole-API or release-readiness clai
 
 ### Verification
 
-The indexed evidence is
-[`target/sdk-csharp-protocol-evidence-20260910/report.json`](../../../target/sdk-csharp-protocol-evidence-20260910/report.json).
-The final expanded matrix passed **4/4 tests**, including **787 native checks and
-79 independent loopback requests per SDK** on SDK 8.0.424/.NET 8.0.30 and SDK
-10.0.400/.NET 10.0.11. Both installed packages passed the compiler-negative cases,
-XML/HTML symbol checks, 59 source-bound values and 46 executable operation recipes.
-
-The base/new-real-operation regression suite passed **13/13**, and the
-compatibility/CLR descriptor suite passed **11/11**. All native protocol commands,
-including negative builds, were independently witnessed through
-`SUSPECT_DOTNET_BIN`; exact `global.json` SDK pins retain `rollForward: disable`.
-The final protocol packages' runtime templates match the current C# sources.
-
-Scoped formatting/whitespace checks pass. C# findings from the initial Clippy pass
-were fixed; subsequent whole-library Clippy/Rustdoc attempts are blocked by
-concurrent unowned shared/Go/Rust/Swift work (including the unquoted
-`APIResponse<T>` Rustdoc text in Swift's protocol plan). Those attempts are not
-reported as clean whole-workspace quality gates.
+The expanded native matrix verifies .NET 8 and .NET 10 installed consumers,
+negative compiler checks, XML/HTML symbol checks, and loopback HTTP requests
+through `SUSPECT_DOTNET_BIN` with pinned `global.json` SDK versions
+(`rollForward: disable`).
 
 ### Positional follow-up results (2026-09-10)
 

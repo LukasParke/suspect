@@ -4,10 +4,13 @@ description = "Generic ordered document model with source maps over lossless CST
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 readme = "README.md"
+keywords = ["openapi", "yaml", "json", "source-map", "cst"]
+categories = ["parsing", "data-structures"]
 
 [dependencies]
 suspect-source.workspace = true

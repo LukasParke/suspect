@@ -2,7 +2,7 @@
 
 <!-- Generated from the suspect-check rule registry by crates/suspect-cli/tests/reference_docs.rs; do not edit by hand. Regenerate with `SUSPECT_BLESS=1 cargo test -p suspect-cli --test reference_docs`. -->
 
-Every code a builtin check reports, with the check that owns it, its default severity, its class and its aliases. `lint.rules.<code>` in `.suspect.yaml` overrides a severity (or turns a code `off`), `lint.design` sets every design-class code at once, and SDK-class codes appear only when the project configures code generation. An alias names the same problem under another code (usually the Spectral rule name); it is accepted wherever a code is, and findings report the canonical code. See the [linting guide](../guide/linting.md) for settings, suppression comments and baselines.
+Every code a built-in check reports, with the check that owns it, its default severity, its class and its aliases. `lint.rules.<code>` in `.suspect.yaml` overrides a severity (or turns a code `off`), `lint.design` sets every design-class code at once, and SDK-class codes appear only when the project configures code generation. An alias names the same problem under another code (usually the Spectral rule name); it is accepted wherever a code is, and findings report the canonical code. See the [linting guide](../guide/linting.md) for settings, suppression comments and baselines.
 
 Checks: [`syntax`](#syntax), [`ref`](#ref), [`validate`](#validate), [`swagger`](#swagger), [`arazzo`](#arazzo), [`overlay`](#overlay), [`load-profile`](#load-profile), [`lint`](#lint), [`markdown`](#markdown), [`extension`](#extension), [`config`](#config), [`rules`](#rules), [`admission`](#admission), [`suppression`](#suppression).
 
@@ -257,15 +257,15 @@ Checks: [`syntax`](#syntax), [`ref`](#ref), [`validate`](#validate), [`swagger`]
 
 | Code | Default | Class | Summary | How to fix | Aliases |
 |---|---|---|---|---|---|
-| `config-manifest-policy` | warning | document | Policy section in a project manifest (ignored; move it to .suspect.yaml) |  |  |
+| `config-manifest-policy` | warning | document | Policy section in a project manifest (ignored; move it to `.suspect.yaml`) |  |  |
 | `suspect.config` | warning | document | Unknown key or wrong type in a suspect configuration file |  |  |
 
 ## rules
 
 | Code | Default | Class | Summary | How to fix | Aliases |
 |---|---|---|---|---|---|
-| `rules-id-collision` | error | document | TypeScript rule id reuses a builtin code or alias |  |  |
-| `rules-runtime-unavailable` | warning | document | TypeScript rules are configured but bun is not on PATH |  |  |
+| `rules-id-collision` | error | document | TypeScript rule id reuses a built-in code or alias |  |  |
+| `rules-runtime-unavailable` | warning | document | TypeScript rules are configured but Bun is not on PATH |  |  |
 
 ## admission
 

@@ -1,9 +1,9 @@
 # Test credentials
 
-`suspect test` (and every stage that runs workflows: `suspect ci --stage test`,
-`suspect project build`) injects credentials into every request whose
-operation declares a matching security requirement. Explicit step
-parameters win; injection never overwrites a value the workflow set.
+`suspect test run` (and every command that runs workflows: `suspect test load`,
+`suspect ci --stage test`, `suspect project build`) injects credentials into
+every request whose operation declares a matching security requirement. Explicit
+step parameters win; injection never overwrites a value the workflow set.
 
 ## The credentials file
 
@@ -11,7 +11,7 @@ parameters win; injection never overwrites a value the workflow set.
 document — the same convention as `.suspect.yaml`. Three ways to point at
 a different file, in precedence order:
 
-1. `--credentials FILE` on `suspect test` / `suspect auth check`
+1. `--credentials FILE` on `suspect test run` / `suspect test load` / `suspect auth check`
 2. the `SUSPECT_CREDENTIALS` environment variable
 3. `tests.credentials` in `suspect.project.json` (the project and CI paths)
 
@@ -64,7 +64,7 @@ Field names are snake_case; the scheme names must match the
 ### OAuth 2.0 client credentials
 
 Machine-to-machine: the runner acquires an access token from the token
-endpoint, caches it until 30s before `expires_in`, and re-uses it across
+endpoint, caches it until 30s before `expires_in`, and reuses it across
 every workflow in the run. The grant goes through the same HTTP transport
 as the steps, so cassettes replay it deterministically.
 
@@ -120,6 +120,6 @@ values.
 
 ## What the editor inherits
 
-The VS Code Testing view invokes the same `suspect test` binary, so suites
+The VS Code Testing view invokes `suspect test run`, so suites
 run from the editor discover `.suspect/credentials.json` exactly like a
 terminal run from the project root.

@@ -598,7 +598,7 @@ variants are errors.
 | Field | Type | Semantics |
 | --- | --- | --- |
 | `selector` | string | Exact `operationId`, or the exact `METHOD /path` form (case-sensitive HTTP method token, one space, the exact path template with its leading slash). No normalization, trimming or prefix matching. Only outgoing client operations are searched — never webhooks or callbacks. |
-| `path` | array of string | Command path under the root: 1..=4 segments. Each segment is 1..=32 characters of lower-case letters, digits and single interior dashes, with no leading/trailing/doubled dash. |
+| `path` | array of string | Command path under the root: 1..=4 segments. Each segment is 1..=32 characters of lowercase letters, digits and single interior dashes, with no leading/trailing/doubled dash. |
 | `summary` | string | One-line help (`Short`). |
 | `description` | string | Long help (`Long`); the target operation is appended automatically. |
 | `parameters` | object | Flag names keyed by **exact source parameter name**. Every parameter of the selected operation needs exactly one entry; an unmapped parameter is `cli-parameter-unmapped`, an unknown key is `cli-parameter-unknown`. |
@@ -623,7 +623,7 @@ never also a leaf.
 | Field | Type | Semantics |
 | --- | --- | --- |
 | `module_path` | string | Go module path of the single emitted module, e.g. `example.com/team/ctl`. The embedded SDK becomes `<module_path>/internal/sdk`. |
-| `binary_name` | string | Executable name, root command name and `cmd/<name>/` directory. 1..=64 characters, must start with a lower-case letter, then lower-case letters, digits and single interior dashes. |
+| `binary_name` | string | Executable name, root command name and `cmd/<name>/` directory. 1..=64 characters, must start with a lowercase letter, then lowercase letters, digits and single interior dashes. |
 | `version` | string | Exact SemVer reported by `--version`. Version *requirements* are rejected. |
 | `go_version` | string | `go` directive: `X.Y` or `X.Y.Z` of ASCII digits. |
 | `go_toolchain` | string | `toolchain` directive: `goX.Y` or `goX.Y.Z`. |
@@ -658,7 +658,7 @@ Profile `suspect.application.mcp.v1`. Closed, as above.
 | Field | Type | Semantics |
 | --- | --- | --- |
 | `selector` | string | Same exact selector grammar as the CLI mapping. |
-| `name` | string | Stable public tool name: 1..=64 characters of lower-case letters, digits, underscores and single interior dashes, starting with a lower-case letter. |
+| `name` | string | Stable public tool name: 1..=64 characters of lowercase letters, digits, underscores and single interior dashes, starting with a lowercase letter. |
 | `title` | string | Human-readable display title (also `annotations.title`). |
 | `description` | string | Tool description shown during discovery. |
 | `annotations` | object | Advisory hints — see below. |
@@ -672,7 +672,7 @@ are hints only**: they change nothing the emitted server does, and a client
 must not rely on them. Nothing in the server consults them.
 
 `input.parameters.<source name>` carries `property` (1..=64 characters of
-letters, digits and underscores, starting with a lower-case letter) and
+letters, digits and underscores, starting with a lowercase letter) and
 `description` (prefixed onto the projected schema's own representation note).
 
 Reserved tool names: `completion`, `elicitation`, `initialize`, `logging`,
@@ -805,7 +805,7 @@ help dump; a *bare* group or root invocation is a help request and exits 0.
 
 Machine output — exactly one JSON document per command, followed by a newline —
 goes to standard output. Every diagnostic goes to standard error. Each request
-is bounded by `request_deadline_ms` and observes a context cancelled by SIGINT
+is bounded by `request_deadline_ms` and observes a context canceled by SIGINT
 and SIGTERM; an exceeded deadline and a cancellation are each named explicitly
 in the exit-1 message. Nothing is retried and no pagination is traversed.
 Failure text keeps the SDK's own secret-free wording.
@@ -872,7 +872,7 @@ with `isError: true` and a one-line `text` explanation. Categories:
 | --- | --- |
 | `input-too-large` | Encoded arguments exceed `max_input_bytes`, measured before any codec runs. |
 | `invalid-argument` | The argument phase rejected a value: it does not fit the projected surface, or the generated codec rejected a source assertion the projection deliberately does not carry. Nothing was sent. |
-| `cancelled` | The request's own signal aborted the call. |
+| `canceled` | The request's own signal aborted the call. |
 | `deadline` | The call exceeded `call_deadline_ms`. |
 | `upstream-failure` | The SDK failed in a way the contract does not declare. Only the SDK's own enumerated failure `kind` is echoed, matched against `^[a-z][a-z-]{0,39}$`. |
 | `undeclared-response` | The API returned a status the contract does not declare. |
@@ -1079,12 +1079,12 @@ reached it.
 | --- | --- | --- |
 | `cli-mapping-version` | `format` is not `suspect.application.cli.v1`. | Set the exact profile string. |
 | `cli-package-identity` | `go_version` / `go_toolchain` is not an exact directive, or the SDK package could not be emitted under `module_path`. | Use `X.Y[.Z]` and `goX.Y[.Z]`; check `module_path`. |
-| `cli-binary-name` | `binary_name` violates the token rule. | 1..=64 lower-case letters, digits and single interior dashes, starting with a letter. |
+| `cli-binary-name` | `binary_name` violates the token rule. | 1..=64 lowercase letters, digits and single interior dashes, starting with a letter. |
 | `cli-runtime-bounds` | `request_deadline_ms` or `max_input_bytes` is out of range. | 1..=3600000 and 1..=8388608. |
-| `cli-command-name` | A `path` has 0 or >4 segments, or a segment violates the token rule. | Shorten the path; use lower-case tokens. |
+| `cli-command-name` | A `path` has 0 or >4 segments, or a segment violates the token rule. | Shorten the path; use lowercase tokens. |
 | `cli-command-reserved` | A segment is `help`, `completion`, `__complete` or `__completeNoDesc`. | Rename the command. |
 | `cli-command-collision` | Two commands claim one path, or a leaf path also prefixes another command. | Rename, or move the operation under a deeper path. |
-| `cli-flag-name` | A `flag` violates the token rule. | Use a lower-case token ≤32 characters. |
+| `cli-flag-name` | A `flag` violates the token rule. | Use a lowercase token ≤32 characters. |
 | `cli-flag-reserved` | A flag is `help`, `body`, `body-file`, `confirm`, `server-url` or `version`. | Rename the flag. |
 | `cli-flag-collision` | Two parameters of one command map to one flag. | Give each its own flag. |
 | `cli-parameter-unmapped` | A source parameter has no mapped flag. | Add an entry keyed by the exact source parameter name. |
@@ -1104,10 +1104,10 @@ reached it.
 | `mcp-runtime-bounds` | `call_deadline_ms`, `max_input_bytes` or `max_result_bytes` is out of range. | 1..=3600000 and 1..=8388608. |
 | `mcp-toolchain-pin` | A version pin is not the registry-verified value, `node_minimum_major` is below the floor the application actually requires (22), or `node_version` / `npm_version` is not exact `X.Y.Z`. | Match the constants in `src/mcp.rs`. |
 | `mcp-credentials-unconfigured` | The selected operations require credentials but `credential_env` is `null`. | Configure `credential_env`; a tool input can never carry a credential. |
-| `mcp-tool-name` | A tool name violates the token rule. | 1..=64 characters, lower-case letters, digits, underscores, single interior dashes, starting with a letter. |
+| `mcp-tool-name` | A tool name violates the token rule. | 1..=64 characters, lowercase letters, digits, underscores, single interior dashes, starting with a letter. |
 | `mcp-tool-reserved` | The name is an MCP protocol method family (see the reserved list). | Rename the tool. |
 | `mcp-tool-collision` | Two tools claim one name. | Rename one. |
-| `mcp-property-name` | An input property violates the token rule. | Letters, digits and underscores, starting with a lower-case letter. |
+| `mcp-property-name` | An input property violates the token rule. | Letters, digits and underscores, starting with a lowercase letter. |
 | `mcp-property-collision` | Two inputs of one tool claim one property, including the body property. | Rename one. |
 | `mcp-parameter-unmapped` | A source parameter has no mapped property. | Add an entry keyed by the exact source parameter name. |
 | `mcp-parameter-unknown` | A `parameters` key is not a parameter of the selected operation. | Remove or fix it. |

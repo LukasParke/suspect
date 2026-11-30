@@ -54,16 +54,16 @@ Run each selector below separately as `cargo test -p suspect-codegen <selector>`
 descriptor cases run by default; native-toolchain cases are `#[ignore]` and run
 with `-- --include-ignored`.
 
-[Canonical resource indexing](contract-resources.md) and the explicit
+Resource indexing and the explicit
 [owned v3 resource/dynamic program](schema-resources.md) are implemented and
 verified. The public crate re-exports `ProgramResource` and
 `ProgramResourceContext`. `compile`/`compile_v2` retain their semantics and omit
 resource metadata; `compile_v3` explicitly emits the new envelope.
 
-Each existing native owner now adopts that profile after its v2 proof. Maintained
-tests compile the44 unmodified source cases and supplied remote documents in
+Each native backend adopts that profile after v2 validation. Maintained
+tests compile the 44 unmodified source cases and supplied remote documents in
 `crates/suspect-schema/tests/fixtures/resource-conformance/` through actual
-`compile_v3`. The executable file under `target/` remains a one-off witness.
+`compile_v3`.
 Dynamic binding must use actually entered resources and exact context-aware
 cycle identity; it must never become an initial-target static guess. Native
 model/codec, installed SDK, type/example/doc, work/ownership and malformed-program

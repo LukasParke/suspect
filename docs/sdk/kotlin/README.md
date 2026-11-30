@@ -107,7 +107,7 @@ The source scheme named `apiKey` is HTTP **bearer**, so it produces
 `Authorization: Bearer <token>`. No API-key header convention is inferred from
 that name. Unless the package was generated with `credential_env` or an
 `sdk_defaults` OAuth/environment policy (see
-[SDK-GOLDEN-DEFAULTS.md](../../guide/sdk-generation.md)), the SDK does not
+[SDK generation guide](../../guide/sdk-generation.md)), the SDK does not
 acquire/refresh credentials or read the environment.
 The generated quickstart explicitly reads `API_TOKEN` as application scaffolding.
 OpenRouter's management-key guidance remains in operation documentation.
@@ -407,7 +407,7 @@ are checked before emission; resource/dynamic closures use the V3 profile below.
 validation-runtime bytes.
 
 The v2 runtime implements the nine operations in
-[SDK-SCHEMA-APPLICATORS.md](../../design/schema-applicators.md), including fresh child scopes,
+[schema applicators](../../design/schema-applicators.md), including fresh child scopes,
 successful-annotation propagation, exact merge/visit costs, decoded Unicode-scalar
 key ordering and noninvertible evaluation failures. Numeric/equality/work state
 is shared across trials. The default contains minimum is not a source numeric

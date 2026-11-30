@@ -1,7 +1,7 @@
 # Rust scoped-applicator validation v2
 
 Rust now has an additive native implementation of the checked v2 contract in
-[SDK-SCHEMA-APPLICATORS.md](../../design/schema-applicators.md). It uses the actual
+[schema applicators](../../design/schema-applicators.md). It uses the actual
 `OwnedCompiler::compile_v2` program, original schema IDs and portable NFAs.
 
 ## Public entry points

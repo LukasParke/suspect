@@ -69,9 +69,9 @@ programs lift some of them
 ([ADR 0020](../adr/0020-validation-programs-are-versioned-and-frozen.md)):
 `compile_v2` admits conditionals, dependency applicators, `contains`, pattern
 properties, `propertyNames` and unevaluated applicators
-([SDK-SCHEMA-APPLICATORS.md](schema-applicators.md)), and `compile_v3`
+([schema applicators](schema-applicators.md)), and `compile_v3`
 admits embedded resources and dynamic references
-([SDK-SCHEMA-RESOURCES.md](schema-resources.md)).
+([schema resources](schema-resources.md)).
 
 Existing `ExactNumber`, pre-factored divisors and count bounds supply numeric
 semantics. One structural-equality algorithm adapts both source nodes and

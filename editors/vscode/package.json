@@ -1,7 +1,7 @@
 {
 	"name": "suspect-vscode",
 	"displayName": "Suspect",
-	"description": "Run Arazzo workflows, drive the mock gateway, and generate canonical SDKs, documentation or custom templates from OpenAPI documents.",
+	"description": "OpenAPI, Arazzo, and Overlay language support: validation, Spectral-compatible linting, $ref navigation, contract testing, mock gateway, and SDK/docs generation.",
 	"version": "0.1.0",
 	"publisher": "suspect",
 	"license": "MIT OR Apache-2.0",
@@ -114,7 +114,7 @@
 						"null"
 					],
 					"default": null,
-					"markdownDescription": "Session config (JSON) naming the spec and targets. Unset: the editor asks for one. `codegen.session.config` in `.suspect.yaml`; unset (`null`) uses the committed value.",
+					"markdownDescription": "Session config (JSON or YAML) naming the spec and targets. Unset: the editor asks for one. `codegen.session.config` in `.suspect.yaml`; unset (`null`) uses the committed value.",
 					"scope": "resource"
 				},
 				"suspect.codegen.session.out": {
@@ -268,13 +268,13 @@
 						"null"
 					],
 					"default": null,
-					"markdownDescription": "Assert `format` keywords. The 2020-12 default is annotation-only, so this catches example drift that annotation-only mode would let through. `validate.strict_format` in `.suspect.yaml`; unset (`null`) uses the committed value (default `false`).",
+					"markdownDescription": "Assert `format` keywords. The JSON Schema 2020-12 default is annotation-only, so this catches example drift that annotation-only mode would let through. `validate.strict_format` in `.suspect.yaml`; unset (`null`) uses the committed value (default `false`).",
 					"scope": "resource"
 				},
 				"suspect.basePath": {
 					"type": "string",
 					"default": "suspect",
-					"description": "Path to the suspect CLI: a directory containing the `suspect` executable, the executable itself, or bare `suspect` to resolve from $PATH."
+					"markdownDescription": "Path to the suspect CLI: a directory containing the `suspect` executable, the executable itself, or bare `suspect` to resolve from `$PATH`."
 				}
 			}
 		},
@@ -346,62 +346,62 @@
 			},
 			{
 				"command": "suspect.showRefGraph",
-				"title": "Suspect: Show $ref Graph",
+				"title": "Show $ref Graph",
 				"category": "Suspect"
 			},
 			{
 				"command": "suspect.breakingChanges",
-				"title": "Suspect: Breaking Changes (vs base)",
+				"title": "Breaking Changes (vs base)",
 				"category": "Suspect"
 			},
 			{
 				"command": "suspect.contractCoverage",
-				"title": "Suspect: Contract Coverage",
+				"title": "Contract Coverage",
 				"category": "Suspect"
 			},
 			{
 				"command": "suspect.runService",
-				"title": "Suspect: Run the Service Gate",
+				"title": "Run the Service Gate",
 				"category": "Suspect"
 			},
 			{
 				"command": "suspect.verifyContract",
-				"title": "Suspect: Verify Contract Package",
+				"title": "Verify Contract Package",
 				"category": "Suspect"
 			},
 			{
 				"command": "suspect.changeImpact",
-				"title": "Suspect: Change Impact at Cursor",
+				"title": "Change Impact at Cursor",
 				"category": "Suspect"
 			},
 			{
 				"command": "suspect.generateExample",
-				"title": "Suspect: Generate Example at Cursor",
+				"title": "Generate Example at Cursor",
 				"category": "Suspect"
 			},
 			{
 				"command": "suspect.extractSchema",
-				"title": "Suspect: Extract $ref into a Component Schema",
+				"title": "Extract $ref into a Component Schema",
 				"category": "Suspect"
 			},
 			{
 				"command": "suspect.inlineSchema",
-				"title": "Suspect: Inline $ref at Cursor",
+				"title": "Inline $ref at Cursor",
 				"category": "Suspect"
 			},
 			{
 				"command": "suspect.renderPreview",
-				"title": "Suspect: Preview Generated Docs",
+				"title": "Preview Generated Docs",
 				"category": "Suspect"
 			},
 			{
 				"command": "suspect.liveSdkPreview",
-				"title": "Suspect: Live SDK Preview",
+				"title": "Live SDK Preview",
 				"category": "Suspect"
 			},
 			{
 				"command": "suspect.stopLiveSdkPreview",
-				"title": "Suspect: Stop Live SDK Preview",
+				"title": "Stop Live SDK Preview",
 				"category": "Suspect"
 			}
 		],

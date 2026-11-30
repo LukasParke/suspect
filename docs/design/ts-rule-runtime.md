@@ -1,10 +1,10 @@
-# TS/JS Custom Rules on a Bun Sidecar — Design
+# TypeScript custom rules on Bun
 
-Amendment to [`docs/internal/CODE-FOLD-PLAN.md`](../internal/CODE-FOLD-PLAN.md) (§ P2/P2.5). Adds a third rule source —
-user-authored TypeScript rules — alongside native Rust rules (suspect-lint)
-and the fact-space/union evaluation model. Inspired by Telescope's custom-rule
-DX (`defineRule`, visitor pattern, `ctx.report`/`ctx.locate`, zod schemas,
-config-registered rule files), redesigned on suspect primitives.
+Adds user-authored TypeScript rules alongside native Rust lint rules
+(`suspect-lint`) and the shared check pass. Inspired by visitor-based custom
+rule authoring (`defineRule`, `ctx.report`/`ctx.locate`, schema-validated
+options, config-registered rule files), implemented on suspect primitives
+([ADR 0005](../adr/0005-custom-rules-in-a-bun-sidecar.md)).
 
 ---
 

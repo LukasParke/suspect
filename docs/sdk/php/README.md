@@ -163,7 +163,7 @@ echo $created->response->status, PHP_EOL; // source-declared 201
 key guidance remains source prose; the SDK does not claim to verify key privileges.
 It acquires or refreshes credentials only when an `sdk_defaults` OAuth policy opts
 in to the generated token lifecycle
-([SDK-GOLDEN-DEFAULTS.md](../../guide/sdk-generation.md)).
+([SDK generation guide](../../guide/sdk-generation.md)).
 
 No-required-input operations allow an omitted input. A sole success status returns
 its concrete wrapper directly; several successful statuses produce a native union.

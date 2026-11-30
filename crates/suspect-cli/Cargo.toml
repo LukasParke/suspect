@@ -1,6 +1,6 @@
 [package]
 name = "suspect-cli"
-description = "suspect: OpenAPI/Arazzo/Overlay toolkit CLI"
+description = "OpenAPI, Arazzo, and Overlay toolkit CLI"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

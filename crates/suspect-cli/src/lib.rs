@@ -69,7 +69,7 @@ pub enum Command {
         /// JSON array of absolute document paths; deny every unlisted reference load.
         #[arg(long)]
         reference_allowlist: Option<PathBuf>,
-        /// Assert JSON-Schema `format` keywords (RFC 2020-12 makes them
+        /// Assert JSON Schema `format` keywords (JSON Schema 2020-12 makes them
         /// annotations by default; this validates declared formats).
         #[arg(long)]
         strict_format: bool,
@@ -77,12 +77,12 @@ pub enum Command {
         #[command(flatten)]
         findings: Findings,
     },
-    /// Run spectral-style, markdown and TypeScript rules: `check` with the lint checks.
+    /// Run Spectral-compatible, Markdown, and TypeScript rules: `check` with the lint checks.
     Lint {
         /// Documents to lint.
         #[arg(required = true)]
         paths: Vec<PathBuf>,
-        /// Ruleset document (default: built-in spectral ruleset).
+        /// Ruleset document (default: built-in Spectral ruleset).
         #[arg(long)]
         ruleset: Option<PathBuf>,
         /// Report only findings at or above this severity (default: hint,
@@ -128,7 +128,7 @@ pub enum Command {
         #[command(subcommand)]
         cmd: commands::overlay::OverlayCmd,
     },
-    /// Compare two documents or revisions: structure, breaks, impact, SDKs, routes.
+    /// Compare two documents or revisions: structure, breaking changes, impact, SDKs, routes.
     #[command(subcommand)]
     Diff(DiffCmd),
     /// Generate docs, SDKs, stubs, contracts, and applications from a spec.
@@ -150,7 +150,7 @@ pub enum Command {
         #[command(subcommand)]
         cmd: commands::project::ProjectCmd,
     },
-    /// Run validate, contract, breaking, codegen, and tests across every
+    /// Run check, contract, breaking, codegen, and test stages across every
     /// project in a workspace as one gate.
     Ci(commands::ci::CiArgs),
     /// Trace a validation failure to its origin: source location, git
@@ -177,7 +177,7 @@ pub enum Command {
         #[command(flatten)]
         report: Report,
     },
-    /// Run TS/JS custom rules (Bun sidecar) over documents.
+    /// Run TypeScript/JavaScript custom rules on Bun over documents.
     Rules {
         /// The rules subcommand to run.
         #[command(subcommand)]
@@ -254,7 +254,7 @@ pub enum DiffCmd {
 pub enum GenCmd {
     /// Generate API reference docs (HTML, Markdown, or a SvelteKit site).
     Docs(commands::docs_gen_cmd::DocsGenArgs),
-    /// Generate a source-selected native SDK package.
+    /// Generate a native SDK package from an OpenAPI document.
     Sdk(commands::codegen_cmd::CodegenArgs),
     /// Generate typed server stubs from an OpenAPI document.
     Stubs(commands::stubs::StubsArgs),
@@ -300,7 +300,7 @@ pub enum GenCmd {
         #[arg(long)]
         adopt_identical: bool,
     },
-    /// Persistent canonical SDK generation with readonly preview and watch mode.
+    /// Incremental multi-target SDK generation with read-only preview and watch mode.
     Session(commands::codegen_session::SessionArgs),
     /// Run the live contract bridge: watch the spec and emit regeneration
     /// plans, evolution proposals, and reconciliation conflicts.
@@ -313,8 +313,7 @@ pub enum GenCmd {
         /// Stop after this many ticks (for scripts; omit to watch).
         #[arg(long, hide = true)]
         max_ticks: Option<u64>,
-        /// `text` for human lines, `ndjson` (or `json`) for one JSON tick
-        /// record per line.
+        /// `text` for human lines or `ndjson` for one JSON tick record per line.
         #[command(flatten)]
         stream: Stream,
     },
@@ -475,10 +474,10 @@ pub enum TestCmd {
 /// `suspect traffic`: serve, record, and analyze HTTP traffic.
 #[derive(Debug, Subcommand)]
 pub enum TrafficCmd {
-    /// Serve a spec as a mock, or proxy/validate/record against an upstream,
-    /// or replay a recorded cassette.
+    /// Serve a spec as a mock or scripted scenario, proxy/validate/record
+    /// against an upstream, or replay a recorded cassette.
     Gateway {
-        /// Entry OpenAPI document (mock/validate/record) or ignored (replay).
+        /// Entry OpenAPI document (required for mock/proxy/validate/record; ignored for replay/scenario).
         spec: PathBuf,
         /// TCP port to bind on 127.0.0.1 (`0` picks a free port). The bound
         /// address is printed on stderr once the gateway can serve.
@@ -496,7 +495,7 @@ pub enum TrafficCmd {
         /// `gateway.upstream`).
         #[arg(long, value_name = "URL")]
         upstream: Option<String>,
-        /// Cassette path for record output.
+        /// Cassette path for record output or replay input.
         #[arg(long)]
         cassette: Option<PathBuf>,
         /// Reject a request that breaks the contract instead of serving it:
@@ -612,7 +611,11 @@ pub fn parse_severity_floor(name: &str, origin: &str) -> anyhow::Result<output::
 /// Top-level CLI shape (`suspect <command> ...`); output-format flags such
 /// as `--format` belong to each subcommand (`suspect lint --format json`).
 #[derive(Debug, Parser)]
-#[command(name = "suspect", version, about = "OpenAPI/Arazzo/Overlay toolkit")]
+#[command(
+    name = "suspect",
+    version,
+    about = "OpenAPI, Arazzo, and Overlay toolkit: validate, lint, test, mock, and generate SDKs"
+)]
 pub struct Cli {
     /// The subcommand to run; see [`Command`] for the available operations.
     #[command(subcommand)]

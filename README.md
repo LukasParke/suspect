@@ -1,32 +1,33 @@
 # suspect
 
-High-performance Rust toolkit for OpenAPI (3.0, 3.1, 3.2; 2.0 read via family
-sniffing), Arazzo 1.0, and Overlay 1.0: lossless tree-sitter parsing, native
-`$ref` resolution with cycle classification, JSON Schema 2020-12 validation,
-Spectral-compatible linting, an LSP server, and a CLI.
+High-performance Rust toolkit for OpenAPI (3.0, 3.1, 3.2, plus Swagger 2.0),
+Arazzo 1.0, and Overlay 1.0: lossless tree-sitter parsing, native `$ref`
+resolution with cycle classification, JSON Schema 2020-12 validation,
+Spectral-compatible linting, contract and load testing, a mock/replay gateway,
+an LSP server, and multi-language SDK generation.
 
-Design constraints: parse once, view many; zero-copy scalars; arena-indexed
-nodes; lazy memoized resolution. Benchmarks with honest budget verdicts live
-in [BENCHMARKS.md](BENCHMARKS.md).
+Built to parse once and reuse everywhere — zero-copy scalars, arena-indexed
+nodes, and lazy memoized `$ref` resolution. See [BENCHMARKS.md](BENCHMARKS.md)
+for measured performance and profiles.
 
-SDK generation uses one source-addressed contract pipeline for twelve native
-backends — **TypeScript/JavaScript, Python, Go, Rust, Swift, Java, Kotlin, C#,
-Ruby, PHP, Dart and C++** — producing native models, checked codecs, HTTP
-operations, packages, golden-defaults behavior (attribution, pagination,
-OAuth, env-credential defaults) and documentation.
-Start with the [SDK generation guide](docs/guide/sdk-generation.md); the
-[SDK capabilities](docs/reference/sdk-capabilities.md) page compares the
-backends.
+## Multi-language SDK generation
+
+One shared OpenAPI contract pipeline generates native SDK packages for twelve
+languages — **TypeScript/JavaScript, Python, Go, Rust, Swift, Java, Kotlin, C#,
+Ruby, PHP, Dart, and C++** — including native models, checked codecs, HTTP
+clients, pagination, OAuth token lifecycles, opt-in environment credentials,
+attribution headers, and API documentation.
+Start with the [SDK generation guide](docs/guide/sdk-generation.md) or compare
+backends in [SDK capabilities](docs/reference/sdk-capabilities.md).
 
 ## Install
 
 No release has been tagged yet. Until `v0.1.0` is published, install from
-source (the last command below); the installers, the Homebrew formula and
-the release download of the GitHub Action start working with that release.
+source (the last command below); the installers, Homebrew formula, and GitHub
+Action release downloads start working with `v0.1.0`.
 
-Prebuilt binaries for macOS, Linux (glibc and static musl) and Windows are
-attached to every [release](https://github.com/LukasParke/suspect/releases)
-(Windows is tier 2 until one release has passed its smoke tests):
+Prebuilt binaries for macOS, Linux (glibc and static musl), and Windows (tier 2)
+are attached to every [release](https://github.com/LukasParke/suspect/releases):
 
 ```console
 # macOS and Linux
@@ -35,25 +36,24 @@ curl --proto '=https' --tlsv1.2 -LsSf https://github.com/LukasParke/suspect/rele
 brew install LukasParke/tap/suspect
 # Windows
 powershell -ExecutionPolicy Bypass -c "irm https://github.com/LukasParke/suspect/releases/latest/download/suspect-cli-installer.ps1 | iex"
-# From source (needs Rust)
+# From source (requires Rust)
 cargo install --locked --git https://github.com/LukasParke/suspect suspect-cli
 suspect --version
 ```
 
-The installers put `suspect` in `~/.cargo/bin`, the same place `cargo
-install` uses. Each archive (`suspect-cli-<target>.tar.gz`, `.zip` on
-Windows) has a `.sha256` file next to it, and `gh attestation verify <file>
---repo LukasParke/suspect` checks its build provenance.
+The installers place `suspect` in `~/.cargo/bin`, matching `cargo install`.
+Every archive (`suspect-cli-<target>.tar.gz`, `.zip` on Windows) ships with a
+`.sha256` checksum and build provenance verifiable via
+`gh attestation verify <file> --repo LukasParke/suspect`.
 
 In GitHub Actions, `LukasParke/suspect/.github/actions/suspect@v<version>`
-downloads the release binary and can run `check`, `test` or `gen`
-([`action.yml`](.github/actions/suspect/action.yml)). Referenced by branch
-or commit with `version: source`, it builds the CLI from that revision
-instead, which needs no release.
+downloads the release binary and runs `check`, `test`, or `gen`
+([`action.yml`](.github/actions/suspect/action.yml)). With `version: source` on
+a branch or commit ref, it builds the CLI from that revision instead.
 
 ## Tour
 
-Check a spec. `check` runs every check the editor runs and exits 1 on errors;
+Check a spec. `check` runs every check the editor runs and exits `1` on errors;
 `validate` and `lint` are filtered views of it:
 
 ```console
@@ -63,36 +63,36 @@ how to fix: Add an `operationId` so generated SDK methods carry a stable name.
 $ suspect check api.yaml --format sarif --baseline .suspect-baseline.json
 ```
 
-Settings live in one file, `.suspect.yaml`, read by every command, CI and the
-editor; `suspect config --explain` shows each value and where it came from.
-Findings can be suppressed inline or recorded in a baseline
+All commands, CI, and editors share one settings file, `.suspect.yaml`. Run
+`suspect config --explain` to inspect every effective value and its origin.
+Findings can be suppressed inline or tracked in a baseline
 ([linting guide](docs/guide/linting.md)).
 
-Open the same spec in an editor. `suspect lsp` serves diagnostics, `$ref`
-navigation across files, hover, completion, rename, quick fixes, formatting,
-semantic highlighting and inlay hints to VS Code, Zed, Neovim, Helix and
-Emacs ([editors guide](docs/guide/editors.md)):
+Open the same spec in an editor. `suspect lsp` serves diagnostics, cross-file
+`$ref` navigation, hover, completion, rename, quick fixes, formatting, semantic
+highlighting, and inlay hints to VS Code, Zed, Neovim, Helix, and Emacs
+([editors guide](docs/guide/editors.md)):
 
 ![Diagnostics in VS Code](docs/images/lsp-diagnostics.png)
 
-Generate an SDK, docs or your own templates:
+Generate an SDK, API docs, or custom templates:
 
 ```console
-$ suspect gen sdk crates/suspect-codegen/tests/fixtures/m2/canonical.openapi.yaml \
-    --profile typescript-http --package-name @example/widgets \
+$ suspect gen sdk examples/contract-testing/petstore.openapi.yaml \
+    --profile typescript-http --package-name @example/petstore \
     --package-version 0.1.0 -o generated
 $ suspect gen docs api.yaml --style markdown -o docs/api
 ```
 
-`suspect gen profiles` lists the twelve backends. `--check` makes `gen sdk`,
-`gen template` and the other file generators a read-only drift check
-([SDK generation](docs/guide/sdk-generation.md),
+Run `suspect gen profiles` to list all twelve backends. Add `--check` to turn
+`gen sdk`, `gen template`, and other file generators into a read-only drift
+check ([SDK generation](docs/guide/sdk-generation.md),
 [docs generation](docs/guide/docs-generation.md)).
 
-Run Arazzo workflows as contract tests or load tests, live or against
-recorded traffic. Every reply is held to the response its operation
-declares (status, content type, required headers, body schema), on top of
-the workflow's own success criteria:
+Run Arazzo workflows as contract tests or load tests, live or offline against
+recorded traffic. Every reply is checked against its operation's declared
+contract (status, content type, required headers, and JSON body schema) in
+addition to the workflow's own success criteria:
 
 ```console
 $ suspect test run flows.arazzo.yaml --base-url http://localhost:8080 --input petName=Rex
@@ -100,11 +100,11 @@ $ suspect test run tests/ --junit out/contract.xml          # every suite under 
 $ suspect test load profile.load.yaml
 $ suspect traffic gateway api.yaml -p 9000 --mode record --upstream http://staging:80 --cassette rec.scj
 $ suspect test run flows.arazzo.yaml --cassette rec.scj     # offline, from the recording
-$ suspect traffic gateway api.yaml -p 8080 --mode mock --enforce   # a mock that holds consumers to the contract
+$ suspect traffic gateway api.yaml -p 8080 --mode mock --enforce   # contract-enforcing mock server
 ```
 
-See [contract testing](docs/guide/contract-testing.md) and its runnable
-example in [`examples/contract-testing/`](examples/contract-testing/),
+See [contract testing](docs/guide/contract-testing.md) with
+[`examples/contract-testing/`](examples/contract-testing/),
 [load testing](docs/guide/load-testing.md) with
 [`examples/load/`](examples/load/), and the [gateway guide](docs/guide/gateway.md).
 
@@ -113,7 +113,7 @@ example in [`examples/contract-testing/`](examples/contract-testing/),
 ```text
 suspect check         every check the editor runs; exit 1 on errors
 suspect validate      check, structure and semantics only
-suspect lint          check, lint, markdown and TypeScript rules only
+suspect lint          check, lint, markdown, and TypeScript rules only
 suspect fmt | bundle | upgrade | stats
 suspect overlay       apply | explain | diff
 suspect diff          structural | breaking | impact | sdk | routes
@@ -126,19 +126,21 @@ suspect project       init | check | build
 suspect ci            every project under a root, as one gate
 suspect why           trace a validation failure to its origin
 suspect rules         check | new | bench   (TypeScript rules on Bun)
-suspect config | auth | acquire | watch | lsp
+suspect config        [--explain] | migrate
+suspect auth          check
+suspect acquire | watch | lsp
 suspect dev           bench | evidence
 ```
 
-Every command and flag is in the generated
-[command reference](docs/reference/cli.md). Exit codes are shared: `0` clean, `1`
-findings or failed checks, `2` usage or environment error, `130`
-interrupted.
+Every command and flag is documented in the generated
+[command reference](docs/reference/cli.md). Exit codes are uniform across
+commands: `0` clean, `1` findings or failed checks, `2` usage or environment
+error, `130` interrupted.
 
 ## Documentation
 
 - [Documentation index](docs/README.md): guides, references, per-language SDK
-  notes and design records.
+  notes, architecture specs, and ADRs.
 - Guides: [linting](docs/guide/linting.md), [editors](docs/guide/editors.md),
   [contract testing](docs/guide/contract-testing.md),
   [gateway](docs/guide/gateway.md), [docs generation](docs/guide/docs-generation.md),
@@ -146,17 +148,12 @@ interrupted.
 - Reference: [CLI](docs/reference/cli.md), [diagnostic codes](docs/reference/diagnostics.md),
   [configuration](docs/reference/config.md), [environment variables](docs/reference/environment.md),
   [LSP features](docs/reference/lsp-features.md), [SDK features](docs/reference/sdk-features.md).
-- [How suspect compares](docs/internal/LSP_COMPARISON.md) with vacuum and
-  Telescope.
-- Plans: the [toolchain unification proposals](docs/proposals/README.md).
-  Earlier plans, including the
-  [feature roadmap](docs/internal/FEATURE-ROADMAP.md), are kept in
-  [`docs/internal/`](docs/internal/README.md).
-- [CONTRIBUTING.md](CONTRIBUTING.md): development setup, the crate map and
+- [Architecture decision records](docs/adr/README.md): short records of key
+  design trade-offs.
+- [CONTRIBUTING.md](CONTRIBUTING.md): development setup, crate map, and
   `cargo xtask ci`.
 
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
-[MIT](LICENSE-MIT), at your option. See [CONTRIBUTING.md](CONTRIBUTING.md)
-for development setup.
+[MIT](LICENSE-MIT), at your option.

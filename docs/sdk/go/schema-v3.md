@@ -1,7 +1,7 @@
 # Go resource/dynamic validation (schema v3)
 
 Completed native adoption of the stable contract in
-[SDK-SCHEMA-RESOURCES.md](../../design/schema-resources.md), after the
+[schema resources](../../design/schema-resources.md), after the
 [Go scoped-v2 checkpoint](schema-v2.md). Native evidence uses Go **1.23.12**
 and **1.27.1**, with original physical source ownership retained.
 

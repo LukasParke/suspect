@@ -85,7 +85,7 @@ scheme name and interpreted by the selected scheme:
   returning that explicit value; callbacks may be async on `AsyncClient` and run
   on the caller task. The SDK does not infer bearer from OAuth. An `sdk_defaults`
   OAuth policy opts in to a generated token lifecycle
-  ([golden defaults](../../guide/sdk-generation.md#5-oauth-lifecycle)).
+  ([golden defaults](../../guide/sdk-generation.md#oauth-lifecycle)).
 
 `CredentialRequest` carries operation/use/definition sources, roles versus
 scopes, OAuth flow URLs/scope metadata, OIDC/authorization-server metadata URLs

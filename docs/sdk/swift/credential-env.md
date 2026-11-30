@@ -1,7 +1,7 @@
 # Swift environment credentials — v1
 
 Native implementation and scoped current/floor proof for
-[SDK-CREDENTIAL-ENV.md](../../reference/credential-env.md). This is an opt-in generated-client
+[runtime environment credentials](../../reference/credential-env.md). This is an opt-in generated-client
 default. The policy contains environment **variable names**, never their values.
 
 ## Generation and capture

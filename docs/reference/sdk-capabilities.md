@@ -3,141 +3,121 @@
 Matrix version: **`suspect-sdk-capabilities-v5`**.
 
 SDK generation uses one pipeline: source-addressed `Contract` → typed native
-plans → models, checked codecs, HTTP clients, packages and documentation →
-ownership-aware artifacts. `gen sdk`, `gen session`, editor generation and
-`diff sdk` use the same twelve-backend registry. All twelve language
-features are now enabled by default; `gen profiles --format json` reports the
-exact profiles compiled into the selected binary.
-
-All profiles are **experimental and bounded**. Each has native base-profile
-package/type/wire/docs evidence. Expanded protocol and scoped-schema capabilities
-require their own native witnesses. [The live integration checkpoint](../internal/SDK-FULL-PLAN-STATUS.md)
-records those results and the outstanding full-plan gates.
-
-The earlier sealed five-language matrix verified all 208 criteria in its
-[demo scope](../internal/SDK-DEMO.md). It remains a historical regression baseline. Fresh
-twelve-language integrated acceptance, native costs and strict numerical M6
-qualification are still required for the full plan.
+plans → models, checked codecs, HTTP clients, packages, and documentation →
+ownership-aware artifacts. `suspect gen sdk`, `suspect gen session`, editor
+generation, and `suspect diff sdk` all use the same twelve-backend registry. All
+twelve backends are compiled in by default; run `suspect gen profiles --format json`
+to inspect the profiles available in a binary.
 
 ## Native profiles
 
-| Language | `gen sdk --profile` | Package/docs | Verified native scope |
+| Language | `gen sdk --profile` | Package and docs | Verified native scope |
 | --- | --- | --- | --- |
-| Python | `python-http` | Wheel-source package, `py.typed`, docstrings and Sphinx | Installed sync/async consumers of the canonical fixture and real-source operations, strict package/consumer mypy, examples and docs on Python 3.11/3.14 |
-| Go | `go-http` | Standard-library module, Go doc and Sphinx | Independent consumers of the canonical fixture and real-source operations, native type controls, examples and docs on Go 1.23.12/1.27.1 |
-| Swift | `swift-http` | Swift Package Manager, native comments and DocC | Canonical-fixture and real-source HTTP, exact codecs, cancellation, types, docs and shared vectors on Swift 6.3.3 and 6.0.3 + macOS SDK 15.4 |
-| Rust | `rust-http` | Cargo package, Rustdoc and doctests | Installed consumers of the canonical fixture and real-source operations, codecs, native types, wire/security/docs tests on Rust 1.88 and current; dependency-free model defaults, opt-in custom HTTP and reqwest/rustls |
-| TypeScript / JavaScript | `typescript-http` | ESM package with declarations, TSDoc and TypeDoc | Installed TS/JS consumers, strict positive/negative types, Node/browser and native docs; exact codecs and bounded request/response views |
-| Java | `java-http` | Maven packages and Javadoc | Installed JDK21/25 consumers, immutable models, sync/CompletableFuture calls, exact codecs, native types/docs and source metadata |
-| C# | `csharp-http` | NuGet, compiler XML documentation and native reference pages | .NET8/10 consumers, Task/cancellation, exact codecs, wire/resource controls, protocol and finite positional multipart tests |
-| Kotlin | `kotlin-http` | Maven and Dokka | JDK21/25, Kotlin2.4.20/coroutines1.11/Dokka2.2; installed typed coroutine consumers and rich protocol matrices |
-| Ruby | `ruby-http` | Gems, YARD, RBS and Steep | Ruby3.3.12/4.0.6 installed keyword-model consumers, exact codecs, expanded protocols and native docs/types |
-| PHP | `php-http` | Composer, PHPStan and PHPDoc/reference | PHP8.3.32/8.5.8 installed typed consumers, expanded native protocol tests per tier and canonical integration checks |
-| Dart | `dart-http` | pub packages and dartdoc | Dart3.9.4/3.13.3 VM and compiled JavaScript, strict analysis, native docs, hosted-pub installation and a real Chrome consumer |
-| C++ | `cpp-http` | CMake, libcurl and Doxygen | Declared C++20/libcurl profile; installed CMake consumers, RAII/resource controls, exact codecs and independent protocol exchanges |
-
-The real-source HTTP tests select `getCredits`, `createKeys`, `updateKeys`,
-`listContainerFiles` and `getContainerFile` from the pinned OpenRouter public
-specification. The independent shared canonical fixture
-(`crates/suspect-codegen/tests/fixtures/m2/`) exercises create/update/list/get,
-presence/null, exact numbers, unions, recursion and strict wire behavior.
-
-The seven additional language base reports and subsequent protocol reports are
-indexed in [the live checkpoint](../internal/SDK-FULL-PLAN-STATUS.md). Their profile promotion
-does not claim completion of active schema-v2/native-dynamic work. Source-linked
-admission remains specific to each adapter and executable profile.
+| Python | `python-http` | Wheel-source package, `py.typed`, docstrings, and Sphinx | Installed sync/async consumers, strict package/consumer `mypy`, examples, and docs on Python 3.11 / 3.14 |
+| Go | `go-http` | Standard-library module, Go doc, and Sphinx | Independent consumers, native type controls, examples, and docs on Go 1.23 / 1.27 |
+| Swift | `swift-http` | Swift Package Manager, native comments, and DocC | Exact codecs, cancellation, types, docs, and shared vectors on Swift 6.0 / 6.3 (macOS SDK 15.4+) |
+| Rust | `rust-http` | Cargo package, Rustdoc, and doctests | Installed consumers, codecs, native types, wire/security/docs tests on Rust 1.88+; dependency-free models, opt-in custom HTTP and `reqwest`/`rustls` |
+| TypeScript / JavaScript | `typescript-http` | ESM package with `.d.ts`, TSDoc, and TypeDoc | Installed TS/JS consumers, strict positive/negative types, Node/browser support, native docs, exact codecs, and bounded request/response views |
+| Java | `java-http` | Maven packages and Javadoc | Installed JDK 21 / 25 consumers, immutable models, sync/`CompletableFuture` calls, exact codecs, native docs, and source metadata |
+| C# | `csharp-http` | NuGet, compiler XML docs, and native reference pages | .NET 8 / 10 consumers, `Task`/cancellation, exact codecs, wire/resource controls, and positional multipart |
+| Kotlin | `kotlin-http` | Maven and Dokka | JDK 21 / 25, Kotlin 2.4 / coroutines 1.11 / Dokka 2.2; installed typed coroutine consumers and protocol matrices |
+| Ruby | `ruby-http` | Gems, YARD, RBS, and Steep | Ruby 3.3 / 4.0 installed keyword-model consumers, exact codecs, protocols, and native docs/types |
+| PHP | `php-http` | Composer, PHPStan, and PHPDoc | PHP 8.3 / 8.5 installed typed consumers, protocol tests, and strict static analysis |
+| Dart | `dart-http` | `pub` packages and `dartdoc` | Dart 3.9 / 3.13 VM and compiled JavaScript, strict analysis, native docs, and browser consumers |
+| C++ | `cpp-http` | CMake, `libcurl`, and Doxygen | C++20/`libcurl` profile; installed CMake consumers, RAII/resource controls, exact codecs, and protocol exchanges |
 
 ## Contract and runtime scope
 
-“Bounded” means admission succeeds only for an implemented representation and
-validation profile. Unsupported selected features produce source-linked
-diagnostics before artifacts are written.
+Admission succeeds only for implemented representations and validation
+profiles. Unsupported selected features produce source-linked diagnostics before
+artifacts are written ([ADR 0010](../adr/0010-refuse-what-cannot-be-represented.md)).
 
-| Area | Current scope |
+| Area | Scope |
 | --- | --- |
-| Input | Source-addressed local/split and explicitly acquired pinned/offline closures, exact values, stable physical URI/pointer identities and source spans; independent Lossless/Fast value parity checks |
-| Dialects | Canonical OAS3.0/3.1/3.2 context and dialect-aware owned compilation; native acceptance is recorded per target. Ignored3.0 reference siblings cannot change the effective closure. OpenAPI2.0 family detection is not an SDK frontend |
-| Values and models | Explicit absence/null, exact integer/decimal representations, source wire names, typed extras, finite recursive graphs, bounded native unions/intersections and encode-time validation of mutable models. `xml` annotations are retained as source provenance but never interpreted: they do not rename JSON properties or change codecs (`tests/sdk_xml_media.rs`) |
-| Validation | Checked owned programs retain exact operands, source identity and finite evaluation policies. Three frozen, additive program envelopes ([ADR 0020](../adr/0020-validation-programs-are-versioned-and-frozen.md)): v1 static subset (`compile`), v2 scoped applicators (`compile_v2`) and v3 resources/dynamic references (`compile_v3`); a newer envelope is emitted only when the closure needs it. Incomplete evaluation cannot become successful validation |
-| Resources | Contract indexes `$self`, `$id`, resource-local anchors and dynamic candidates without acquisition authority. Physical SourceIds remain separate from logical URIs. Runtime dynamic binding executes only through the explicit v3 program ([SDK-SCHEMA-RESOURCES.md](../design/schema-resources.md)) |
-| Directions | TS/JS supports `oas31-required-applicability-v1` request/response views. Supplied fields remain validated and retained. Other HTTP profiles reject active directional projections explicitly |
-| HTTP | Shared source-backed descriptors cover standard/custom methods, server choices, OR/AND security and explicit credential hooks, opt-in `sdk_defaults` OAuth token lifecycle and pagination ([SDK-GOLDEN-DEFAULTS.md](../guide/sdk-generation.md)), parameter encodings, exact/range/default dispatch, bodyless/binary/text/JSON media, headers/links, forms, multipart and item streams. Native adapters enumerate tested capabilities and refuse the remainder. XML media with a declared structure is refused with a source-linked diagnostic; XML media without a representable schema is carried only as bounded raw bytes. No XML codec is emitted |
-| Interpretation | Ordinary declarations use standard semantics. Departures are explicit, versioned [compatibility profiles](#interpretation-profiles) carried through generation, sessions, CLI/editor and comparisons |
-| Examples | Shared source/synthesized provenance, located invalid-example findings and schema-valid values lowered through the actual native symbol/codec plan. Missing required examples have explicit reasons |
-| Artifacts | Deterministic complete file sets, owner conflicts, read-only drift checks, zero unchanged rewrites and removal of unchanged obsolete owned files; atomic replacement is per file |
-| Iteration | One shared Contract per accepted snapshot, SHA-256 source/configuration identity, finite in-process caching, target-specific config reuse, missing-reference recovery, watch/check/preview |
-| Compatibility | Separate source-aware native/wire findings through all twelve adapters, actual typed descriptors, generator/runtime asset provenance, explicit interpretation options and conservative uncertainty |
-
-Schema fidelity includes runtime behavior. Model-only library plans deliberately
-retain codec obligations; the profile's codec/HTTP plan supplies checked runtime
-conversion. A supported neutral model does not imply every directional or HTTP
-use is supported.
+| Input | Source-addressed local/split documents and explicitly acquired pinned/offline closures, exact values, stable physical URI/pointer identities, and source spans |
+| Dialects | OpenAPI 3.0, 3.1, and 3.2 context with dialect-aware owned compilation. Ignored OpenAPI 3.0 reference siblings cannot alter the effective closure. OpenAPI 2.0 (Swagger) is upgraded via `suspect upgrade` rather than compiled directly |
+| Values and models | Explicit absence vs `null`, exact integer/decimal representations, source wire names, typed extras, finite recursive graphs, bounded native unions/intersections, and encode-time validation of mutable models. `xml` annotations are retained as provenance and never rename JSON properties |
+| Validation | Checked owned programs retain exact operands, source identity, and finite evaluation policies across three frozen, additive envelopes ([ADR 0020](../adr/0020-validation-programs-are-versioned-and-frozen.md)): v1 static subset (`compile`), v2 scoped applicators (`compile_v2`), and v3 resources/dynamic references (`compile_v3`). Incomplete evaluation never becomes a pass |
+| Resources | Contract indexes `$self`, `$id`, resource-local anchors, and dynamic candidates without acquisition authority. Runtime dynamic binding executes through the v3 program ([schema resources](../design/schema-resources.md)) |
+| Directions | TypeScript/JavaScript supports `oas31-required-applicability-v1` request/response views; other HTTP profiles refuse active directional projections explicitly |
+| HTTP | Shared descriptors cover standard/custom methods, server selection, OR/AND security, credential hooks, opt-in `sdk_defaults` OAuth token lifecycle and pagination ([SDK generation guide](../guide/sdk-generation.md)), parameter encodings, exact/range/default response dispatch, bodyless/binary/text/JSON media, headers/links, forms, multipart, typed SSE/JSON-lines streams, and incoming webhooks. Structured XML media is refused with a source-linked diagnostic; schema-less XML media is carried as bounded raw bytes |
+| Interpretation | Standard OpenAPI semantics by default; non-standard idioms require an explicit [interpretation profile](#interpretation-profiles) |
+| Examples | Source and synthesized examples lowered through native symbol/codec plans, with located diagnostics for invalid examples |
+| Artifacts | Deterministic file sets, owner conflict detection, read-only drift checks, zero unchanged rewrites, and removal of obsolete owned files |
+| Iteration | Shared `Contract` per snapshot, SHA-256 source/config identity, in-process caching, target-specific reuse, watch, check, and read-only preview |
+| Compatibility | Separate source-aware native and wire findings across all twelve backends via `suspect diff sdk` |
 
 ## Interpretation profiles
 
-Ordinary OpenAPI semantics are the default. A non-standard idiom is accepted
+Ordinary OpenAPI semantics are the default. Non-standard idioms are accepted
 only through a named, versioned compatibility profile
-([ADR 0012](../adr/0012-dialect-quirks-need-a-compatibility-profile.md)). The set
-is closed; an unknown name fails configuration before emission:
+([ADR 0012](../adr/0012-dialect-quirks-need-a-compatibility-profile.md)). The
+set is closed; an unknown name fails configuration before emission:
 
 | Profile | Meaning |
 | --- | --- |
-| `legacy-binary-string-v1` | In OAS 3.1/3.2 binary media or parts, `type: string, format: binary` means raw bytes. JSON media keep their string models. |
-| `oas30-nullable-in-3.1-v1` | The OAS 3.0 `nullable` keyword on 3.1/3.2 schemas adds or removes `"null"` from the same-object type. |
-| `colon-path-parameters-v1` | A `/keys/:hash` segment becomes `/keys/{hash}` when a required path parameter of that name is declared; otherwise it is still refused. |
+| `legacy-binary-string-v1` | In OpenAPI 3.1/3.2 binary media or parts, `type: string, format: binary` means raw bytes. JSON media keep string models. |
+| `oas30-nullable-in-3.1-v1` | The OpenAPI 3.0 `nullable` keyword on 3.1/3.2 schemas adds or removes `"null"` from the same-object type. |
+| `colon-path-parameters-v1` | A `/keys/:hash` segment becomes `/keys/{hash}` when a required path parameter of that name is declared; otherwise it is refused. |
 | `schemaless-stream-events-v1` | A `text/event-stream` response with no event structure is admitted as an untyped frame stream. |
-| `all-of-scoped-mode-v1` | Schemas with `allOf` intersections use the scoped (checked) model/codec path instead of the unscoped projection. |
+| `all-of-scoped-mode-v1` | Schemas with `allOf` intersections use the scoped (checked) model/codec path instead of unscoped projection. |
 
-Select profiles with the repeatable `codegen --compatibility-profile NAME` flag
-or a top-level `compatibility_profiles` array in a `codegen-session`
-configuration (omitted means none). `codegen-profiles --format json` lists them
-under `compatibilityProfiles`; discovery does not activate them. Profiles
-participate in revision and cache keys, and a profile change between two
-compared snapshots is reported as `wire-interpretation-profile-changed` and
-`native-interpretation-profile-changed` unknowns even when native types match.
+Select profiles with the repeatable `suspect gen sdk --compatibility-profile NAME`
+flag or a top-level `compatibility_profiles` array in a `suspect gen session`
+configuration (omitted means none). `suspect gen profiles --format json` lists
+them under `compatibilityProfiles`. Profiles participate in revision and cache
+keys; changing a profile between compared snapshots reports
+`wire-interpretation-profile-changed` and
+`native-interpretation-profile-changed`.
 
 ## Commands
 
 ```sh
-suspect gen sdk crates/suspect-codegen/tests/fixtures/m2/canonical.openapi.yaml \
-  --profile typescript-http --package-name @example/widgets \
+suspect gen sdk examples/contract-testing/petstore.openapi.yaml \
+  --profile typescript-http --package-name @example/petstore \
   --package-version 0.1.0 --output generated
 ```
 
-Package name/version are required configuration. Repeat `--operation-id NAME`
-for exact source selection; omit it to attempt all outgoing operations. Add
-`--check --format json` for read-only ownership/drift checking. Generation does
-not invoke native package managers.
+Package name and version are required configuration. Repeat `--operation-id NAME`
+for exact operation selection; omit it to attempt all outgoing operations. Add
+`--check --format json` for read-only ownership/drift checking. Generation never
+invokes native package managers ([ADR 0009](../adr/0009-generation-is-pure.md)).
 
-`--import-name` configures Python/Swift identities, JVM packages and native
-Ruby/C#/PHP/C++ namespaces. TypeScript, Rust and Dart derive their import identity
-from the package name; the canonical Go target uses package `sdk` within its
-configured module. Those four targets reject an inapplicable import override.
+`--import-name` configures Python/Swift identities, JVM packages, and native
+Ruby/C#/PHP/C++ namespaces. TypeScript, Rust, and Dart derive their import
+identity from the package name; Go uses package `sdk` within its configured
+module. Those four targets reject an inapplicable import override.
 
-Use [`gen session`](../guide/sdk-incremental-generation.md) for a multi-target JSON
-configuration, watch and previews, and [`diff sdk`](../guide/sdk-compatibility-reports.md)
-for snapshot comparison. `suspect gen` renders the `docs-md` preset or custom
-manifests using the platform `IrSpec`; SDK packages and native docs consume
-`Contract` through the native backends.
+Use [`suspect gen session`](../guide/sdk-incremental-generation.md) for
+multi-target configuration, watch, and previews, and
+[`suspect diff sdk`](../guide/sdk-compatibility-reports.md) for snapshot
+comparison. `suspect gen template` renders the `docs-md` starter preset or
+custom manifests; `suspect gen docs` renders HTML, Markdown, or SvelteKit API
+documentation.
 
-## Detailed boundaries
+## Related documentation
 
-- [Current progress](../internal/SDK-PROGRESS.md), [generation plan](../internal/SDK-GENERATION-PLAN.md)
-  and [full-plan exit gate](../internal/SDK-FULL-EXIT.md).
-- Native HTTP: [Python](../sdk/python/http.md), [Go](../sdk/go/http.md),
-  [Swift](../sdk/swift/README.md), [Rust](../sdk/rust/http.md),
-  [TypeScript/JavaScript](../sdk/typescript/http.md).
-- Additional native profiles: [Java](../sdk/java/README.md), [C#](../sdk/csharp/README.md),
-  [Kotlin](../sdk/kotlin/README.md), [Ruby](../sdk/ruby/README.md), [PHP](../sdk/php/README.md),
-  [Dart](../sdk/dart/README.md) and [C++](../sdk/cpp/README.md).
-- [Native schema adoption](../design/schema-native-adoption.md),
-  [canonical resources](../design/contract-resources.md) and
-  [explicit interpretation profiles](../guide/sdk-interpretation-profiles.md).
-- [Contract readers](../design/contract-readers.md), [owned validation](../design/owned-validation.md),
-  [examples](../design/sdk-examples.md) and [artifact ownership](artifact-ownership.md).
-- [Editor preview](../guide/sdk-editor-preview.md) and
-  [session performance](../design/sdk-session-performance.md). The completed Mac baseline
-  remains observational after timing-noise qualification failed.
-- [Historical M0–M2 evidence](../internal/SDK-M0-M2-EXIT.md) and
-  OpenRouter acceptance. Archived counts describe
-  their pinned binaries and inputs, not current acceptance.
+- [Generated-SDK feature matrix](sdk-features.md) and [OpenAPI support matrix](openapi-matrix.md)
+- Per-language notes:
+  [TypeScript/JavaScript](../sdk/typescript/http.md),
+  [Python](../sdk/python/http.md),
+  [Go](../sdk/go/http.md),
+  [Rust](../sdk/rust/http.md),
+  [Swift](../sdk/swift/README.md),
+  [Java](../sdk/java/README.md),
+  [Kotlin](../sdk/kotlin/README.md),
+  [C#](../sdk/csharp/README.md),
+  [Ruby](../sdk/ruby/README.md),
+  [PHP](../sdk/php/README.md),
+  [Dart](../sdk/dart/README.md),
+  [C++](../sdk/cpp/README.md)
+- Architecture:
+  [native schema adoption](../design/schema-native-adoption.md),
+  [owned validation](../design/owned-validation.md),
+  [validated SDK examples](../design/sdk-examples.md),
+  [artifact ownership](artifact-ownership.md),
+  [SDK session performance](../design/sdk-session-performance.md)
+- Guides:
+  [SDK generation](../guide/sdk-generation.md),
+  [interpretation profiles](../guide/sdk-interpretation-profiles.md),
+  [editor preview](../guide/sdk-editor-preview.md)

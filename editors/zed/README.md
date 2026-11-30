@@ -140,5 +140,3 @@ older build).
 
 - Preview panels (the `suspect.renderPreview` lens and SDK previews): the Zed
   extension API does not expose webviews.
-- Bundled prebuilt server binaries per platform (currently the host must
-  provide `suspect` itself).
