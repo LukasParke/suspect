@@ -1,5 +1,5 @@
-//! `cargo xtask adr <slug>`: scaffold the next Matt Pocock-style ADR under
-//! `docs/adr/NNNN-slug.md`.
+//! `cargo xtask adr <slug>`: scaffold the next Matt Pocock-style ADR
+//! (`NNNN-slug.md`) under `docs/adr/`.
 
 use std::fs;
 use std::path::Path;
