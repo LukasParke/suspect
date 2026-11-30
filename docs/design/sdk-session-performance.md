@@ -46,18 +46,6 @@ Use `--metric refresh_ms --bootstrap-replicates 1000 --block-length 5` to reques
 the explicitly labeled exploratory interval. Comparing different block lengths
 is a sensitivity analysis, not a way to choose a passing confidence bound.
 
-The v2 harness covers all **five canonical HTTP backends: TypeScript, Rust,
-Python, Go and Swift**, through the persistent `Session` API. Functional checks
-can run without timing. Performance reports remain **observational** until a
-separate collector/qualifier verifies repeated execution, pinned runner identity,
-sample counts, quantile confidence, stationarity and repeatability.
-
-This implements the measurement/regression seam from
-[the generation plan](../internal/SDK-GENERATION-PLAN.md#speed-measure-the-complete-workflow).
-The shipped policy is the plan's **candidate** “investigate >10% beyond measured
-noise” policy. It is not an approved absolute interactive-latency budget or an M6
-completion claim.
-
 ## Run it
 
 From the repository root, with Rust/Cargo, a C compiler and Python 3.10+.

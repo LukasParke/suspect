@@ -1,12 +1,12 @@
 # Load testing with `suspect test load`
 
 `suspect test load` runs Arazzo workflows as weighted virtual-user scenarios
-under a phased arrival profile — the Artillery model — and reports
-request rate, latency percentiles, status codes, user lifecycle and
-error classes. Every response is still checked against the workflow's
-`successCriteria`, so the headline number is *contract* failure rate
-under load, not just HTTP errors. SLO gates (`ensure`) decide the exit
-code. Design and rationale: [LOAD-TESTING-PLAN.md](../internal/LOAD-TESTING-PLAN.md).
+under a phased open-loop arrival profile and reports request rate, latency
+percentiles, status codes, user lifecycle, and error classes. Every response
+is still checked against the workflow's `successCriteria`, so the headline
+number is *contract* failure rate under load, not just HTTP errors. SLO gates
+(`ensure`) decide the exit code. Architecture decision:
+[ADR 0006](../adr/0006-load-testing-runs-the-arazzo-executor.md).
 
 ## Quick start
 
@@ -26,13 +26,13 @@ $ suspect test load flows.arazzo.yaml --workflow checkout --vus 20 --iterations 
 
 The bundled example (`examples/load/`) has a Petstore spec, three
 workflows (`sign-in`, `browse`, `create-and-cleanup`) and a six-phase
-profile. The same `flows.arazzo.yaml` runs unchanged under `suspect test`.
+profile. The same `flows.arazzo.yaml` runs unchanged under `suspect test run`.
 
 ## Split of concerns
 
 | What a user does | How many users, how fast, with what data, under what SLOs |
 |---|---|
-| **Arazzo document**: steps, `successCriteria` (= Artillery `expect`), `outputs` (= `capture`), `dependsOn`, `x-suspect-think` | **Load profile** (`*.load.yaml`): phases, weighted scenarios, input pools, data files, `before`/`after`, `http`, `ensure`, `report`, `environments` |
+| **Arazzo document**: steps, `successCriteria`, `outputs`, `dependsOn`, `x-suspect-think` | **Load profile** (`*.load.yaml`): phases, weighted scenarios, input pools, data files, `before`/`after`, `http`, `ensure`, `report`, `environments` |
 
 ## Profile reference
 
@@ -128,11 +128,11 @@ type; embedded `{$inputs.x}` / `${$inputs.x}` render as text.
 
 `x-suspect-think: 500ms..2s` on a step pauses after that step (uniform
 jitter, seeded). The scenario `think` is the default for steps without
-the extension. `suspect test` ignores think time.
+the extension. `suspect test run` ignores think time.
 
 ### Credentials and contract checks
 
-`suspect test load` injects credentials exactly like `suspect test`: for every
+`suspect test load` injects credentials just like `suspect test run`: for every
 security scheme an operation requires, the configured credential from
 `--credentials FILE`, else `SUSPECT_CREDENTIALS`, else
 `.suspect/credentials.json` found by walking up from the Arazzo
@@ -149,7 +149,7 @@ level `suspect test run` applies by default, see
 counts as a contract failure. It is off by default because it compiles a
 schema per response on the generator.
 
-An `onFailure` retry is honoured under load too: each attempt is a request
+An `onFailure` retry is honored under load too: each attempt is a request
 in the metrics, and the step counts as failed only if its last attempt
 fails.
 
@@ -191,7 +191,7 @@ Counters with no entries (`http.codes.503` when none occurred) read as
 
 ## Output
 
-- **Text**: an Artillery-style block every `report.interval`, then a
+- **Text**: a periodic summary block every `report.interval`, then a
   final report with scenario shares, phases, hooks, cumulative metrics,
   a per-step table and `ensure` verdicts.
 - **`--format ndjson`**: journal records — `meta` (phase starts),
@@ -214,9 +214,9 @@ Run the profile against `suspect traffic gateway --mode mock` first. The mock
 answers in microseconds, so anything the report attributes to latency
 there is generator or host overhead. Watch `metrics.dropped` and
 `errors.connect`: both mean the load generator or the host's socket
-limits, not the service, are the bottleneck. Measured on an 18-core
-Apple laptop with the gateway co-located: ~4 µs CPU per request
-in-process and 43k req/s sustained over sockets with zero drops.
+limits, not the service, are the bottleneck. See
+[BENCHMARKS.md](../../BENCHMARKS.md) for measured local throughput against
+the mock gateway.
 
 ## Editor support
 

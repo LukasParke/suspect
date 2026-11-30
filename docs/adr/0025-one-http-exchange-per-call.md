@@ -4,4 +4,4 @@ A generated operation sends one request and returns whatever comes back. The SDK
 
 ## Consequences
 
-The one exception is the opt-in `sdk_defaults` OAuth lifecycle (ADR-0011): one coordinated token refresh and one replay after a 401 on a request it authenticated, never for streams. Users coming from SDKs that retry 5xx by default must add their own retry policy.
+The one exception is the opt-in `sdk_defaults` OAuth lifecycle ([ADR 0011](0011-behavior-comes-only-from-the-spec.md)): one coordinated token refresh and one replay after a 401 on a request it authenticated, never for streams. Users coming from SDKs that retry 5xx by default must add their own retry policy.

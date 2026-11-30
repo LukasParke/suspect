@@ -2,17 +2,10 @@
 //! moved doc must fail `cargo test`, not a manual run or an `#[ignore]`
 //! native gate.
 
-/// Directories under `docs/` that hold repository docs (P6 layout). Generated
+/// Directories under `docs/` that hold repository docs. Generated
 /// SDK packages emit their own `docs/reference.md`, `docs/guide.md`, ...;
 /// those never sit under one of these, so they are not matched.
-const DOC_DIRS: &[&str] = &[
-    "guide",
-    "reference",
-    "sdk",
-    "design",
-    "internal",
-    "proposals",
-];
+const DOC_DIRS: &[&str] = &["guide", "reference", "sdk", "design", "adr"];
 
 fn is_path_char(c: u8) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.' | b'/')
@@ -115,6 +108,59 @@ mod tests {
         assert_eq!(
             result["readyToBuild"], true,
             "sdk-full --check-syntax is not ready to build (a doc or suite path it names is missing):\n{result:#}"
+        );
+    }
+
+    #[test]
+    fn adr_files_and_index_are_valid() {
+        use std::collections::BTreeMap;
+
+        let root = crate::repo_root();
+        let adr_dir = root.join("docs/adr");
+        let index = std::fs::read_to_string(adr_dir.join("README.md"))
+            .expect("docs/adr/README.md must exist");
+
+        let mut seen_numbers: BTreeMap<u32, String> = BTreeMap::new();
+        let mut errors = Vec::new();
+        let mut count = 0usize;
+
+        for entry in std::fs::read_dir(&adr_dir).expect("read docs/adr") {
+            let entry = entry.unwrap();
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                errors.push(format!("non-UTF-8 file in docs/adr: {:?}", entry.path()));
+                continue;
+            };
+            if name == "README.md" {
+                continue;
+            }
+            let Some((num, _slug)) = crate::adr::parse_adr_filename(name) else {
+                errors.push(format!(
+                    "docs/adr/{name}: expected NNNN-kebab-case.md filename"
+                ));
+                continue;
+            };
+            if let Some(prev) = seen_numbers.insert(num, name.to_owned()) {
+                errors.push(format!("duplicate ADR number {num:04}: {prev} and {name}"));
+            }
+            let body = std::fs::read_to_string(entry.path()).unwrap();
+            if !body.starts_with("# ") {
+                errors.push(format!("docs/adr/{name}: must start with an `# ` H1 title"));
+            }
+            let needle = format!("({name})");
+            if !index.contains(&needle) {
+                errors.push(format!(
+                    "docs/adr/{name}: missing from docs/adr/README.md index"
+                ));
+            }
+            count += 1;
+        }
+
+        assert!(count > 0, "expected at least one ADR in docs/adr/");
+        assert!(
+            errors.is_empty(),
+            "ADR layout / index errors:\n{}",
+            errors.join("\n")
         );
     }
 }

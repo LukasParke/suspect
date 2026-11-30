@@ -255,7 +255,7 @@ The protocol profile supports OpenAPI 3.0/3.1/3.2 source declarations for:
   and caller-owned OAuth2/OIDC providers. Providers receive source metadata,
   scopes/roles and cancellation/deadline controls; acquisition remains application
   code unless an `sdk_defaults` OAuth policy opts in to the generated token lifecycle
-  ([SDK-GOLDEN-DEFAULTS.md](../../guide/sdk-generation.md)).
+  ([SDK generation guide](../../guide/sdk-generation.md)).
 - Multiple and relative servers with variables/defaults/enums; exact method tokens,
   including OpenAPI 3.2 QUERY and case-sensitive additionalOperations.
 - Defined scalar/flat-object/array parameter styles, content parameters, reserved

@@ -8,7 +8,8 @@
   `editors/multiclient` holds Neovim/Zed smoke scripts.
 - `rules-runtime/` — the TypeScript SDK and Bun worker for custom rules.
 - `xtask/` — `cargo xtask ci`, corpus fetching and SDK verification tasks.
-- `docs/` — see [docs/README.md](docs/README.md) for the index.
+- `docs/` — see [docs/README.md](docs/README.md) for guides, references,
+  per-language SDK notes, architecture specs, and [ADRs](docs/adr/README.md).
 
 ## Crates
 
@@ -136,7 +137,7 @@ bumps the patch.
    `dist-workspace.toml`):
    - builds `suspect` for the seven targets in `dist-workspace.toml` and
      packs `suspect-cli-<target>.tar.gz` (`.zip` on Windows) with a `.sha256`
-     each, the licences, `README.md`, `CHANGELOG.md` and
+     each, the licenses, `README.md`, `CHANGELOG.md` and
      `THIRD-PARTY-NOTICES.md`, plus GitHub attestations;
    - builds the shell and PowerShell installers and the Homebrew formula;
    - runs `package-editors.yml`: checks every version line against the tag,
@@ -186,6 +187,23 @@ release without them still produces the GitHub release.
   create a fork of that repository, set the repository variable
   `ZED_REGISTRY_FORK` to its `owner/name`, and store a token that can push
   to the fork and open PRs as `ZED_EXTENSIONS_TOKEN`.
+
+## Architecture decision records
+
+Architectural decisions live in [`docs/adr/`](docs/adr/README.md) using the
+minimal Matt Pocock ADR format (`NNNN-slug.md`: a short title, 1–3 sentences
+covering context, decision, and why, plus optional `Considered Options` and
+`Consequences` only when they add value).
+
+- Check [`docs/adr/README.md`](docs/adr/README.md) before changing core
+  boundaries or behaviors.
+- Write an ADR only when a decision is hard to reverse, surprising without
+  context, and a real trade-off between alternatives. Run
+  `cargo xtask adr <slug>` to create the next numbered file and add it to
+  `docs/adr/README.md` (checked by `cargo test -p xtask`).
+- When a decision changes, write a new `NNNN+1` ADR noting the old approach
+  under `Considered Options`, delete the old ADR, and update
+  `docs/adr/README.md` (git preserves the history).
 
 ## Conventions
 

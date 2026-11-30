@@ -17,7 +17,7 @@ use suspect_codegen::{
 };
 
 #[derive(Debug, Args)]
-/// Persistent multi-backend generation and readonly preview options.
+/// Incremental multi-backend generation and read-only preview options.
 pub struct SessionArgs {
     /// JSON or YAML (`.yaml`/`.yml`) configuration file; relative source
     /// paths resolve from its directory.
@@ -37,11 +37,11 @@ pub struct SessionArgs {
     /// Check disk drift and conflicts without writing.
     #[arg(long)]
     pub check: bool,
-    /// Return complete generated contents as readonly preview artifacts.
+    /// Return complete generated contents as read-only preview artifacts.
     #[arg(long)]
     pub preview: bool,
-    /// Human-readable status or versioned newline-delimited JSON records
-    /// (`ndjson`; `json` is accepted).
+    /// Human-readable status (`text`) or versioned newline-delimited JSON
+    /// records (`ndjson`).
     #[arg(long, value_enum, default_value = "text")]
     pub format: StreamFormat,
     /// Content-fingerprint polling interval, in milliseconds. 50ms keeps

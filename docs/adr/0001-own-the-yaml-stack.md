@@ -1,6 +1,6 @@
 # Own the YAML stack: vendored, patched tree-sitter grammars and no serde_yaml
 
-Every YAML file suspect reads (specs, Arazzo, overlays, load profiles, config) goes through one stack: the tree-sitter grammars vendored in `crates/suspect-syntax/grammars/`, lowered into the `suspect-low` CST, plus the fast-subset reader (ADR-0002). No serde_yaml or other YAML crate is a dependency. This gives every file the same YAML 1.2 typing, byte-exact spans for diagnostics, and LSP support without extra work.
+Every YAML file suspect reads (specs, Arazzo, overlays, load profiles, config) goes through one stack: the tree-sitter grammars vendored in `crates/suspect-syntax/grammars/`, lowered into the `suspect-low` CST, plus the fast-subset reader ([ADR 0002](0002-fail-closed-fast-yaml-reader.md)). No serde_yaml or other YAML crate is a dependency. This gives every file the same YAML 1.2 typing, byte-exact spans for diagnostics, and LSP support without extra work.
 
 ## Consequences
 

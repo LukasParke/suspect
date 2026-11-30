@@ -1,7 +1,7 @@
 # Go runtime environment credentials — v1
 
 Go HTTP generation supports the explicit policy in
-[SDK-CREDENTIAL-ENV.md](../../reference/credential-env.md). The source Security Scheme
+[runtime environment credentials](../../reference/credential-env.md). The source Security Scheme
 determines attachment; configuration supplies **variable names**:
 
 ```json

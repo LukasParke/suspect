@@ -1,7 +1,7 @@
 # Go scoped schema-v2 adoption
 
 Go validation executes the stable nine-op contract in
-[SDK-SCHEMA-APPLICATORS.md](../../design/schema-applicators.md). This is additive to the
+[schema applicators](../../design/schema-applicators.md). This is additive to the
 previous Go protocol/base acceptance scope.
 
 ## Public APIs and selection

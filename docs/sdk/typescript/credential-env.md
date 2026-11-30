@@ -1,7 +1,7 @@
 # TypeScript runtime environment credentials — v1
 
 This implements the explicit, source-bound policy in
-[SDK-CREDENTIAL-ENV.md](../../reference/credential-env.md). Generation records variable names;
+[runtime environment credentials](../../reference/credential-env.md). Generation records variable names;
 the generated client snapshots values at construction.
 
 ## Configuration and actual client API

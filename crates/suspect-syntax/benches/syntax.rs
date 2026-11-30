@@ -160,7 +160,7 @@ fn bench_incremental_reparse(c: &mut Criterion) {
     };
     let uri = Uri::from_path(&path)
         .unwrap_or_else(|e| panic!("failed to make URI for {}: {e}", path.display()));
-    let doc = SourceDoc::with_format(uri, Source::from_vec(bytes.clone()), Format::Yaml);
+    let doc = SourceDoc::with_format(uri.clone(), Source::from_vec(bytes.clone()), Format::Yaml);
 
     // Insert 1 KB of valid YAML at 40 % of the document.
     let offset = bytes.len() * 2 / 5;
@@ -192,7 +192,8 @@ fn bench_incremental_reparse(c: &mut Criterion) {
     });
     group.bench_function("full_reparse_control", |b| {
         b.iter(|| {
-            let reparse = doc.reparse(Source::from_vec(bytes.clone()), &[]);
+            let reparse =
+                SourceDoc::with_format(uri.clone(), Source::from_vec(edited.clone()), Format::Yaml);
             black_box(reparse.root().byte_range());
         });
     });

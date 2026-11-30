@@ -8,10 +8,10 @@ one pipeline. It calls `examples::plan_protocol_examples`; the old
 
 The adapter identity is **`go-net-http-protocol-v1`**. Opt-ins are an explicit
 list in `go_http/planning.rs`, rather than `Capability::ALL`. Shared descriptor
-semantics are documented in [SDK-HTTP-PROTOCOL.md](../../design/http-protocol.md).
+semantics are documented in [shared HTTP protocol plan](../../design/http-protocol.md).
 
 The optional source-bound runtime environment factory is documented in
-[SDK-GO-CREDENTIAL-ENV.md](credential-env.md), including its compiled
+[Go environment credentials](credential-env.md), including its compiled
 `NewClientFromEnv` API, creation-time snapshot semantics and no-policy byte parity.
 
 ## Native API

@@ -1,7 +1,7 @@
 # Swift scoped validation v2
 
 Swift implements the additive evaluated-applicator contract in
-[SDK-SCHEMA-APPLICATORS.md](../../design/schema-applicators.md). The public SDK path uses
+[schema applicators](../../design/schema-applicators.md). The public SDK path uses
 `OwnedCompiler::compile_v2` over the Contract's effective schema closure, checks
 the resulting program, lowers its typed instructions, and caches the admitted
 Swift table before returning an SDK plan. Unsupported/malformed programs fail
@@ -25,7 +25,7 @@ the runtime vectors passed on current and floor. Emission is now fallible and
 admitted once during planning, rather than assuming every future instruction is
 supported. At this checkpoint the concurrently introduced v3/resource/dynamic
 profile was explicitly refused. The subsequent verified adoption is documented
-in [SDK-SWIFT-RESOURCES.md](resources.md); `DynamicRef` is never
+in [Swift resources](resources.md); `DynamicRef` is never
 downgraded to a static reference.
 
 Native limits retain the previous policy: depth at most 512, numeric operands at
@@ -187,7 +187,7 @@ cargo test --locked --offline -p suspect-codegen --no-default-features \
 ```
 
 Use the `SUSPECT_SWIFT_BIN`, `SUSPECT_SWIFTC_BIN`, `SUSPECT_SWIFT_DOCC_BIN` and
-`SUSPECT_SWIFT_SDKROOT` selectors described in [SDK-SWIFT.md](README.md).
+`SUSPECT_SWIFT_SDKROOT` selectors described in [Swift SDK overview](README.md).
 Current is Swift 6.3.3 + SDK 26.5. Floor is the retained/re-extracted official
 Swift 6.0.3 toolchain + `/Library/Developer/CommandLineTools/SDKs/MacOSX15.4.sdk`.
 `SUSPECT_SWIFT_V2_ROOT` selects a fresh artifact parent. Each gate retains its

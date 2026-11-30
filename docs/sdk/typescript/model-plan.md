@@ -81,10 +81,5 @@ declared caller/image branches.
 codec/directional/package suites verify the higher layers.
 
 ```sh
-cargo test --locked -p suspect-codegen --test typescript_contract --test typescript_docs
-# Native cases require the pinned TypeScript/Node/TypeDoc tools and tracked corpus.
-cargo test --locked -p suspect-codegen --test typescript_contract --test typescript_docs \
-  -- --include-ignored
+cargo test --locked -p suspect-codegen --test typescript
 ```
-
-Current integrated status is in [SDK-PROGRESS.md](../../internal/SDK-PROGRESS.md).

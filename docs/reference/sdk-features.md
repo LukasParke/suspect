@@ -1,8 +1,10 @@
 # Generated-SDK feature matrix
 
-Machine-generated from [`crates/suspect-codegen/src/features.rs`](../../crates/suspect-codegen/src/features.rs). Every claim is verified against the acceptance test named in the evidence column; the sync test (`tests/feature_manifest.rs`) fails if this file, the registry, or the evidence drift apart. An unclaimed cell records test debt, not necessarily absence of implementation.
+<!-- Generated from crates/suspect-codegen/src/features.rs by `cargo xtask bless`; do not edit by hand. -->
 
-| Feature | cpp | csharp | dart | go | java | kotlin | php | python | ruby | rust | swift | typescript | Evidence |
+Capabilities verified by end-to-end acceptance tests across the twelve SDK backends. A `—` entry marks missing acceptance coverage rather than necessarily missing codegen support.
+
+| Feature | C++ | C# | Dart | Go | Java | Kotlin | PHP | Python | Ruby | Rust | Swift | TypeScript | Evidence |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | **Pagination** (pagination) | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | `tests/cpp_pagination.rs`, `tests/csharp_pagination.rs`, `tests/dart_pagination.rs`, `tests/go_pagination.rs`, `tests/java_pagination.rs`, `tests/kotlin_pagination.rs`, `tests/php_pagination.rs`, `tests/python_pagination.rs`, `tests/ruby_pagination.rs`, `tests/rust_pagination.rs`, `tests/swift_pagination.rs`, `tests/typescript_pagination.rs` |
 | **OAuth 2.0 client credentials** (oauth2-client-credentials) | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | `tests/cpp_oauth.rs`, `tests/csharp_oauth.rs`, `tests/dart_oauth.rs`, `tests/go_oauth.rs`, `tests/java_oauth.rs`, `tests/kotlin_oauth.rs`, `tests/php_oauth.rs`, `tests/python_oauth.rs`, `tests/ruby_oauth.rs`, `tests/rust_oauth.rs`, `tests/swift_oauth.rs`, `tests/typescript_oauth.rs` |

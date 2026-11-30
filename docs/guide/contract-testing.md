@@ -164,7 +164,7 @@ A criterion is a `simple` condition unless it declares a `type`.
 | logic and grouping | `$statusCode == 200 \|\| $statusCode == 201`, `!($response.body#/state == 'failed')`, `a && (b \|\| c)` |
 | against run state | `$response.body#/id == $steps.create.outputs.petId`, `$response.body#/name == $inputs.petName` |
 | existence | `$response.body#/id != null`, or the bare expression `$response.body#/id` |
-| pattern (an extension to Arazzo) | `$response.body#/id =~ /^pet_[0-9]+$/`, `$statusCode =~ /^2../`; also spelt `/=`. The pattern is the rest of the condition |
+| pattern (an extension to Arazzo) | `$response.body#/id =~ /^pet_[0-9]+$/`, `$statusCode =~ /^2../`; also spelled `/=`. The pattern is the rest of the condition |
 | regex on a context | `context: $response.body#/id`, `condition: '^pet_[0-9]+$'`, `type: regex` |
 | JSONPath on a context | `context: $response.body`, `condition: $.items[?@.status == 'available']`, `type: jsonpath` |
 

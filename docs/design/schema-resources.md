@@ -140,7 +140,7 @@ Custom vocabularies/dialects, legacy `$recursiveRef`/`$recursiveAnchor`, the
 existing portable regex limitations, assertion-mode formats, and unsupported
 OAS 3.0 directional requirements remain explicit refusals. Each native runtime
 checks the v3 envelope before executing it
-([SDK-SCHEMA-NATIVE-ADOPTION.md](schema-native-adoption.md)).
+([native scoped-validation adoption](schema-native-adoption.md)).
 
 ## Primary rules
 

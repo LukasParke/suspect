@@ -20,7 +20,7 @@ inputs:
     required: false
     default: ''
   paths:
-    description: 'check: documents to check (space/newline separated).'
+    description: 'check: documents to check (space/newline separated). Outputs JSON.'
     required: false
     default: ''
   fail-on-findings:
@@ -73,7 +73,7 @@ inputs:
     required: false
     default: ''
   manifest:
-    description: 'gen: custom gen.toml manifest (conflicts with preset).'
+    description: 'gen: custom template manifest (`gen.toml`, `gen.yaml`, or `gen.json`; conflicts with preset).'
     required: false
     default: ''
   out-dir:
@@ -81,11 +81,11 @@ inputs:
     required: false
     default: 'gen-out'
   diff:
-    description: 'gen: print unified diffs without writing files.'
+    description: 'gen: check for drift without writing files, print unified diffs, and exit 1 on drift.'
     required: false
     default: 'true'
   extra-args:
-    description: 'Additional raw arguments appended to the chosen subcommand.'
+    description: 'Additional raw arguments appended to the chosen subcommand (for `gen`, pass the OpenAPI spec path here).'
     required: false
     default: ''
 outputs:
@@ -103,7 +103,7 @@ runs:
   using: composite
   steps:
     # Downloads suspect-cli-{TRIPLE}.{tar.gz|zip} and its .sha256 from the
-    # GitHub release (docs/proposals/P5-release.md, "Asset contract").
+    # GitHub release.
     - name: Install suspect
       id: install
       shell: bash

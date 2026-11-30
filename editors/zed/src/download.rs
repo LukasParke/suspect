@@ -3,8 +3,7 @@
 //! `suspect` executable out of the archive. Nothing here calls Zed, so it
 //! is tested on the host (`cargo test`); `lib.rs` does the fetching.
 //!
-//! The asset contract is P5's (docs/proposals/P5-release.md, "Asset
-//! contract"): release `v{V}` carries `suspect-cli-{TRIPLE}.tar.gz` (`.zip`
+//! Asset contract: release `v{V}` carries `suspect-cli-{TRIPLE}.tar.gz` (`.zip`
 //! on Windows) and `{archive}.sha256`, whose first token is the lowercase
 //! hex SHA-256; the binary sits at the archive root or one directory down.
 

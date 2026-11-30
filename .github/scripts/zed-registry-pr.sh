@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Opens the zed-industries/extensions PR that moves the suspect submodule to
-# the release commit and sets its version (docs/proposals/P5-release.md,
-# step 8). Called by publish-editors.yml from a checkout of the release tag.
+# the release commit and sets its version. Called by publish-editors.yml from
+# a checkout of the release tag.
 #
 #   zed-registry-pr.sh <version>
 #

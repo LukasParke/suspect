@@ -91,7 +91,7 @@
           "description": "The editor's SDK preview/watch session (`suspect gen session`).",
           "properties": {
             "config": {
-              "description": "Session config (JSON) naming the spec and targets. Unset: the editor asks for one.",
+              "description": "Session config (JSON or YAML) naming the spec and targets. Unset: the editor asks for one.",
               "type": "string",
               "x-suspect-editor": {
                 "key": "suspect.codegen.session.config",
@@ -151,7 +151,7 @@
     },
     "editor": {
       "additionalProperties": false,
-      "description": "Editor-only behaviour.",
+      "description": "Editor-only behavior.",
       "properties": {
         "inlay_hints": {
           "additionalProperties": false,
@@ -397,7 +397,7 @@
         },
         "report": {
           "default": "text",
-          "description": "Event stream format for `suspect test`.",
+          "description": "Event stream format for `suspect test run`.",
           "enum": [
             "text",
             "ndjson"
@@ -417,7 +417,7 @@
         },
         "strict_format": {
           "default": false,
-          "description": "Assert `format` keywords. The 2020-12 default is annotation-only, so this catches example drift that annotation-only mode would let through.",
+          "description": "Assert `format` keywords. The JSON Schema 2020-12 default is annotation-only, so this catches example drift that annotation-only mode would let through.",
           "type": "boolean",
           "x-suspect-editor": {
             "key": "suspect.validate.strictFormat",

@@ -4,10 +4,13 @@ description = "Lossless tree-sitter CSTs for JSON and YAML (vendored grammars)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 readme = "README.md"
+keywords = ["openapi", "tree-sitter", "yaml", "json", "cst"]
+categories = ["parsing", "parser-implementations"]
 build = "build.rs"
 
 [dependencies]

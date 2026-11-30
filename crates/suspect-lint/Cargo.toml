@@ -1,6 +1,6 @@
 [package]
 name = "suspect-lint"
-description = "Spectral-compatible linting engine and builtin rule packs"
+description = "Spectral-compatible linting engine and built-in rule packs"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

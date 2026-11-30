@@ -97,7 +97,7 @@ jobs:
         with:
           tool: lychee@0.24.2
       - run: cargo xtask ci links --ci
-  # The seven foundation crates must stay publishable (docs/proposals/P5-release.md).
+  # The seven foundation crates must stay publishable.
   # Every other crate is `publish = false`.
   package-foundation:
     runs-on: ubuntu-latest
@@ -132,9 +132,9 @@ jobs:
         with:
           tool: cargo-dist@0.32.0
       - run: cargo xtask ci dist-check --ci
-  # Non-Linux coverage for the binary and the load path (P5 step 3). The
+  # Non-Linux coverage for the binary and the load path. The
   # Windows job is informational until its first green run, then
-  # `continue-on-error` goes (docs/proposals/P5-release.md, Windows tier 2).
+  # `continue-on-error` goes (Windows tier 2).
   # Line endings stay LF on Windows through .gitattributes.
   test-macos:
     runs-on: macos-15

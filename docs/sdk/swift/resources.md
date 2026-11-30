@@ -1,8 +1,8 @@
 # Swift resources, dynamic references and physical server bases
 
 Swift's additive resource profile consumes the checked owned contract in
-[SDK-SCHEMA-RESOURCES.md](../../design/schema-resources.md), alongside the resource-aware
-HTTP descriptors in [SDK-HTTP-PROTOCOL.md](../../design/http-protocol.md).
+[schema resources](../../design/schema-resources.md), alongside the resource-aware
+HTTP descriptors in [shared HTTP protocol plan](../../design/http-protocol.md).
 
 ## Public entry point and envelope
 
@@ -116,7 +116,7 @@ New `HTTPURLBase` values distinguish `.serverDocument` from `.effectiveServer`.
 OAuth/OIDC providers receive the selected `HTTPCredentialContext.serverURL` and
 the explicit effective-server URL base; flow, metadata and discovery strings keep
 their original sources. Outside the opt-in `sdk_defaults` OAuth lifecycle
-([SDK-GOLDEN-DEFAULTS.md](../../guide/sdk-generation.md#5-oauth-lifecycle)), the SDK
+([SDK generation guide](../../guide/sdk-generation.md#oauth-lifecycle)), the SDK
 performs no token acquisition or URL fetching.
 
 ## Native tests
@@ -190,7 +190,7 @@ Use `cargo test --locked --offline -p suspect-codegen --no-default-features` wit
 Append `-- --ignored --nocapture`. `SUSPECT_SWIFT_V3_ROOT` chooses a fresh artifact
 parent. Toolchain selection uses the existing `SUSPECT_SWIFT_BIN`,
 `SUSPECT_SWIFTC_BIN`, `SUSPECT_SWIFT_DOCC_BIN` and `SUSPECT_SWIFT_SDKROOT` variables
-documented in [SDK-SWIFT.md](README.md).
+documented in [Swift SDK overview](README.md).
 
 ## Source files
 

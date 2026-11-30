@@ -1,6 +1,6 @@
 # Documentation generation
 
-suspect renders API reference documentation from an OpenAPI document in two
+Suspect renders API reference documentation from an OpenAPI document in two
 ways. `suspect gen docs` writes a finished reference, and `suspect gen
 template` renders your own templates. Native SDK documentation is separate:
 each SDK profile emits its own (see the [SDK generation guide](sdk-generation.md)).

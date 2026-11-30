@@ -260,7 +260,7 @@ official package was reverified (SHA-256
 notarization and Swift Open Source signature) and extracted without installation
 to `swift-6.0.3-protocol-reexpanded`. No global toolchain or SDK was modified.
 
-Reproduction commands, with the selectors documented in [SDK-SWIFT.md](README.md):
+Reproduction commands, with the selectors documented in [Swift SDK overview](README.md):
 
 ```sh
 cargo test --locked --offline -p suspect-codegen --test swift_sdk --test swift_protocol

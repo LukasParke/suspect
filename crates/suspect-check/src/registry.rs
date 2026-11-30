@@ -49,7 +49,7 @@ const PASS_RULES: &[RuleInfo] = &[
         suspect_config::schema::problems::MANIFEST_POLICY_CODE,
         CheckId::Config,
         Severity::Warning,
-        "Policy section in a project manifest (ignored; move it to .suspect.yaml)",
+        "Policy section in a project manifest (ignored; move it to `.suspect.yaml`)",
     ),
     RuleInfo::new(
         crate::checks::extensions::CODE,
@@ -61,13 +61,13 @@ const PASS_RULES: &[RuleInfo] = &[
         crate::rules::RUNTIME_UNAVAILABLE,
         CheckId::Rules,
         Severity::Warning,
-        "TypeScript rules are configured but bun is not on PATH",
+        "TypeScript rules are configured but Bun is not on PATH",
     ),
     RuleInfo::new(
         crate::rules::ID_COLLISION,
         CheckId::Rules,
         Severity::Error,
-        "TypeScript rule id reuses a builtin code or alias",
+        "TypeScript rule id reuses a built-in code or alias",
     ),
     RuleInfo {
         how_to_fix: "Name a code or alias the checks report; `syntax-error` cannot be suppressed.",

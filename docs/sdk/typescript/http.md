@@ -31,7 +31,7 @@ The CLI-to-package native gate uses the tracked source directly, installs the
 emitted tarball, compiles a strict TypeScript consumer, calls a localhost credits
 server, checks exact decimals, and builds/validates TypeDoc. The editor uses the
 same profile for generation and the shared session command for watch/preview.
-Current verification is recorded in [SDK-PROGRESS.md](../../internal/SDK-PROGRESS.md) and
+See [SDK capabilities](../../reference/sdk-capabilities.md) and
 [editor integration](../../guide/sdk-editor-preview.md).
 
 ## StrictJson profile
@@ -53,7 +53,7 @@ the mandatory parameter. Nullable/object/nested-array/ambiguous union queries,
 explicitly unsupported. The tracked `/keys` operation named `list` has a nullable
 offset and is not admitted by guessing a null encoding. Pagination is not
 inferred; helpers are generated only through an `sdk_defaults` policy
-([golden defaults](../../guide/sdk-generation.md#4-automatic-pagination)).
+([SDK generation guide](../../guide/sdk-generation.md#automatic-pagination)).
 
 The HTTP planner plans the selected closure's model codecs through
 `plan_codecs_with_views`. A closure without directional annotations plans one

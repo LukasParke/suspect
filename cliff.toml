@@ -1,4 +1,4 @@
-# git-cliff configuration for CHANGELOG.md (docs/proposals/P5-release.md).
+# git-cliff configuration for CHANGELOG.md.
 # `cargo xtask bump <version>` runs
 #   git cliff --unreleased --tag v<version> --prepend CHANGELOG.md
 # and dist uses the matching section as the GitHub release body.

@@ -3,7 +3,7 @@
 # skips it for pre-release tags. Every job runs in the `release` environment
 # (required reviewers) and does nothing but print a notice when its secret
 # is not set, so a fork or a repository without publisher accounts still
-# completes the release. docs/proposals/P5-release.md, "Editor packaging".
+# completes the release.
 name: publish-editors
 
 on:
@@ -26,7 +26,7 @@ jobs:
   # per VS Code target with the binary inside (TARGETS, the same list as
   # package-editors' vscode-platform matrix and
   # editors/vscode/scripts/package-target.cjs), plus the universal one that
-  # serves every other platform (docs/proposals/P4-editors.md, step 9). Both
+  # serves every other platform. Both
   # registries read the target from each VSIX's manifest. One job with a
   # loop rather than a matrix, so the `release` environment asks for one
   # approval, and the universal VSIX goes first.

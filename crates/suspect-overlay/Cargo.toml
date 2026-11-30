@@ -4,10 +4,13 @@ description = "Overlay 1.0/1.1 models, apply engine, and overlay synthesis"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 readme = "README.md"
+keywords = ["openapi", "overlay", "jsonpath", "yaml", "api"]
+categories = ["parsing", "web-programming"]
 
 [dependencies]
 suspect-source.workspace = true

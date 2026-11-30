@@ -2,7 +2,7 @@
 
 Lossless tree-sitter concrete syntax trees for JSON and YAML, built from
 vendored grammars (`grammars/json`, `grammars/yaml`, each with its upstream
-licence). The YAML scanner carries a local patch that widens its row and
+license). The YAML scanner carries a local patch that widens its row and
 column tracking to 32 bits, so documents beyond 32,767 lines parse correctly.
 
 Part of [suspect](https://github.com/LukasParke/suspect), an OpenAPI,

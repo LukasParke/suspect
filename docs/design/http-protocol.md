@@ -189,8 +189,8 @@ projection alone does not show that an emitter implements them.
 
 ### Canonical resources and URL bases
 
-Canonical references now use the public resource catalogue described in
-[SDK-CONTRACT-RESOURCES.md](contract-resources.md). A known `$self`, `$id`,
+Canonical references use the Contract's resource catalog (see
+[schema resources](schema-resources.md)). A known `$self`, `$id`,
 resource-root pointer or anchor can resolve to an HTTP/schema object in another
 supplied document. `SourceId` and spans continue to identify its **effective
 physical retrieval document**. Requested redirect aliases, logical names and
@@ -232,7 +232,7 @@ server continues to be independent of the document's logical reference base.
 For JSON/text codec inputs, `SchemaResources` gates canonical resource semantics;
 `DynamicSchemaReferences` also gates `$dynamicRef`/`$dynamicAnchor`. Consumers must
 pair these assertions with the explicit v3 resource/dynamic validation program
-([SDK-SCHEMA-RESOURCES.md](schema-resources.md)). The shared planner supplies the actual `codec_roots()` and
+([schema resources](schema-resources.md)). The shared planner supplies the actual `codec_roots()` and
 Contract's candidate-aware `codec_schema_closure()`. Candidate bindings are a
 finite planning superset, **not** generation-time target selections. The native
 codec retains dynamic-reference metadata and evaluates the resource stack; it
@@ -321,7 +321,7 @@ credentials; they do not acquire tokens, refresh them, perform discovery, select
 flows, infer bearer token types, retry requests, or infer business authorization.
 Token acquisition, refresh, discovery and the single 401 replay exist only in
 the opt-in `sdk_defaults` OAuth lifecycle, planned separately by
-`http_protocol::oauth` ([SDK-GOLDEN-DEFAULTS.md](../guide/sdk-generation.md#5-oauth-lifecycle)).
+`http_protocol::oauth` ([SDK generation guide](../guide/sdk-generation.md#oauth-lifecycle)).
 Conflicting conjunctive attachments are refused rather than overwritten.
 
 ### Parameters and media
@@ -528,7 +528,7 @@ Fixture syntax/duplicate-key validation and owned-file Rust formatting checks
 also pass. The earlier baseline and partial investigation logs are retained.
 
 The planner now consumes these completed canonical IR interfaces (see
-[SDK-OAS32-CONTRACT.md](oas32-contract.md)):
+[OpenAPI 3.2 contract indexing](oas32-contract.md)):
 
 1. `Contract::reference_target` follows the real direct reference graph, retaining
    every intermediate source. `openapi_version_at` supplies the declaration's
@@ -580,5 +580,4 @@ Style-outside-form-data branch.
   are the cited underlying wire specifications.
 
 The ordinary OAS rules take precedence over vendor extensions and operation-name
-heuristics. The existing source census in [SDK-PROTOCOL-NEXT.md](typescript-protocol-next.md)
-remains useful corpus evidence, distinct from these normative synthetic fixtures.
+heuristics.

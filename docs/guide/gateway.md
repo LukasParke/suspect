@@ -61,7 +61,7 @@ is the same on every run. Use it to test client retries and timeouts.
 
 ### Journals and redaction
 
-Each exchange is journalled as one JSON line on stdout, or appended to
+Each exchange is journaled as one JSON line on stdout, or appended to
 `--journal FILE`. Credentials are redacted from journals and cassettes by a
 default denylist of headers and JSON body keys. `--redact-header NAME` and
 `--redact-json-key KEY` (both repeatable) add to it.

@@ -1,6 +1,5 @@
 //! `bump` and `check-versions`: one lockstep version for the workspace
-//! crates, both lockfiles, the editor extensions and the rules SDK
-//! (docs/proposals/P5-release.md, "Versioning").
+//! crates, both lockfiles, the editor extensions and the rules SDK.
 //!
 //! Edits are targeted byte-range replacements, so file formatting is kept.
 //! The source of truth is `[workspace.package] version` in `Cargo.toml`.

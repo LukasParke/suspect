@@ -1,10 +1,8 @@
 # Python SDK: public results and executable task guides
 
-This implements the Python onboarding and public-export work identified in
-[SDK-DX-ASSESSMENT.md](../../internal/SDK-DX-ASSESSMENT.md). Generated HTTP packages now start
-with native request construction, explicit bearer credentials, and task guides.
-The model names come from the shared source-role allocator; their original
-source identities remain in metadata.
+Generated Python HTTP packages start with native request construction, explicit
+bearer credentials, and executable task guides. Model names come from the
+shared source-role allocator; original source identities remain in metadata.
 
 ## Public API
 

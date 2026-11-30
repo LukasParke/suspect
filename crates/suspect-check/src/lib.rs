@@ -6,8 +6,7 @@
 //! through `suspect_lsp::diagnostics::compute_diagnostics`.
 //!
 //! Only `suspect-lsp` and `suspect-cli` may depend on this crate; producer
-//! crates export their rule tables and stay below it
-//! (docs/proposals/P1-finding-model.md, "Crate graph").
+//! crates export their rule tables and stay below it.
 
 pub mod checks;
 mod locate;

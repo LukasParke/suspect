@@ -23,12 +23,14 @@ Large schemas exercise compiler and metadata limits separately from request-serv
 
 The static loaders retain strict UTF-8/JSON handling. Per-call validation work, numeric, depth, and HTTP limits remain independently enforced.
 
-## Regression witnesses
+## Regression suites
 
-- `tests/native_model_admission.rs` exercises ordinary and nested intersections across registered backends, Go numeric membership and both codec directions, and TypeScript integer examples inside nullable object intersections.
-- `tests/kotlin_program_scale.rs` loads a 6,000-node validation program and compiles thousands of codecs while checking inherited public access and source assertions.
-- `tests/java_metadata_budget.rs` distinguishes generated metadata loading from public payload limits and checks strict parsing.
-- `dart_sdk::mixed_stream_tests` checks actual JSON/SSE/no-content/error dispatch, raw sentinel data, finite-body bounds, and response ownership.
-- `tests/python_codecs.rs` includes a source model named `Model`, so its generated `ModelCodec` value cannot shadow construction of later codecs.
+Scale and boundary regressions are covered by the grouped `suspect-codegen`
+integration suites (`cargo test -p suspect-codegen --test shared`,
+`--test kotlin`, `--test java`, `--test dart`, and `--test python`), covering
+nested `allOf` intersections, large Kotlin validation programs (6,000+ nodes),
+strict Java metadata vs payload ceilings, Dart mixed JSON/SSE dispatch, and
+Python `Model` collision avoidance.
 
-Native witnesses are explicitly selected with `--include-ignored` and require their named toolchains. Full API coverage and passing native checks establish a staging checkpoint; package manifests continue to identify the SDK profiles as experimental.
+Native toolchain suites are marked `#[ignore]` and run with `-- --ignored` when
+the required target toolchains are installed.

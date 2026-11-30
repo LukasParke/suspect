@@ -1,7 +1,7 @@
 //! The editor settings layer as the language server applies it: old
 //! client spellings, camelCase and snake_case payloads, and the
 //! server's own trace of where each value came from
-//! (`suspect/explainConfig`). docs/proposals/P4-editors.md, steps 5-6.
+//! (`suspect/explainConfig`).
 
 #[allow(dead_code)]
 mod support {

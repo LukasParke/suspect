@@ -4,10 +4,13 @@ description = "Document loading: mmap, encodings, line indexes, URI canonicaliza
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 readme = "README.md"
+keywords = ["openapi", "yaml", "json", "source-map", "uri"]
+categories = ["parsing", "encoding"]
 
 [dependencies]
 memmap2.workspace = true

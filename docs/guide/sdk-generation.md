@@ -1,37 +1,44 @@
-# Golden SDK defaults — user guide
+# SDK generation
 
-`sdk_defaults` is the application-selected generation policy that turns a
-generated SDK from "a set of operations" into "a client that feels
-hand-designed": one stable environment-variable convention for credentials,
-automatic pagination helpers, a versioned attribution header on every request,
-and an explicit OAuth lifecycle policy. It is **v1** configuration: absent
-fields resolve to documented defaults, unknown fields are errors, and every
-accepted value participates in the generation fingerprint, compatibility
-reports, and captures.
+`suspect gen sdk` generates native SDK packages from OpenAPI 3.0, 3.1, and 3.2
+documents across twelve languages (TypeScript/JavaScript, Python, Go, Rust,
+Swift, Java, Kotlin, C#, Ruby, PHP, Dart, and C++):
 
-This guide describes what is generated **today**. Where a behavior is still
-planned, the text says so explicitly. The implementation plan is
-[SDK-GOLDEN-DEFAULTS-PLAN.md](../internal/SDK-GOLDEN-DEFAULTS-PLAN.md); the credential
-runtime semantics are specified in
-[SDK-CREDENTIAL-ENV.md](../reference/credential-env.md); the normative OpenAPI support
-matrix is [SDK-OPENAPI-MATRIX.md](../reference/openapi-matrix.md).
+```sh
+suspect gen sdk examples/contract-testing/petstore.openapi.yaml \
+  --profile typescript-http --package-name @example/petstore \
+  --package-version 0.1.0 --output generated
+```
 
-- Applies to: all twelve language packages (TypeScript/JavaScript, Python, Go,
-  Rust, Swift, Java, Kotlin, C#, Ruby, PHP, Dart, C++).
+Add `--defaults FILE` (or configure `sdk_defaults` in a `suspect gen session`
+file) to enable the `sdk_defaults` v1 generation policy: one stable
+environment-variable convention for credentials, automatic pagination helpers,
+a versioned attribution header on every request, and an explicit OAuth
+lifecycle policy. Absent fields resolve to documented defaults, unknown fields
+are errors, and every accepted value participates in the generation
+fingerprint, compatibility reports, and captures.
+
+For credential runtime semantics, see
+[runtime environment credentials](../reference/credential-env.md); for OpenAPI
+coverage across backends, see the
+[OpenAPI support matrix](../reference/openapi-matrix.md) and
+[SDK capabilities](../reference/sdk-capabilities.md).
+
+- Applies to: all twelve language packages.
 - Configuration only: `sdk_defaults` never reads an environment variable, a
   file, or a remote resource at generation time. Values are resolved per client
-  at construction, in the generated package.
+  at construction in the generated package.
 
-## 1. The `sdk_defaults` configuration
+## The `sdk_defaults` configuration
 
-The policy is a top-level field of the SDK generation configuration (session
-JSON; forwarded through generation options like `credential_env`):
+Pass `sdk_defaults` through `suspect gen sdk --defaults FILE` or as a top-level
+field of a `suspect gen session` configuration:
 
 ```json
 {
   "sdk_defaults": {
     "version": "v1",
-    "env_prefix": "OPENROUTER",
+    "env_prefix": "ACME",
     "pagination": {
       "mode": "auto",
       "patterns": ["limit-offset", "cursor", "page-number", "next-link"],
@@ -101,16 +108,16 @@ role-appropriate type, and required roles per pattern must be present.
 Contradictory or ambiguous configuration is a located generation error, not a
 silent guess.
 
-## 2. Automatic API-key environment credentials
+## Automatic API-key environment credentials
 
 With `env_prefix` configured, ordinary client construction resolves
 `<ENV_PREFIX>_API_KEY` automatically — no credential argument, no special
-factory. For `env_prefix: "OPENROUTER"`, a generated Python client reads
-`OPENROUTER_API_KEY` at construction; a TypeScript client reads it from the
+factory. For `env_prefix: "ACME"`, a generated Python client reads
+`ACME_API_KEY` at construction; a TypeScript client reads it from the
 runtime environment; Go uses `NewClientFromEnv`; Rust uses `Client::from_env`,
 and so on in every package's documented idiom (see
-[SDK-CREDENTIAL-ENV.md](../reference/credential-env.md) for the exact per-language
-constructor forms).
+[runtime environment credentials](../reference/credential-env.md) for the exact
+per-language constructor forms).
 
 Binding rules:
 
@@ -143,7 +150,7 @@ protected and anonymous operations can serve the latter. Browser TypeScript and
 portable Dart never require process/`dart:io` access: environment readers are
 injectable, and absent access produces the same unavailable-credential state.
 
-## 3. Attribution: the `ua/v1` User-Agent
+## Attribution: the `ua/v1` User-Agent
 
 Every request issued by a generated package — operations, pagination pages,
 and streaming reads — carries a programmatically assembled User-Agent:
@@ -153,8 +160,8 @@ suspect/<suspect-version> <identity>/<identity-version> (<language>/<language-ve
 ```
 
 ```text
-User-Agent: suspect/0.42.1 openrouter-python/1.2.0 (python/3.12.1; openapi/3.1.0)
-User-Agent: suspect/0.42.1 acme-chatbot/7 (python/3.12.1; openapi/3.1.0)
+User-Agent: suspect/0.1.0 acme-python/1.2.0 (python/3.12.1; openapi/3.1.0)
+User-Agent: suspect/0.1.0 acme-chatbot/7 (python/3.12.1; openapi/3.1.0)
 ```
 
 - `suspect/<version>` is always the first token: the generator version captured
@@ -208,7 +215,7 @@ no discoverable version (C++, Dart today) rather than breaking the format.
 to send to the API server on every request; do not put private information in
 it.
 
-## 4. Automatic pagination
+## Automatic pagination
 
 When the generation configuration carries `sdk_defaults` (any section),
 list-style operations get native pagination helpers with zero per-operation
@@ -311,7 +318,7 @@ generated only for operations the planner actually paginated.
 Every backend has native behavioral tests that compile and execute the emitted
 helpers where a toolchain exists on the host.
 
-## 5. OAuth lifecycle
+## OAuth lifecycle
 
 ### Compiled descriptors
 
@@ -401,35 +408,12 @@ of a replay. Replay is wired per call site: the provider is passed as the
 scheme's `auth` member and its transport wrapper as the client's transport, so
 existing packages and callers are unaffected unless they opt in.
 
-### Planned: first-party token lifecycle (M5)
-
-The plan's target runtime — not yet emitted by generated packages — is:
-
-- A native **token store interface** plus an instance-owned in-memory store;
-  persistence is always an explicit choice. The store holds the access token,
-  token type, refresh token if present, known expiry, granted scope, and
-  issuer/audience identity, partitioned per authorization context.
-- **Client credentials** with single-flight acquisition, cached until
-  `expiry − refresh_skew_seconds` against an injectable clock.
-- **On-demand refresh** with rotation semantics: a replacement refresh token in
-  a refresh response atomically replaces the token set; an omitted one is
-  retained where the protocol permits; concurrent refreshes coordinate before
-  contacting the token endpoint.
-- **Revocation and introspection** helpers only when the corresponding endpoint
-  is configured or discovered.
-- Typed authentication errors that never carry token values.
-
-Until that runtime lands, applications implement acquisition/refresh in their
-own credential hooks; the descriptors above are the contract those hooks
-consume. Status and milestone tracking are in
-[SDK-GOLDEN-DEFAULTS-PLAN.md](../internal/SDK-GOLDEN-DEFAULTS-PLAN.md).
-
-## 6. Migrating from pre-1.0 generated SDKs
+## Migrating from earlier generated SDKs
 
 Regenerating a package with `sdk_defaults` changes three observable behaviors
-(plus an additive OAuth module when a used scheme is usable; see §5).
-All are configuration-driven: regenerate without an `sdk_defaults` section (or
-with the relevant section removed) to keep the previous behavior.
+(plus an additive OAuth module when a used scheme is usable; see OAuth lifecycle
+above). All are configuration-driven: regenerate without an `sdk_defaults`
+section (or with the relevant section removed) to keep the previous behavior.
 
 1. **Generated packages now send a User-Agent by default.** Every request
    carries the `ua/v1` attribution header. Servers and tests that assert on
@@ -455,18 +439,15 @@ with the relevant section removed) to keep the previous behavior.
    credentials, nothing changes; if you relied on factory-only env resolution,
    the ordinary constructor now does it too.
 
-## References
+## Related documentation
 
-- [SDK-GOLDEN-DEFAULTS-PLAN.md](../internal/SDK-GOLDEN-DEFAULTS-PLAN.md) — the program plan
-  and milestone status.
-- [SDK-CREDENTIAL-ENV.md](../reference/credential-env.md) — environment-credential
-  runtime semantics and per-language constructor forms.
-- [SDK-OPENAPI-MATRIX.md](../reference/openapi-matrix.md) — the normative OpenAPI
-  feature matrix with honest per-row status.
-- [SDK-NATIVE-COSTS.md](../internal/SDK-NATIVE-COSTS.md) — the `repeated-v1` native cost
-  methodology.
-- [SDK-CAPABILITIES.md](../reference/sdk-capabilities.md) — the twelve-backend capability
-  matrix and per-profile evidence.
-- [SDK-RELEASE-CHECKLIST.md](sdk-release-checklist.md) — the per-package
-  publication runbook (generation inputs, pre-publish gates, package
-  metadata, compatibility-report gate, manual sign-offs).
+- [Runtime environment credentials](../reference/credential-env.md) —
+  environment-credential semantics and per-language constructor forms.
+- [OpenAPI support matrix](../reference/openapi-matrix.md) — OpenAPI 3.0/3.1/3.2
+  coverage across backends.
+- [Generated-SDK feature matrix](../reference/sdk-features.md) — automated
+  acceptance coverage by backend.
+- [SDK capabilities](../reference/sdk-capabilities.md) — twelve-backend
+  capability overview and interpretation profiles.
+- [SDK release checklist](sdk-release-checklist.md) — per-package publication
+  runbook.

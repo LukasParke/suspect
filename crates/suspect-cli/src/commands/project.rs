@@ -146,7 +146,7 @@ pub enum ProjectCmd {
         manifest: PathBuf,
     },
     /// Execute the build pipeline: overlays → publish → profiles →
-    /// validate → docs → tests.
+    /// check → contract → docs → codegen → tests.
     Build {
         /// Manifest path (defaults to `suspect.project.json`).
         #[arg(long, default_value = "suspect.project.json")]

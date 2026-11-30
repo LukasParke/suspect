@@ -6,7 +6,7 @@
 by `rust_http::native_capabilities()`; new shared capabilities are never enabled
 automatically.
 
-This supersedes the strict HTTP admission section of [SDK-RUST-HTTP.md](http.md).
+This supersedes the strict HTTP admission section of [Rust HTTP SDK](http.md).
 The existing Rust models, exact JSON codecs, owned validation, package identity,
 and artifact ownership pipeline supply the native implementation. Examples use
 `examples::plan_protocol_examples` and its v2 roles over the same admitted plan.
@@ -195,7 +195,7 @@ request streams use `Vec<Model>` and the same source item codecs.
 
 An explicit `HttpConfig::credential_env` policy adds creation-time environment
 factories while retaining the existing explicit credential constructors. See
-[SDK-RUST-CREDENTIAL-ENV.md](credential-env.md) for the compiled helper
+[Rust environment credentials](credential-env.md) for the compiled helper
 signatures, source binding, native proofs and no-policy artifact checkpoint.
 
 `HttpConfig` retains its codec, request and response policy and adds
@@ -348,7 +348,7 @@ adapter/capabilities and examples. The resource capability profile is
 the checked native/installed SDK witnesses. The existing v1/v2 entry points keep
 their resource fences. Ordinary codec closures retain their established v1/v2
 programs. Full semantics, production assets and exact selectors are in
-[SDK-RUST-RESOURCES.md](resources.md).
+[Rust resources](resources.md).
 
 ### Focused workspace integration repair — ignored multipart styling
 

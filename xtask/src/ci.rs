@@ -356,7 +356,7 @@ pub(crate) const JOBS: &[Job] = &[
     },
 ];
 
-/// The crates that stay publishable (docs/proposals/P5-release.md).
+/// The foundation crates that stay publishable.
 const FOUNDATION: &[&str] = &[
     "suspect-source",
     "suspect-syntax",

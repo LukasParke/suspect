@@ -1,5 +1,6 @@
 //! Workspace automation: corpus fetch, fixture generation, benches.
 
+mod adr;
 mod ci;
 #[cfg(test)]
 mod docs_paths;
@@ -16,6 +17,7 @@ const USAGE: &str = "\
 tasks:
   ci [JOB...] [flags]             Run the CI jobs locally (`cargo xtask ci --help`).
   bless                           Regenerate the checked-in generated docs (bless tests).
+  adr <slug>                      Scaffold the next numbered ADR under docs/adr/.
   verify-sdk [options]            Verify the maintained twelve-language SDK plan.
   verify-sdk-demo [options]       Verify the frozen five-backend M3/M6 demo scope.
   bump <version>                  Set the one toolchain version in every manifest and lockfile,
@@ -38,6 +40,7 @@ fn main() -> Result<()> {
     let task = args.first().map(String::as_str).unwrap_or_default();
     let rest = &args[1.min(args.len())..];
     match task {
+        "adr" => adr::run(rest),
         "ci" => ci::run(rest),
         "bless" => bless(rest),
         "fetch-corpus" => fetch_corpus(rest),
