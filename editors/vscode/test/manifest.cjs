@@ -86,3 +86,21 @@ test('the config-file schemas are contributed and exist', () => {
 		assert.ok(yaml.includes(name), `${name} is not validated`);
 	}
 });
+
+test('@types/vscode does not exceed engines.vscode (required by vsce package)', () => {
+	const parseMin = (range) => {
+		const m = String(range || '').match(/(\d+)\.(\d+)\.(\d+)/);
+		assert.ok(m, `could not parse semver range ${range}`);
+		return m.slice(1).map(Number);
+	};
+	const engine = parseMin(manifest.engines.vscode);
+	const types = parseMin(manifest.devDependencies['@types/vscode']);
+	const cmp =
+		types[0] - engine[0] ||
+		types[1] - engine[1] ||
+		types[2] - engine[2];
+	assert.ok(
+		cmp <= 0,
+		`@types/vscode (${manifest.devDependencies['@types/vscode']}) exceeds engines.vscode (${manifest.engines.vscode}), which breaks vsce package`,
+	);
+});
