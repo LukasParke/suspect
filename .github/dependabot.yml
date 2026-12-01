@@ -45,5 +45,15 @@ updates:
     groups:
       npm-minor:
         update-types: [minor, patch]
+    ignore:
+      # @types/vscode must not exceed engines.vscode (^1.85.0) or `vsce package` fails.
+      - dependency-name: "@types/vscode"
+      # VS Code extension host targets Node 20; avoid jumping to newer Node major types.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
+      # TypeScript is pinned to 5.9.3 in suspect-codegen tests and TS 7 drops
+      # moduleResolution: node used by editors/vscode.
+      - dependency-name: "typescript"
+        update-types: [version-update:semver-major]
     commit-message:
       prefix: chore(deps)
