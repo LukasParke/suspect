@@ -216,18 +216,27 @@ hold applies (an action without criteria always does).
 
 | Action | Effect |
 |---|---|
-| `retry` (`onFailure`) | the step runs again after `retryAfter` seconds, up to `retryLimit` times (once when omitted). A `Retry-After` response header in seconds overrides `retryAfter`; no pause is longer than five minutes. The step is judged by its last attempt. An exhausted retry is passed over for the next action |
-| `goto` with `stepId` | the workflow continues at that step; steps the jump passes over are not run. A workflow follows at most 16 gotos |
+| `retry` (`onFailure`) | the step runs again after `retryAfter` seconds, up to `retryLimit` times (once when omitted). A `Retry-After` response header in seconds overrides `retryAfter`; no pause is longer than five minutes. Optional `stepId` or `workflowId` runs first (for example, refreshing an expired token on `401`) before the retry. The step is judged by its last attempt. An exhausted retry is passed over for the next action |
+| `goto` with `stepId` or `workflowId` | transfers execution to another step of the same workflow or another workflow (with optional starting `stepId`) in the same document; steps the jump passes over are not run. A workflow follows at most 16 gotos and 8 nested workflow calls |
 | `end` | the workflow ends: failed after `onFailure`, passed after `onSuccess` |
+
+A step may also invoke another workflow directly (`workflowId: <id>`), passing
+its `parameters` as inputs and exposing the child workflow's `outputs` through
+`$steps.<stepId>.outputs.<name>`.
 
 A workflow's `failureActions` and `successActions` apply to every step,
 after the step's own; a step's action of the same name replaces the
 workflow's. Reusable actions (`reference:
-$components.failureActions.<name>`) are resolved.
+$components.failureActions.<name>`) and reusable parameters (`reference:
+$components.parameters.<name>`, with optional local `value` override) are
+resolved.
 
 A request body may carry `replacements`: each sets the value at a JSON
 Pointer `target` of a JSON `payload`, and its `value` may be a runtime
-expression.
+expression. Full exchange expressions (`$url`, `$method`, `$statusCode`,
+`$request.header.*`, `$request.query.*`, `$request.path.*`,
+`$request.body#/...`, `$response.*`, and `$sourceDescriptions.<name>#/...`)
+evaluate in criteria, actions, and outputs.
 
 ## Running suites
 
@@ -237,10 +246,20 @@ $ suspect test run tests/ other.arazzo.yaml               # every *.arazzo.{yaml
 $ suspect test run flows.arazzo.yaml --filter checkout    # workflows whose id contains "checkout"
 $ suspect test run flows.arazzo.yaml --input petName=Tom --inputs-file inputs.yaml
 $ suspect test run flows.arazzo.yaml --conformance schema
+$ suspect test run flows.arazzo.yaml --check-requests --strict-format
+$ suspect test run flows.arazzo.yaml --coverage --min-coverage 80 --coverage-file out/coverage.json
 ```
 
 Settings come from `.suspect.yaml` next to the suite (`suspect config
 --explain` shows each value and where it came from); flags win.
+
+- `--check-requests` validates every outbound HTTP request built by a step
+  against its declared OpenAPI parameters and request body schema.
+- `--strict-format` asserts JSON Schema `format` keywords (`uuid`, `email`,
+  `date-time`, `date`, `uri`, `ipv4`, `ipv6`, etc.) during contract checks.
+- `--coverage`, `--coverage-file`, and `--min-coverage <PCT>` track OpenAPI
+  operation and declared-response coverage across the run and fail the gate
+  when coverage drops below the configured threshold.
 
 ### Reports
 
@@ -290,22 +309,31 @@ More on recording, redaction and the cassette format is in the
 
 ## Tests generated from the description
 
-Neither needs a suite; both hold replies to the contract at the same
-`--conformance` level.
+Neither needs a handwritten suite; both hold replies to the contract at the
+same `--conformance` level, and `gen arazzo` synthesizes an editable,
+executable Arazzo 1.0.1 suite directly from the OpenAPI description:
 
 ```console
+$ suspect gen arazzo api.yaml -o flows.arazzo.yaml
 $ suspect test stateful api.yaml --base-url http://localhost:8080
-$ suspect test fuzz api.yaml --base-url http://localhost:8080 --runs 50
+$ suspect test fuzz api.yaml --base-url http://localhost:8080 --runs 50 --negative-auth --coverage
 ```
 
+- `gen arazzo` uses both OpenAPI `responses.*.links` and resource CRUD
+  lifecycles (plus standalone `GET`/`HEAD` operations) to emit an Arazzo
+  1.0.1 workflow suite with realistic `readOnly`-aware request bodies and
+  response-ID chaining. Pass `--check` in CI to catch suite drift.
 - `test stateful` derives create → use → delete sequences from the paths
   (`POST /pets` creates what `GET /pets/{petId}` reads) and fails a
   sequence on a non-`2xx` status or a reply that breaks its contract.
-- `test fuzz` sends each operation requests with one field replaced by a
-  pathological value. A `5xx` or a transport failure is a **crash**; any
-  other reply the operation does not declare is a contract **violation**.
-  An API that rejects bad input with a `400` it never documents shows up
-  here; `--conformance schema` leaves undeclared statuses out.
+  Pass `--emit-arazzo` to output Arazzo YAML instead of JSON sequences.
+- `test fuzz` cycles twelve deterministic schema-aware mutation kinds
+  (including boundary values, invalid enums/formats, missing required fields,
+  and injection probes) across path, query, header, cookie, and body inputs,
+  with optional `--credentials` and `--negative-auth` checks. A `5xx` or a
+  transport failure is a **crash**; any other reply the operation does not
+  declare is a contract **violation**. `--conformance schema` leaves
+  undeclared statuses out.
 
 ## The consumer's side
 
@@ -375,15 +403,10 @@ is shown on the criterion or step that failed. See the
 
 ## Limits
 
-- Bodies are schema-checked when they are JSON. XML, form and binary
-  bodies are checked for status and content type only.
-- A `goto` to a `workflowId`, a step that runs a workflow (`workflowId`
-  on a step), a `retry` that first runs a `stepId` or `workflowId`,
-  `type: xpath` criteria, `$url` and `replacements` on a payload that is
-  not JSON are not run: the suite fails to compile and says which. Order
-  workflows with `dependsOn` and read their outputs through
-  `$workflows.<id>.outputs` instead.
-- Array- and object-typed parameters and headers are not decoded, so they
-  are not schema-checked. A scalar one is read as the type its schema
-  declares (`10` is a number for `type: integer` and text for `type:
-  string`).
+- Bodies are schema-checked for JSON (`application/json` and `+json`) and
+  `application/x-www-form-urlencoded` media types. XML and binary bodies are
+  checked for status and content type only.
+- `type: xpath` criteria and `replacements` on a non-JSON payload are not
+  evaluated: the suite fails to compile and reports which step uses them.
+- Cross-document `workflowId` references (`$sourceDescriptions.<name>.<workflowId>`)
+  validate statically but are not executed across separate Arazzo files.

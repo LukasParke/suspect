@@ -114,6 +114,7 @@ pub fn validate_arazzo(doc: &ArazzoDoc<'_>) -> Vec<ArazzoDiagnostic> {
     }
     let workflow_ids: FxHashSet<&str> = doc.workflows().iter().map(|w| w.workflow_id).collect();
 
+    let components = root.get("components");
     for wf in doc.workflows() {
         if wf.workflow_id.is_empty() {
             out.push(diag(
@@ -123,6 +124,10 @@ pub fn validate_arazzo(doc: &ArazzoDoc<'_>) -> Vec<ArazzoDiagnostic> {
             ));
         }
         validate_workflow_dependencies(wf, doc, &workflow_ids, &mut out);
+        validate_workflow_call_cycles(wf, doc, &mut out);
+        for p in wf.parameters() {
+            validate_parameter(&p, components, &mut out);
+        }
         let mut step_ids: FxHashMap<&str, ()> = FxHashMap::default();
         for step in wf.steps() {
             if step.step_id.is_empty() {
@@ -143,14 +148,14 @@ pub fn validate_arazzo(doc: &ArazzoDoc<'_>) -> Vec<ArazzoDiagnostic> {
                     ),
                 ));
             }
-            validate_step(step, &workflow_ids, &mut out);
+            validate_step(step, &workflow_ids, components, &mut out);
             validate_step_dependencies(wf, step, doc, &mut out);
             validate_step_targets(step, &mut out);
             validate_step_async_fields(step, doc, &mut out);
         }
         validate_sequential_outputs(wf, &mut out);
-        validate_actions(wf.success_actions(), &workflow_ids, &mut out);
-        validate_actions(wf.failure_actions(), &workflow_ids, &mut out);
+        validate_actions(wf.success_actions(), &workflow_ids, components, &mut out);
+        validate_actions(wf.failure_actions(), &workflow_ids, components, &mut out);
 
         // $workflows.<wf>.steps.<step>.outputs.<name> references must resolve
         for (key, value) in wf.outputs() {
@@ -166,18 +171,32 @@ pub fn validate_arazzo(doc: &ArazzoDoc<'_>) -> Vec<ArazzoDiagnostic> {
 fn validate_step<'d>(
     step: &crate::StepView<'d>,
     workflow_ids: &FxHashSet<&str>,
+    components: Option<suspect_low::NodeRef<'d>>,
     out: &mut Vec<ArazzoDiagnostic>,
 ) {
-    let _ = workflow_ids;
     if step.operation_id().is_none()
         && step.operation_path().is_none()
+        && step.workflow_id().is_none()
         && step.channel_path().is_none()
     {
         out.push(diag(
             step.node().byte_range(),
             "arazzo-step-missing-operation",
             format!(
-                "step `{}` must set `operationId`, `operationPath`, or `channelPath`",
+                "step `{}` must set `operationId`, `operationPath`, `workflowId`, or `channelPath`",
+                step.step_id
+            ),
+        ));
+    }
+    if let Some(wf_id) = step.workflow_id()
+        && !wf_id.starts_with("$sourceDescriptions.")
+        && !workflow_ids.contains(wf_id)
+    {
+        out.push(diag(
+            step.node().byte_range(),
+            "arazzo-step-unknown-workflow",
+            format!(
+                "step `{}` references unknown workflowId `{wf_id}`",
                 step.step_id
             ),
         ));
@@ -208,10 +227,70 @@ fn validate_step<'d>(
         }
     }
     for p in step.parameters() {
-        validate_parameter(&p, out);
+        validate_parameter(&p, components, out);
     }
-    validate_actions(step.on_success(), workflow_ids, out);
-    validate_actions(step.on_failure(), workflow_ids, out);
+    validate_actions(step.on_success(), workflow_ids, components, out);
+    validate_actions(step.on_failure(), workflow_ids, components, out);
+}
+
+/// Detects recursive sub-workflow call cycles (`step.workflowId`).
+fn validate_workflow_call_cycles(
+    wf: &crate::WorkflowView<'_>,
+    doc: &ArazzoDoc<'_>,
+    out: &mut Vec<ArazzoDiagnostic>,
+) {
+    if wf.workflow_id.is_empty() {
+        return;
+    }
+    let mut stack = vec![wf.workflow_id];
+    let mut seen: FxHashSet<&str> = FxHashSet::from_iter([wf.workflow_id]);
+    while let Some(current) = stack.pop() {
+        let Some(current_wf) = doc.workflows().iter().find(|w| w.workflow_id == current) else {
+            continue;
+        };
+        for step in current_wf.steps() {
+            let Some(callee) = step.workflow_id() else {
+                continue;
+            };
+            if callee.starts_with("$sourceDescriptions.") {
+                continue;
+            }
+            if callee == wf.workflow_id {
+                out.push(diag(
+                    wf.node().byte_range(),
+                    "arazzo-workflow-call-cycle",
+                    format!(
+                        "workflow `{}` invokes itself through a sub-workflow cycle",
+                        wf.workflow_id
+                    ),
+                ));
+                return;
+            }
+            if seen.insert(callee) {
+                stack.push(callee);
+            }
+        }
+    }
+}
+
+/// Validates a Reusable Object `$components.<kind>.<name>` reference.
+fn check_component_ref(
+    node: suspect_low::NodeRef<'_>,
+    reference: &str,
+    components: Option<suspect_low::NodeRef<'_>>,
+    out: &mut Vec<ArazzoDiagnostic>,
+) {
+    let found = reference
+        .strip_prefix("$components.")
+        .and_then(|rest| rest.split_once('.'))
+        .and_then(|(kind, name)| components?.get(kind)?.get(name));
+    if found.is_none() {
+        out.push(diag(
+            node.byte_range(),
+            "arazzo-unknown-component-ref",
+            format!("reusable reference `{reference}` does not resolve in `components`"),
+        ));
+    }
 }
 
 /// Checks every step output value expression across all workflows.
@@ -225,9 +304,14 @@ fn validate_step_outputs<'d>(doc: &ArazzoDoc<'d>, out: &mut Vec<ArazzoDiagnostic
     }
 }
 
-fn validate_parameter(p: &crate::ParameterView<'_>, out: &mut Vec<ArazzoDiagnostic>) {
-    if p.reference().is_some() {
-        return; // reusable reference; resolved elsewhere
+fn validate_parameter<'d>(
+    p: &crate::ParameterView<'d>,
+    components: Option<suspect_low::NodeRef<'d>>,
+    out: &mut Vec<ArazzoDiagnostic>,
+) {
+    if let Some(reference) = p.reference() {
+        check_component_ref(p.node(), reference, components, out);
+        return;
     }
     if (p.name().is_none() || p.location().is_none()) && p.target().is_none() {
         out.push(diag(
@@ -262,12 +346,14 @@ fn validate_parameter(p: &crate::ParameterView<'_>, out: &mut Vec<ArazzoDiagnost
 fn validate_actions<'d>(
     actions: Vec<crate::ActionView<'d>>,
     workflow_ids: &FxHashSet<&str>,
+    components: Option<suspect_low::NodeRef<'d>>,
     out: &mut Vec<ArazzoDiagnostic>,
 ) {
     for action in actions {
-        // A Reusable Object names its action under `components`; the
-        // fields checked below belong to that action, not to the reference.
-        if action.node().get("reference").is_some() {
+        // A Reusable Object names its action under `components`; verify it
+        // resolves there.
+        if let Some(reference) = action.node().get("reference").and_then(|n| n.as_str()) {
+            check_component_ref(action.node(), reference, components, out);
             continue;
         }
         match action.action_type() {
@@ -291,7 +377,19 @@ fn validate_actions<'d>(
                     ));
                 }
             }
-            Some("retry") | Some("end") => {}
+            Some("retry") => {
+                if let Some(wf) = action.workflow_id()
+                    && !wf.starts_with("$sourceDescriptions.")
+                    && !workflow_ids.contains(wf)
+                {
+                    out.push(diag(
+                        action.node().byte_range(),
+                        "arazzo-goto-unknown-workflow",
+                        format!("`retry` references unknown workflow `{wf}`"),
+                    ));
+                }
+            }
+            Some("end") => {}
             Some(other) => out.push(diag(
                 action.node().byte_range(),
                 "arazzo-unknown-action-type",

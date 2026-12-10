@@ -357,11 +357,6 @@ mod tests {
                     id: Some("createUser".to_owned()),
                     method: Method::Post,
                     path: "/users".to_owned(),
-                    summary: None,
-                    description: None,
-                    tags: Vec::new(),
-                    deprecated: false,
-                    parameters: Vec::new(),
                     body_schema: Some("User".to_owned()),
                     responses: vec![IrResponse {
                         status: Some(201),
@@ -369,17 +364,12 @@ mod tests {
                         schema: Some("User".to_owned()),
                         ..Default::default()
                     }],
-                    unresolved: Vec::new(),
+                    ..Default::default()
                 },
                 IrOperation {
                     id: Some("createPost".to_owned()),
                     method: Method::Post,
                     path: "/users/{userId}/posts".to_owned(),
-                    summary: None,
-                    description: None,
-                    tags: Vec::new(),
-                    deprecated: false,
-                    parameters: Vec::new(),
                     body_schema: Some("Post".to_owned()),
                     responses: vec![IrResponse {
                         status: Some(201),
@@ -387,25 +377,19 @@ mod tests {
                         schema: Some("Post".to_owned()),
                         ..Default::default()
                     }],
-                    unresolved: Vec::new(),
+                    ..Default::default()
                 },
                 IrOperation {
                     id: Some("deletePost".to_owned()),
                     method: Method::Delete,
                     path: "/users/{userId}/posts/{postId}".to_owned(),
-                    summary: None,
-                    description: None,
-                    tags: Vec::new(),
-                    deprecated: false,
-                    parameters: Vec::new(),
-                    body_schema: None,
                     responses: vec![IrResponse {
                         status: Some(204),
                         description: None,
                         schema: None,
                         ..Default::default()
                     }],
-                    unresolved: Vec::new(),
+                    ..Default::default()
                 },
             ],
             schemas: vec![

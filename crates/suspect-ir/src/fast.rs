@@ -11,8 +11,8 @@ use rayon::prelude::*;
 
 use crate::common::{collect_local_refs, local_pointer, local_schema_ref, method_key, scalar_json};
 use crate::{
-    IrHeader, IrMedia, IrOperation, IrParameter, IrResponse, IrSchema, IrSpec, Method, ParamIn,
-    json_media,
+    IrHeader, IrLink, IrMedia, IrOperation, IrParameter, IrResponse, IrSchema, IrSpec, Method,
+    ParamIn, json_media,
 };
 use suspect_low::NodeRef;
 use suspect_syntax::FastValue;
@@ -142,18 +142,19 @@ pub fn ir_from_fast(value: &FastValue) -> IrSpec {
     // under generated names in the same pass, so they stay addressable
     // exactly like component schemas — the gateway mock and contract
     // tooling synthesize from them without a `$ref` in sight.
+    let root_security = security_of(value).unwrap_or_default();
     if let Some(paths) = get(value, "paths") {
         let components = Components(value);
         let entries = paths.entries();
         let per_path: Vec<PathContribution> = if entries.len() > PAR_PATH_THRESHOLD {
             entries
                 .par_iter()
-                .map(|(path, item)| path_operations(path, item, components))
+                .map(|(path, item)| path_operations(path, item, components, &root_security))
                 .collect()
         } else {
             entries
                 .iter()
-                .map(|(path, item)| path_operations(path, item, components))
+                .map(|(path, item)| path_operations(path, item, components, &root_security))
                 .collect()
         };
         for (ops, inlines) in per_path {
@@ -183,7 +184,12 @@ type PathContribution = (Vec<IrOperation>, Vec<(IrSchema, Vec<String>)>);
 
 /// All operations of one path item, canonical method order, plus the
 /// inline schemas those operations registered.
-fn path_operations(path: &str, item: &FastValue, components: Components<'_>) -> PathContribution {
+fn path_operations(
+    path: &str,
+    item: &FastValue,
+    components: Components<'_>,
+    root_security: &[Vec<String>],
+) -> PathContribution {
     let mut out = Vec::new();
     let mut inlines: Vec<(IrSchema, Vec<String>)> = Vec::new();
     let item = components.deref(item);
@@ -191,6 +197,7 @@ fn path_operations(path: &str, item: &FastValue, components: Components<'_>) -> 
         return (out, inlines);
     }
     let item_params = parameters_of(item, components);
+    let item_security = security_of(item);
     for method in Method::ALL {
         let Some(op) = get(item, method_key(method)) else {
             continue;
@@ -198,6 +205,10 @@ fn path_operations(path: &str, item: &FastValue, components: Components<'_>) -> 
         let mut params = item_params.clone();
         params.extend(parameters_of(op, components));
         let request_body = get(op, "requestBody").map(|body| components.deref(body));
+        let request_body_required = request_body
+            .and_then(|body| get(body, "required"))
+            .and_then(as_bool)
+            .unwrap_or(false);
         let request_content = request_body
             .map(|body| content_of(body, &mut inlines, path, method, "request", components))
             .unwrap_or_default();
@@ -214,6 +225,9 @@ fn path_operations(path: &str, item: &FastValue, components: Components<'_>) -> 
             .filter_map(dangling)
             .chain(json_media(&request_content).and_then(|media| media.unresolved.clone()))
             .collect();
+        let security = security_of(op)
+            .or_else(|| item_security.clone())
+            .unwrap_or_else(|| root_security.to_vec());
         out.push(IrOperation {
             id: get(op, "operationId").and_then(as_str).map(str::to_owned),
             method,
@@ -232,11 +246,31 @@ fn path_operations(path: &str, item: &FastValue, components: Components<'_>) -> 
             deprecated: get(op, "deprecated").and_then(as_bool).unwrap_or(false),
             parameters: params,
             body_schema: json_media(&request_content).and_then(|media| media.schema.clone()),
+            request_body_required,
+            request_content,
+            security,
             responses: responses_of(op, path, method, &mut inlines, components),
             unresolved,
         });
     }
     (out, inlines)
+}
+
+/// Security requirement alternatives declared on a node (`None` when absent;
+/// `Some(vec![])` when explicitly cleared with `security: []`).
+fn security_of(node: &FastValue) -> Option<Vec<Vec<String>>> {
+    let security = get(node, "security")?;
+    let FastValue::Array(items) = security else {
+        return None;
+    };
+    let mut alternatives = Vec::new();
+    for req in items {
+        let names: Vec<String> = req.entries().iter().map(|(k, _)| k.clone()).collect();
+        if !names.is_empty() {
+            alternatives.push(names);
+        }
+    }
+    Some(alternatives)
 }
 
 /// Every media type of a response or request body's `content` map, in
@@ -436,6 +470,8 @@ fn parameter(param: &FastValue) -> Option<IrParameter> {
         location,
         required: get(param, "required").and_then(as_bool).unwrap_or(false),
         schema: get(param, "schema").map(|v| json(Some(v))),
+        style: get(param, "style").and_then(as_str).map(str::to_owned),
+        explode: get(param, "explode").and_then(as_bool),
     })
 }
 
@@ -486,6 +522,41 @@ fn headers_of(response: &FastValue, components: Components<'_>) -> Vec<IrHeader>
                 name: name.clone(),
                 required: get(header, "required").and_then(as_bool).unwrap_or(false),
                 schema: get(header, "schema").map(|schema| json(Some(schema))),
+                style: get(header, "style").and_then(as_str).map(str::to_owned),
+                explode: get(header, "explode").and_then(as_bool),
+            }
+        })
+        .collect()
+}
+
+/// Declared links of one response, `$ref`s to `components/links` followed.
+fn links_of(response: &FastValue, components: Components<'_>) -> Vec<IrLink> {
+    let Some(links) = get(response, "links") else {
+        return Vec::new();
+    };
+    links
+        .entries()
+        .iter()
+        .map(|(name, link)| {
+            let link = components.deref(link);
+            let parameters = get(link, "parameters")
+                .map(|params| {
+                    params
+                        .entries()
+                        .iter()
+                        .map(|(k, v)| (k.clone(), json(Some(v))))
+                        .collect()
+                })
+                .unwrap_or_default();
+            IrLink {
+                name: name.clone(),
+                operation_id: get(link, "operationId").and_then(as_str).map(str::to_owned),
+                operation_ref: get(link, "operationRef")
+                    .and_then(as_str)
+                    .map(str::to_owned),
+                parameters,
+                request_body: get(link, "requestBody").map(|v| json(Some(v))),
+                description: get(link, "description").and_then(as_str).map(str::to_owned),
             }
         })
         .collect()
@@ -527,6 +598,7 @@ fn responses_of(
                 schema: json_media(&content).and_then(|media| media.schema.clone()),
                 content,
                 headers: headers_of(value, components),
+                links: links_of(value, components),
                 // Still a reference after following what could be followed:
                 // the response itself, else the first such header.
                 unresolved: dangling(value).or_else(|| {

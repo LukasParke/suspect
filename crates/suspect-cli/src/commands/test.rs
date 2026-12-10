@@ -13,9 +13,12 @@ use std::sync::Arc;
 use super::http::LiveTransport;
 use suspect_journal::Journal;
 use suspect_source::Uri;
+use suspect_test::coverage::{CoverageTracker, TeeObserver};
 use suspect_test::reporters::{self, Case};
 use suspect_test::transports::ReplayTransport;
-use suspect_test::{Conformance, HttpClient, RunAuth, RunOpts, RunSummary, TestEvent};
+use suspect_test::{
+    Conformance, EventObserver, HttpClient, RunAuth, RunOpts, RunSummary, TestEvent,
+};
 
 /// File-name endings that mark a document as an Arazzo suite when a
 /// directory is searched.
@@ -42,6 +45,19 @@ pub struct Suite<'a> {
     pub journal: Option<&'a Path>,
     /// How much of the declared response contract each reply is held to.
     pub conformance: Conformance,
+    /// Validate every outbound HTTP request against its declared OpenAPI
+    /// parameters and request body schema.
+    pub check_requests: bool,
+    /// Assert JSON Schema `format` keywords (`uuid`, `email`, `date-time`,
+    /// `uri`, `ipv4`, `ipv6`) during contract validation.
+    pub strict_format: bool,
+    /// Print OpenAPI operation and response-status coverage summary.
+    pub coverage: bool,
+    /// Write machine-readable JSON contract coverage report here.
+    pub coverage_file: Option<&'a Path>,
+    /// Minimum required operation coverage percentage (`0..=100`); exit 1 when
+    /// coverage falls below this threshold.
+    pub min_coverage: Option<f64>,
 }
 
 /// Parses `--input name=value` flags into a workflow input map: each value
@@ -167,6 +183,11 @@ pub fn test_with_messages(
             credentials,
             journal,
             conformance,
+            check_requests: false,
+            strict_format: false,
+            coverage: false,
+            coverage_file: None,
+            min_coverage: None,
         },
         &crate::ReportFiles::default(),
     )
@@ -176,8 +197,8 @@ pub fn test_with_messages(
 /// report files.
 ///
 /// Returns `0` when every step of every document passed, `1` when any
-/// failed, and `2` when nothing could run: no document, or no workflow
-/// matching the filter.
+/// failed (or when `--min-coverage` is not met), and `2` when nothing could
+/// run: no document, or no workflow matching the filter.
 ///
 /// # Errors
 /// Propagates workspace/plan compilation failures and transport setup
@@ -197,13 +218,14 @@ pub fn run(
     let several = documents.len() > 1;
     let mut total = RunSummary::default();
     let mut cases: Vec<Case> = Vec::new();
+    let total_coverage = CoverageTracker::default();
     let mut ran = 0usize;
     for document in &documents {
         let name = shown(document);
         if several && !suite.ndjson {
             println!("== {name} ==");
         }
-        let Some((summary, document_cases)) = run_document(document, suite)? else {
+        let Some((summary, document_cases, doc_coverage)) = run_document(document, suite)? else {
             continue;
         };
         ran += 1;
@@ -211,6 +233,7 @@ pub fn run(
         total.failed += summary.failed;
         total.skipped += summary.skipped;
         total.duration_ms += summary.duration_ms;
+        total_coverage.merge_from(&doc_coverage);
         cases.extend(document_cases.into_iter().map(|case| Case {
             // Workflow ids are unique per document, not across documents.
             suite: if several {
@@ -235,6 +258,25 @@ pub fn run(
         );
     }
 
+    let cov_report = total_coverage.report();
+    let want_cov_print = (suite.coverage || suite.min_coverage.is_some()) && !suite.ndjson;
+    if want_cov_print {
+        print!("{}", cov_report.render_console());
+    }
+    if let Some(path) = suite.coverage_file {
+        crate::args::write_report(path, &(serde_json::to_string_pretty(&cov_report)? + "\n"))?;
+    }
+    let mut coverage_failed = false;
+    if let Some(min) = suite.min_coverage
+        && cov_report.operation_coverage_pct < min
+    {
+        eprintln!(
+            "coverage gate failed: {:.1}% operation coverage < required {:.1}%",
+            cov_report.operation_coverage_pct, min
+        );
+        coverage_failed = true;
+    }
+
     let mut journal = Journal::new(super::run_sink(suite.journal, suite.ndjson)?);
     let [passed, failed, skipped] = [total.passed, total.failed, total.skipped];
     journal.run_summary(
@@ -250,7 +292,7 @@ pub fn run(
         _ => "suspect test run".to_owned(),
     };
     report_files.write("test", &report_name, &total, &cases)?;
-    Ok(i32::from(total.failed > 0))
+    Ok(i32::from(total.failed > 0 || coverage_failed))
 }
 
 /// Compiles and runs one document. `None` when the filter leaves it no
@@ -258,7 +300,7 @@ pub fn run(
 fn run_document(
     arazzo: &Path,
     suite: &Suite<'_>,
-) -> anyhow::Result<Option<(RunSummary, Vec<Case>)>> {
+) -> anyhow::Result<Option<(RunSummary, Vec<Case>, CoverageTracker)>> {
     let auth = load_credentials(arazzo, suite.credentials)?;
     let ws = super::workspace_for_entry(arazzo)?;
     let uri = Uri::from_path(arazzo)?;
@@ -278,8 +320,11 @@ fn run_document(
         inputs: suite.inputs.clone(),
         auth: Arc::new(RunAuth::new(auth)),
         conformance: suite.conformance,
+        check_requests: suite.check_requests,
+        strict_format: suite.strict_format,
         ..RunOpts::new(suite.base_url)
     };
+    let tracker = CoverageTracker::from_plan(&plan);
     let ndjson = suite.ndjson;
     let rt = tokio::runtime::Runtime::new()?;
     let (summary, events) = rt.block_on(async {
@@ -301,9 +346,6 @@ fn run_document(
                 None => None,
             };
         let (tx, mut rx) = tokio::sync::mpsc::channel::<TestEvent>(256);
-        // Drain + print events on a side task; run_plan's cooperative
-        // workflow futures are deliberately non-Send, so it is awaited in
-        // this task rather than spawned.
         let drainer = tokio::spawn(async move {
             let mut events = Vec::new();
             while let Some(event) = rx.recv().await {
@@ -319,9 +361,27 @@ fn run_document(
             }
             events
         });
-        let summary =
-            suspect_test::run_plan_with_broker(&plan, &opts, http.as_ref(), broker.as_deref(), tx)
-                .await;
+        let event_obs = EventObserver(tx.clone());
+        let tee = TeeObserver {
+            first: &event_obs,
+            second: &tracker,
+        };
+        let summary = suspect_test::run_plan_observed_with_broker(
+            &plan,
+            &opts,
+            http.as_ref(),
+            broker.as_deref(),
+            &tee,
+        )
+        .await;
+        let _ = tx
+            .send(TestEvent::RunDone {
+                passed: summary.passed,
+                failed: summary.failed,
+            })
+            .await;
+        drop(event_obs);
+        drop(tx);
         let events = drainer
             .await
             .map_err(|e| anyhow::anyhow!("drainer panicked: {e}"))?;
@@ -330,5 +390,9 @@ fn run_document(
     if !ndjson {
         print!("{}", reporters::console(&summary, &events));
     }
-    Ok(Some((summary, reporters::workflow_cases(&plan, &events))))
+    Ok(Some((
+        summary,
+        reporters::workflow_cases(&plan, &events),
+        tracker,
+    )))
 }

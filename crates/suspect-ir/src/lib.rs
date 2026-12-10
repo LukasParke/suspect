@@ -39,10 +39,23 @@ mod internalize;
 pub use fast::ir_from_fast;
 
 /// HTTP method of an operation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum Method {
     /// GET.
+    #[default]
     Get,
     /// PUT.
     Put,
@@ -112,10 +125,13 @@ impl std::fmt::Display for Method {
 }
 
 /// Where a parameter lives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum ParamIn {
     /// Query string parameter.
+    #[default]
     Query,
     /// Header parameter.
     Header,
@@ -126,7 +142,7 @@ pub enum ParamIn {
 }
 
 /// One operation parameter.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct IrParameter {
     /// Parameter name.
     pub name: String,
@@ -136,6 +152,13 @@ pub struct IrParameter {
     pub required: bool,
     /// Materialized schema JSON, when declared inline or resolvable locally.
     pub schema: Option<serde_json::Value>,
+    /// OpenAPI serialization `style` (`form`, `simple`, `label`, `matrix`,
+    /// `spaceDelimited`, `pipeDelimited`, `deepObject`), when explicitly declared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+    /// OpenAPI serialization `explode` flag, when explicitly declared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explode: Option<bool>,
 }
 
 /// One media type a response or request body declares.
@@ -164,6 +187,34 @@ pub struct IrHeader {
     pub required: bool,
     /// Materialized schema JSON, when declared.
     pub schema: Option<serde_json::Value>,
+    /// OpenAPI serialization `style` (defaults to `simple` for headers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+    /// OpenAPI serialization `explode` flag (defaults to `false` for headers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explode: Option<bool>,
+}
+
+/// One OpenAPI Link Object declared on a response (`responses.<status>.links.<name>`).
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+pub struct IrLink {
+    /// Link key inside `links`.
+    pub name: String,
+    /// Target `operationId`, when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation_id: Option<String>,
+    /// Target `operationRef`, when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation_ref: Option<String>,
+    /// Parameter bindings `(name, expression_or_literal)`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parameters: Vec<(String, serde_json::Value)>,
+    /// Optional `requestBody` expression or literal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_body: Option<serde_json::Value>,
+    /// Optional human description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 /// One response definition.
@@ -186,6 +237,9 @@ pub struct IrResponse {
     /// Declared response headers, in document order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub headers: Vec<IrHeader>,
+    /// Declared response links (`responses.<status>.links`), in document order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<IrLink>,
     /// The `$ref` text of the response, or of one of its headers, when it
     /// could not be followed (a missing component or file). The response
     /// then declares less than can be read, and conformance checks report
@@ -259,7 +313,7 @@ pub fn is_json_media_type(media_type: &str) -> bool {
 }
 
 /// One operation.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct IrOperation {
     /// `operationId`, when present.
     pub id: Option<String>,
@@ -279,6 +333,16 @@ pub struct IrOperation {
     pub parameters: Vec<IrParameter>,
     /// `application/json` request body schema component name.
     pub body_schema: Option<String>,
+    /// Whether `requestBody.required` is `true`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub request_body_required: bool,
+    /// Every media type declared under `requestBody.content`, in document order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub request_content: Vec<IrMedia>,
+    /// Effective security requirement alternatives (OR of ANDed scheme names).
+    /// Empty when no security applies or `security: []` opts out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub security: Vec<Vec<String>>,
     /// Declared responses: exact statuses ascending, then status ranges,
     /// then `default`.
     pub responses: Vec<IrResponse>,

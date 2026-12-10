@@ -658,16 +658,14 @@ fn petstore_spec() -> IrSpec {
         method: Method::Get,
         path: "/pets".into(),
         summary: Some("list all pets".into()),
-        description: None,
         tags: vec!["pets".into()],
-        deprecated: false,
         parameters: vec![IrParameter {
             name: "limit".into(),
             location: ParamIn::Query,
             required: false,
             schema: Some(json!({"type": "integer"})),
+            ..Default::default()
         }],
-        body_schema: None,
         responses: vec![
             IrResponse {
                 status: Some(200),
@@ -682,17 +680,14 @@ fn petstore_spec() -> IrSpec {
                 ..Default::default()
             },
         ],
-        unresolved: Vec::new(),
+        ..Default::default()
     });
     spec.operations.push(IrOperation {
         id: Some("createPet".into()),
         method: Method::Post,
         path: "/pets".into(),
         summary: Some("create a pet".into()),
-        description: None,
         tags: vec!["pets".into()],
-        deprecated: false,
-        parameters: vec![],
         body_schema: Some("Pet".into()),
         responses: vec![IrResponse {
             status: Some(201),
@@ -700,30 +695,28 @@ fn petstore_spec() -> IrSpec {
             schema: None,
             ..Default::default()
         }],
-        unresolved: Vec::new(),
+        ..Default::default()
     });
     spec.operations.push(IrOperation {
         id: Some("showPetById".into()),
         method: Method::Get,
         path: "/pets/{petId}".into(),
         summary: Some("one pet".into()),
-        description: None,
         tags: vec!["pets".into()],
-        deprecated: false,
         parameters: vec![IrParameter {
             name: "petId".into(),
             location: ParamIn::Path,
             required: true,
             schema: Some(json!({"type": "string"})),
+            ..Default::default()
         }],
-        body_schema: None,
         responses: vec![IrResponse {
             status: Some(200),
             description: Some("one pet".into()),
             schema: Some("Pet".into()),
             ..Default::default()
         }],
-        unresolved: Vec::new(),
+        ..Default::default()
     });
     spec.schemas.push(IrSchema {
         name: "Pet".into(),
@@ -855,18 +848,21 @@ fn synthetic_spec(ops: usize) -> IrSpec {
                     location: ParamIn::Path,
                     required: true,
                     schema: Some(json!({"type": "string"})),
+                    ..Default::default()
                 },
                 IrParameter {
                     name: "limit".into(),
                     location: ParamIn::Query,
                     required: false,
                     schema: Some(json!({"type": "integer"})),
+                    ..Default::default()
                 },
                 IrParameter {
                     name: "expand".into(),
                     location: ParamIn::Query,
                     required: false,
                     schema: None,
+                    ..Default::default()
                 },
                 IrParameter {
                     name: "filter".into(),
@@ -875,12 +871,14 @@ fn synthetic_spec(ops: usize) -> IrSpec {
                     schema: Some(
                         json!({"$ref": format!("#/components/schemas/Model{}", (i + 7) % ops)}),
                     ),
+                    ..Default::default()
                 },
                 IrParameter {
                     name: "X-Trace".into(),
                     location: ParamIn::Header,
                     required: false,
                     schema: Some(json!({"type": "string", "minLength": 4})),
+                    ..Default::default()
                 },
             ],
             body_schema: Some(schema_name.clone()),
@@ -904,7 +902,7 @@ fn synthetic_spec(ops: usize) -> IrSpec {
                     ..Default::default()
                 },
             ],
-            unresolved: Vec::new(),
+            ..Default::default()
         });
     }
     spec

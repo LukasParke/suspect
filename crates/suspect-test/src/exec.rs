@@ -429,6 +429,9 @@ pub trait ExecObserver: Send + Sync {
     /// The response body was validated against the schema declared for its
     /// status and content type, and satisfied it.
     async fn on_response_validated(&self, _cx: &StepCx<'_>, _status: u16) {}
+    /// One HTTP exchange finished against a declared operation; used for
+    /// contract coverage tracking.
+    async fn on_operation_hit(&self, _op: &OpKey, _status: u16, _schema_validated: bool) {}
     /// The transport failed to produce a response.
     async fn on_transport_error(
         &self,
@@ -688,6 +691,13 @@ pub struct RunOpts {
     /// unless asked, since it costs a schema compile per response on the
     /// generator.
     pub conformance: Conformance,
+    /// When `true`, every outbound HTTP request built by a step is also
+    /// validated against its declared OpenAPI parameters and request body.
+    pub check_requests: bool,
+    /// When `true`, JSON Schema `format` keywords (`uuid`, `email`,
+    /// `date-time`, `uri`, `ipv4`, `ipv6`, etc.) are asserted during contract
+    /// validation.
+    pub strict_format: bool,
 }
 
 impl Default for RunOpts {
@@ -701,6 +711,8 @@ impl Default for RunOpts {
             seed: 0,
             auth: Arc::new(RunAuth::default()),
             conformance: Conformance::Strict,
+            check_requests: false,
+            strict_format: false,
         }
     }
 }
@@ -726,6 +738,9 @@ struct Env<'a> {
     messages: Option<&'a dyn MessageTransport>,
     /// The plan's schema tables, indexed by [`StepPlan::contract`].
     contracts: &'a [Arc<Schemas>],
+    /// Materialized JSON of each OpenAPI source description for
+    /// `$sourceDescriptions.<name>#/pointer` runtime evaluation.
+    source_descriptions: &'a std::collections::HashMap<String, String>,
 }
 
 impl<'a> Env<'a> {
@@ -744,9 +759,14 @@ impl<'a> Env<'a> {
             auth_config: &opts.auth.config,
             messages: None,
             contracts: &plan.contracts,
+            source_descriptions: &plan.source_descriptions,
         }
     }
 }
+
+/// Upper bound on nested sub-workflow invocations (`step.workflowId`,
+/// cross-workflow `goto`, and pre-retry workflows).
+pub const MAX_CALL_DEPTH: usize = 8;
 
 /// Upper bound on `goto` jumps (`onFailure` and `onSuccess`) within one
 /// workflow run. A goto re-enters the workflow at its target, so a target
@@ -868,6 +888,7 @@ pub async fn run_plan_full(
         auth_config,
         messages,
         contracts: &plan.contracts,
+        source_descriptions: &plan.source_descriptions,
     };
     let summary = run_plan_in(plan, &opts, env).await;
     let _ = events
@@ -936,6 +957,22 @@ pub async fn run_plan_observed(
     observer: &dyn ExecObserver,
 ) -> RunSummary {
     run_plan_in(plan, opts, Env::from_opts(plan, opts, http, observer)).await
+}
+
+/// [`run_plan_observed`] with an optional Arazzo 1.1 message broker.
+#[must_use]
+pub async fn run_plan_observed_with_broker(
+    plan: &Plan,
+    opts: &RunOpts,
+    http: &dyn HttpClient,
+    messages: Option<&dyn MessageTransport>,
+    observer: &dyn ExecObserver,
+) -> RunSummary {
+    let env = Env {
+        messages,
+        ..Env::from_opts(plan, opts, http, observer)
+    };
+    run_plan_in(plan, opts, env).await
 }
 
 /// Runs every workflow of `plan` once, wave by wave.
@@ -1050,273 +1087,524 @@ pub async fn run_workflow(
 
 /// Runs a single workflow, one step at a time, and returns its outcome.
 async fn run_workflow_in(plan: &Plan, wf_index: usize, opts: &RunOpts, env: Env<'_>) -> WfOutcome {
-    let wf = &plan.workflows[wf_index];
-    let observer = env.observer;
-    let started = Instant::now();
-    observer.on_workflow_started(wf, opts.vu).await;
+    run_workflow_nested(plan, wf_index, opts, env, None, 0, true).await
+}
 
-    // Inputs, most specific first: caller-provided overrides, then the
-    // workflow's static `parameters`, then schema-declared defaults.
-    let mut effective_inputs = opts.inputs.clone();
-    for (key, value) in &wf.inputs {
-        effective_inputs
-            .entry(key.clone())
-            .or_insert_with(|| value.clone());
-    }
-    for (key, default_val) in &wf.input_defaults {
-        effective_inputs
-            .entry(key.clone())
-            .or_insert_with(|| default_val.clone());
-    }
-
-    // Step outputs keyed by stepId; each value is that step's outputs object.
-    let mut steps_outputs = InputMap::new();
-    let mut outcome = WfOutcome {
-        ok: true,
-        ..WfOutcome::default()
-    };
-    let mut rng: Option<rand::rngs::StdRng> = None;
-    let step_cx = |index: usize| {
-        let step = &wf.steps[index];
-        StepCx {
-            workflow: &wf.workflow_id,
-            wf_index,
-            step: &step.step_id,
-            step_index: index,
-            op: &step.operation,
-            vu: opts.vu,
+/// Recursive workflow executor supporting sub-workflow steps (`step.workflowId`),
+/// cross-workflow `goto`, and pre-retry workflows/steps with a depth guard.
+fn run_workflow_nested<'a>(
+    plan: &'a Plan,
+    wf_index: usize,
+    opts: &'a RunOpts,
+    env: Env<'a>,
+    start_step: Option<&'a str>,
+    depth: usize,
+    emit_wf_events: bool,
+) -> std::pin::Pin<Box<dyn Future<Output = WfOutcome> + Send + 'a>> {
+    Box::pin(async move {
+        let wf = &plan.workflows[wf_index];
+        let observer = env.observer;
+        let started = Instant::now();
+        if emit_wf_events {
+            observer.on_workflow_started(wf, opts.vu).await;
         }
-    };
 
-    // Arazzo 1.1 §5.8.5.2.4: explicit `dependsOn` and implicit output
-    // references both order execution. The scheduler takes the first
-    // remaining step whose dependencies are all satisfied, in document
-    // order, so a sequential run still satisfies the graph and a step
-    // whose dependency has not run yet waits rather than reading a
-    // missing output. A dependency on another workflow's step is met when
-    // that workflow (a prerequisite, so already finished) captured the
-    // step's outputs, i.e. the step passed.
-    let mut completed: BTreeSet<String> = BTreeSet::new();
-    let mut remaining: Vec<usize> = (0..wf.steps.len()).collect();
-    let mut goto_jumps = 0usize;
-    // What became of each step. A step a goto runs again is still one
-    // step: it failed if any run of it failed, as the reports count it.
-    let mut ran = vec![false; wf.steps.len()];
-    let mut failed = vec![false; wf.steps.len()];
-    let foreign_done = |dependency: &crate::plan::WorkflowStepRef| {
-        opts.workflows_outputs
-            .get(&dependency.workflow)
-            .and_then(|outputs| outputs.get("steps"))
-            .and_then(|steps| steps.get(&dependency.step))
-            .is_some()
-    };
+        // Inputs, most specific first: caller-provided overrides, then the
+        // workflow's static `parameters`, then schema-declared defaults.
+        let mut effective_inputs = opts.inputs.clone();
+        for (key, value) in &wf.inputs {
+            effective_inputs
+                .entry(key.clone())
+                .or_insert_with(|| value.clone());
+        }
+        for (key, default_val) in &wf.input_defaults {
+            effective_inputs
+                .entry(key.clone())
+                .or_insert_with(|| default_val.clone());
+        }
 
-    while !remaining.is_empty() {
-        let ready = remaining.iter().copied().find(|index| {
-            let step = &wf.steps[*index];
-            step.depends_on
-                .iter()
-                .all(|dependency| completed.contains(dependency))
-                && step.workflow_depends_on.iter().all(foreign_done)
-        });
-        let Some(index) = ready else {
-            // No remaining step can run: the dependency graph cannot be
-            // satisfied (a cycle, or a dependency on a step that failed or
-            // never ran). The first blocked step fails with the diagnosis
-            // so the run cannot pass; the rest are skipped.
-            let blocked: Vec<String> = remaining
-                .iter()
-                .map(|index| {
-                    let step = &wf.steps[*index];
-                    let unmet: Vec<String> = step
-                        .depends_on
-                        .iter()
-                        .filter(|dependency| !completed.contains(*dependency))
-                        .cloned()
-                        .chain(
-                            step.workflow_depends_on
-                                .iter()
-                                .filter(|dependency| !foreign_done(dependency))
-                                .map(|dependency| {
-                                    format!(
-                                        "$workflows.{}.steps.{}",
-                                        dependency.workflow, dependency.step
-                                    )
-                                }),
-                        )
-                        .collect();
-                    format!("{} (waits on {})", step.step_id, unmet.join(", "))
-                })
-                .collect();
-            observer
-                .on_check_failed(
-                    &step_cx(remaining[0]),
-                    "depends-on",
-                    "a satisfiable step order",
-                    &format!(
-                        "blocked by unsatisfied dependencies: {}",
-                        blocked.join("; ")
-                    ),
-                )
-                .await;
-            failed[remaining[0]] = true;
-            outcome.ok = false;
-            remaining.clear();
-            break;
+        // Mutable view of other workflows' outputs (updated when a pre-retry
+        // workflow refreshes data such as an auth token).
+        let mut local_workflows_outputs = (*opts.workflows_outputs).clone();
+        // Step outputs keyed by stepId; each value is that step's outputs object.
+        let mut steps_outputs = InputMap::new();
+        let mut outcome = WfOutcome {
+            ok: true,
+            ..WfOutcome::default()
         };
-        remaining.retain(|candidate| *candidate != index);
-        let step = &wf.steps[index];
-        let cx = step_cx(index);
-        // Retries used so far, per `onFailure` action of this step.
-        let mut retries = vec![0u32; step.on_failure.len()];
-        // Runs the step until it passes or no retry is left; `action` is
-        // the `onFailure` action that then applies, if any.
-        let (result, failure_action) = loop {
-            observer.on_step_started(&cx).await;
-            let result = run_step(&cx, step, opts, env, &effective_inputs, &steps_outputs).await;
-            observer.on_step_done(&cx, &result.sample).await;
-            if result.sample.ok() {
-                break (result, None);
+        let mut rng: Option<rand::rngs::StdRng> = None;
+        let step_cx = |index: usize| {
+            let step = &wf.steps[index];
+            StepCx {
+                workflow: &wf.workflow_id,
+                wf_index,
+                step: &step.step_id,
+                step_index: index,
+                op: &step.operation,
+                vu: opts.vu,
             }
-            let state = RunState {
-                inputs: &effective_inputs,
-                steps_outputs: &steps_outputs,
-                workflows_outputs: &opts.workflows_outputs,
+        };
+
+        let mut completed: BTreeSet<String> = BTreeSet::new();
+        let start_index = start_step
+            .and_then(|target| wf.steps.iter().position(|s| s.step_id == target))
+            .unwrap_or(0);
+        let mut remaining: Vec<usize> = (start_index..wf.steps.len()).collect();
+        let mut goto_jumps = 0usize;
+        let mut ran = vec![false; wf.steps.len()];
+        let mut failed = vec![false; wf.steps.len()];
+
+        while !remaining.is_empty() {
+            let ready = remaining.iter().copied().find(|index| {
+                let step = &wf.steps[*index];
+                step.depends_on
+                    .iter()
+                    .all(|dependency| completed.contains(dependency))
+                    && step.workflow_depends_on.iter().all(|dependency| {
+                        local_workflows_outputs
+                            .get(&dependency.workflow)
+                            .and_then(|outputs| outputs.get("steps"))
+                            .and_then(|steps| steps.get(&dependency.step))
+                            .is_some()
+                    })
+            });
+            let Some(index) = ready else {
+                let blocked: Vec<String> = remaining
+                    .iter()
+                    .map(|index| {
+                        let step = &wf.steps[*index];
+                        let unmet: Vec<String> = step
+                            .depends_on
+                            .iter()
+                            .filter(|dependency| !completed.contains(*dependency))
+                            .cloned()
+                            .chain(
+                                step.workflow_depends_on
+                                    .iter()
+                                    .filter(|dependency| {
+                                        local_workflows_outputs
+                                            .get(&dependency.workflow)
+                                            .and_then(|outputs| outputs.get("steps"))
+                                            .and_then(|steps| steps.get(&dependency.step))
+                                            .is_none()
+                                    })
+                                    .map(|dependency| {
+                                        format!(
+                                            "$workflows.{}.steps.{}",
+                                            dependency.workflow, dependency.step
+                                        )
+                                    }),
+                            )
+                            .collect();
+                        format!("{} (waits on {})", step.step_id, unmet.join(", "))
+                    })
+                    .collect();
+                observer
+                    .on_check_failed(
+                        &step_cx(remaining[0]),
+                        "depends-on",
+                        "a satisfiable step order",
+                        &format!(
+                            "blocked by unsatisfied dependencies: {}",
+                            blocked.join("; ")
+                        ),
+                    )
+                    .await;
+                failed[remaining[0]] = true;
+                outcome.ok = false;
+                remaining.clear();
+                break;
             };
-            let chosen = step
-                .on_failure
-                .iter()
-                .enumerate()
-                .find(|(position, action)| {
-                    let exhausted = matches!(
-                        action.kind,
-                        ActionKind::Retry { limit, .. } if retries[*position] >= limit
-                    );
-                    !exhausted && action_applies(action, result.exchange.as_ref(), &state)
-                });
-            match chosen {
-                Some((position, action)) => {
-                    let ActionKind::Retry { after, limit } = action.kind else {
-                        break (result, Some(action));
-                    };
-                    retries[position] += 1;
-                    let delay = retry_delay(
-                        after,
-                        result
-                            .exchange
-                            .as_ref()
-                            .map_or(&[][..], |exchange| exchange.headers.as_slice()),
-                    );
-                    observer
-                        .on_step_retry(&cx, retries[position], limit, delay)
-                        .await;
-                    if !delay.is_zero() {
-                        tokio::time::sleep(delay).await;
-                    }
+            remaining.retain(|candidate| *candidate != index);
+            let step = &wf.steps[index];
+            let cx = step_cx(index);
+            let mut retries = vec![0u32; step.on_failure.len()];
+            let (result, failure_action) = loop {
+                observer.on_step_started(&cx).await;
+                let step_opts = RunOpts {
+                    workflows_outputs: Arc::new(local_workflows_outputs.clone()),
+                    ..opts.clone()
+                };
+                let result = if let Some(call) = &step.workflow_call {
+                    run_subworkflow_step(
+                        plan,
+                        &cx,
+                        call,
+                        &step_opts,
+                        env,
+                        &effective_inputs,
+                        &steps_outputs,
+                        depth,
+                    )
+                    .await
+                } else {
+                    run_step(
+                        &cx,
+                        step,
+                        &step_opts,
+                        env,
+                        &effective_inputs,
+                        &steps_outputs,
+                    )
+                    .await
+                };
+                observer.on_step_done(&cx, &result.sample).await;
+                if result.sample.ok() {
+                    break (result, None);
                 }
-                None => break (result, None),
-            }
-        };
-        ran[index] = true;
-        // Where an `onSuccess`/`onFailure` goto sends the workflow.
-        let mut goto: Option<(&str, &str)> = None;
-        if result.sample.ok() {
-            let success_action = {
                 let state = RunState {
                     inputs: &effective_inputs,
                     steps_outputs: &steps_outputs,
-                    workflows_outputs: &opts.workflows_outputs,
+                    workflows_outputs: &local_workflows_outputs,
+                    source_descriptions: env.source_descriptions,
                 };
-                step.on_success
+                let chosen = step
+                    .on_failure
                     .iter()
-                    .find(|action| action_applies(action, result.exchange.as_ref(), &state))
+                    .enumerate()
+                    .find(|(position, action)| {
+                        let exhausted = matches!(
+                            action.kind,
+                            ActionKind::Retry { limit, .. } if retries[*position] >= limit
+                        );
+                        !exhausted && action_applies(action, result.exchange.as_ref(), &state)
+                    });
+                match chosen {
+                    Some((position, action)) => {
+                        let ActionKind::Retry {
+                            after,
+                            limit,
+                            before_step,
+                            before_workflow,
+                        } = &action.kind
+                        else {
+                            break (result, Some(action));
+                        };
+                        retries[position] += 1;
+                        let delay = retry_delay(
+                            *after,
+                            result
+                                .exchange
+                                .as_ref()
+                                .map_or(&[][..], |exchange| exchange.headers.as_slice()),
+                        );
+                        observer
+                            .on_step_retry(&cx, retries[position], *limit, delay)
+                            .await;
+                        if !delay.is_zero() {
+                            tokio::time::sleep(delay).await;
+                        }
+                        // Arazzo 1.0 pre-retry hook: run another step or
+                        // workflow (e.g. token refresh) before retrying.
+                        if let Some(pre_step_id) = before_step
+                            && let Some(pre_idx) =
+                                wf.steps.iter().position(|s| &s.step_id == pre_step_id)
+                        {
+                            let pre_step = &wf.steps[pre_idx];
+                            let pre_cx = step_cx(pre_idx);
+                            let pre_opts = RunOpts {
+                                workflows_outputs: Arc::new(local_workflows_outputs.clone()),
+                                ..opts.clone()
+                            };
+                            let pre_result = run_step(
+                                &pre_cx,
+                                pre_step,
+                                &pre_opts,
+                                env,
+                                &effective_inputs,
+                                &steps_outputs,
+                            )
+                            .await;
+                            if pre_result.sample.ok() {
+                                steps_outputs.insert(
+                                    pre_step.step_id.clone(),
+                                    serde_json::Value::Object(pre_result.outputs),
+                                );
+                            }
+                        }
+                        if let Some(pre_wf_id) = before_workflow
+                            && depth < MAX_CALL_DEPTH
+                            && let Some(pre_wf_idx) = plan
+                                .workflows
+                                .iter()
+                                .position(|w| &w.workflow_id == pre_wf_id)
+                        {
+                            let pre_opts = RunOpts {
+                                inputs: effective_inputs.clone(),
+                                workflows_outputs: Arc::new(local_workflows_outputs.clone()),
+                                ..opts.clone()
+                            };
+                            let pre_outcome = run_workflow_nested(
+                                plan,
+                                pre_wf_idx,
+                                &pre_opts,
+                                env,
+                                None,
+                                depth + 1,
+                                false,
+                            )
+                            .await;
+                            local_workflows_outputs
+                                .insert(pre_wf_id.clone(), workflow_outputs_value(&pre_outcome));
+                        }
+                    }
+                    None => break (result, None),
+                }
             };
-            steps_outputs.insert(
-                step.step_id.clone(),
-                serde_json::Value::Object(result.outputs),
-            );
-            completed.insert(step.step_id.clone());
-            match success_action.map(|action| &action.kind) {
-                // The workflow ends here, passed: what remains is not run.
-                Some(ActionKind::End) => remaining.clear(),
-                Some(ActionKind::Goto(target)) => goto = Some((target, "on-success-goto")),
-                _ => {
-                    if !remaining.is_empty()
-                        && let Some(pause) = think_after(step, opts.think, &mut rng, opts)
-                    {
-                        tokio::time::sleep(pause).await;
+            ran[index] = true;
+            let mut goto: Option<(&str, &str)> = None;
+            let mut goto_workflow: Option<(&str, Option<&str>, &str)> = None;
+            if result.sample.ok() {
+                let success_action = {
+                    let state = RunState {
+                        inputs: &effective_inputs,
+                        steps_outputs: &steps_outputs,
+                        workflows_outputs: &local_workflows_outputs,
+                        source_descriptions: env.source_descriptions,
+                    };
+                    step.on_success
+                        .iter()
+                        .find(|action| action_applies(action, result.exchange.as_ref(), &state))
+                };
+                steps_outputs.insert(
+                    step.step_id.clone(),
+                    serde_json::Value::Object(result.outputs),
+                );
+                completed.insert(step.step_id.clone());
+                match success_action.map(|action| &action.kind) {
+                    Some(ActionKind::End) => remaining.clear(),
+                    Some(ActionKind::Goto(target)) => goto = Some((target, "on-success-goto")),
+                    Some(ActionKind::GotoWorkflow {
+                        workflow_id,
+                        step_id,
+                    }) => {
+                        goto_workflow = Some((workflow_id, step_id.as_deref(), "on-success-goto"));
+                    }
+                    _ => {
+                        if !remaining.is_empty()
+                            && let Some(pause) = think_after(step, opts.think, &mut rng, opts)
+                        {
+                            tokio::time::sleep(pause).await;
+                        }
                     }
                 }
-            }
-        } else {
-            failed[index] = true;
-            outcome.ok = false;
-            match failure_action.map(|action| &action.kind) {
-                Some(ActionKind::Goto(target)) => goto = Some((target, "on-failure-goto")),
-                // `end`, or no action that applies: the rest of the
-                // workflow cannot run.
-                _ => remaining.clear(),
-            }
-        }
-        // A goto is a one-way transfer: execution continues at the target
-        // and runs from there in document order, so the target and every
-        // later step run (again) against the fresh state, and a step the
-        // jump passes over is not run.
-        if let Some((target, check)) = goto
-            && let Some(next) = wf.steps.iter().position(|s| s.step_id == target)
-        {
-            goto_jumps += 1;
-            if goto_jumps > MAX_GOTO_JUMPS {
-                observer
-                    .on_check_failed(
-                        &cx,
-                        check,
-                        &format!("at most {MAX_GOTO_JUMPS} goto jumps"),
-                        &format!("goto '{target}' did not let the workflow finish"),
-                    )
-                    .await;
-                // A loop of successes is still a workflow that never
-                // ended: the step that jumped last carries the failure.
+            } else {
                 failed[index] = true;
                 outcome.ok = false;
+                match failure_action.map(|action| &action.kind) {
+                    Some(ActionKind::Goto(target)) => goto = Some((target, "on-failure-goto")),
+                    Some(ActionKind::GotoWorkflow {
+                        workflow_id,
+                        step_id,
+                    }) => {
+                        goto_workflow = Some((workflow_id, step_id.as_deref(), "on-failure-goto"));
+                    }
+                    _ => remaining.clear(),
+                }
+            }
+
+            if let Some((target_wf_id, target_step_id, check)) = goto_workflow {
+                if depth >= MAX_CALL_DEPTH {
+                    observer
+                        .on_check_failed(
+                            &cx,
+                            check,
+                            &format!("at most {MAX_CALL_DEPTH} nested workflow transfers"),
+                            &format!("goto workflow '{target_wf_id}' exceeded call depth"),
+                        )
+                        .await;
+                    failed[index] = true;
+                    outcome.ok = false;
+                } else if let Some(target_idx) = plan
+                    .workflows
+                    .iter()
+                    .position(|w| w.workflow_id == target_wf_id)
+                {
+                    let transfer_opts = RunOpts {
+                        inputs: effective_inputs.clone(),
+                        workflows_outputs: Arc::new(local_workflows_outputs.clone()),
+                        ..opts.clone()
+                    };
+                    let transferred = run_workflow_nested(
+                        plan,
+                        target_idx,
+                        &transfer_opts,
+                        env,
+                        target_step_id,
+                        depth + 1,
+                        false,
+                    )
+                    .await;
+                    local_workflows_outputs.insert(
+                        target_wf_id.to_owned(),
+                        workflow_outputs_value(&transferred),
+                    );
+                    if !transferred.ok {
+                        failed[index] = true;
+                        outcome.ok = false;
+                    }
+                }
                 remaining.clear();
                 continue;
             }
-            remaining.clear();
-            for rerun in next..wf.steps.len() {
-                let step_id = &wf.steps[rerun].step_id;
-                steps_outputs.remove(step_id);
-                completed.remove(step_id);
-                remaining.push(rerun);
+
+            if let Some((target, check)) = goto
+                && let Some(next) = wf.steps.iter().position(|s| s.step_id == target)
+            {
+                goto_jumps += 1;
+                if goto_jumps > MAX_GOTO_JUMPS {
+                    observer
+                        .on_check_failed(
+                            &cx,
+                            check,
+                            &format!("at most {MAX_GOTO_JUMPS} goto jumps"),
+                            &format!("goto '{target}' did not let the workflow finish"),
+                        )
+                        .await;
+                    failed[index] = true;
+                    outcome.ok = false;
+                    remaining.clear();
+                    continue;
+                }
+                remaining.clear();
+                for rerun in next..wf.steps.len() {
+                    let step_id = &wf.steps[rerun].step_id;
+                    steps_outputs.remove(step_id);
+                    completed.remove(step_id);
+                    remaining.push(rerun);
+                }
             }
         }
+        outcome.failed = failed.iter().filter(|failed| **failed).count();
+        outcome.passed = ran
+            .iter()
+            .zip(&failed)
+            .filter(|(ran, failed)| **ran && !**failed)
+            .count();
+        outcome.skipped = wf.steps.len() - outcome.passed - outcome.failed;
+
+        if outcome.ok {
+            let ctx = RexCtx::default()
+                .inputs(&effective_inputs)
+                .steps_outputs(&steps_outputs)
+                .workflows_outputs(&local_workflows_outputs)
+                .source_descriptions(env.source_descriptions);
+            for (name, rex) in &wf.outputs {
+                if let Some(value) = eval_rex(rex, &ctx) {
+                    outcome.outputs.insert(name.clone(), value);
+                }
+            }
+        }
+        outcome.steps_outputs = steps_outputs;
+        outcome.duration = started.elapsed();
+
+        if emit_wf_events {
+            observer.on_workflow_done(wf, opts.vu, &outcome).await;
+        }
+        outcome
+    })
+}
+
+/// Runs a sub-workflow invocation step (`step.workflowId`), evaluating input
+/// parameters against the caller's state and exposing the sub-workflow's
+/// `outputs` under `$steps.<stepId>.outputs.<name>`.
+#[allow(clippy::too_many_arguments)]
+async fn run_subworkflow_step(
+    plan: &Plan,
+    cx: &StepCx<'_>,
+    call: &crate::plan::WorkflowCall,
+    opts: &RunOpts,
+    env: Env<'_>,
+    inputs: &InputMap,
+    steps_outputs: &InputMap,
+    depth: usize,
+) -> StepResult {
+    let started = Instant::now();
+    let observer = env.observer;
+    if depth >= MAX_CALL_DEPTH {
+        observer
+            .on_check_failed(
+                cx,
+                "workflow-call",
+                &format!("sub-workflow depth <= {MAX_CALL_DEPTH}"),
+                &format!(
+                    "calling workflow '{}' exceeded maximum nesting depth",
+                    call.workflow_id
+                ),
+            )
+            .await;
+        return StepResult::failed(StepSample::unsent(ErrorClass::Other, started.elapsed(), 0));
     }
-    // Every step is counted once: failed, else passed when it ran, else
-    // skipped.
-    outcome.failed = failed.iter().filter(|failed| **failed).count();
-    outcome.passed = ran
+    let Some(target_idx) = plan
+        .workflows
         .iter()
-        .zip(&failed)
-        .filter(|(ran, failed)| **ran && !**failed)
-        .count();
-    outcome.skipped = wf.steps.len() - outcome.passed - outcome.failed;
+        .position(|w| w.workflow_id == call.workflow_id)
+    else {
+        observer
+            .on_check_failed(
+                cx,
+                "workflow-call",
+                "a declared workflowId",
+                &format!("workflow '{}' does not exist", call.workflow_id),
+            )
+            .await;
+        return StepResult::failed(StepSample::unsent(ErrorClass::Other, started.elapsed(), 0));
+    };
 
-    if outcome.ok {
-        let ctx = RexCtx::default()
-            .inputs(&effective_inputs)
-            .steps_outputs(&steps_outputs)
-            .workflows_outputs(&opts.workflows_outputs);
-        for (name, rex) in &wf.outputs {
-            if let Some(value) = eval_rex(rex, &ctx) {
-                outcome.outputs.insert(name.clone(), value);
-            }
+    let state_ctx = RexCtx::default()
+        .inputs(inputs)
+        .steps_outputs(steps_outputs)
+        .workflows_outputs(&opts.workflows_outputs)
+        .source_descriptions(env.source_descriptions);
+    let mut child_inputs = InputMap::new();
+    for (name, rex) in &call.inputs {
+        if let Some(value) = eval_rex(rex, &state_ctx) {
+            child_inputs.insert(name.clone(), value);
         }
     }
-    outcome.steps_outputs = steps_outputs;
-    outcome.duration = started.elapsed();
-
-    observer.on_workflow_done(wf, opts.vu, &outcome).await;
-    outcome
+    let child_opts = RunOpts {
+        inputs: child_inputs,
+        ..opts.clone()
+    };
+    let child_outcome =
+        run_workflow_nested(plan, target_idx, &child_opts, env, None, depth + 1, false).await;
+    let latency = started.elapsed();
+    if !child_outcome.ok {
+        observer
+            .on_check_failed(
+                cx,
+                "workflow-call",
+                &format!("sub-workflow '{}' to pass", call.workflow_id),
+                &format!(
+                    "sub-workflow '{}' failed ({} step(s) failed)",
+                    call.workflow_id, child_outcome.failed
+                ),
+            )
+            .await;
+        return StepResult::failed(StepSample {
+            status: None,
+            latency,
+            ttfb: None,
+            bytes_out: 0,
+            bytes_in: 0,
+            verdict: StepVerdict::CriteriaFailed(child_outcome.failed.max(1)),
+        });
+    }
+    for (key, value) in &child_outcome.outputs {
+        observer.on_output(cx, key, value).await;
+    }
+    StepResult {
+        sample: StepSample {
+            status: None,
+            latency,
+            ttfb: None,
+            bytes_out: 0,
+            bytes_in: 0,
+            verdict: StepVerdict::Passed,
+        },
+        outputs: child_outcome.outputs,
+        exchange: None,
+    }
 }
 
 /// Resolves the pause to apply after `step`, lazily seeding the jitter RNG
@@ -1365,6 +1653,11 @@ impl StepResult {
 /// A finished exchange, owned: what action criteria are evaluated on.
 struct Exchange {
     method: String,
+    url: String,
+    request_headers: Vec<(String, String)>,
+    request_query: Vec<(String, String)>,
+    request_path: Vec<(String, String)>,
+    request_body: String,
     status: u16,
     headers: Vec<(String, String)>,
     body: String,
@@ -1373,6 +1666,11 @@ struct Exchange {
 /// Everything a criterion can read about one finished exchange.
 struct Seen<'a> {
     method: &'a str,
+    url: &'a str,
+    request_headers: &'a [(String, String)],
+    request_query: &'a [(String, String)],
+    request_path: &'a [(String, String)],
+    request_body: &'a str,
     status: u16,
     headers: &'a [(String, String)],
     body_text: &'a str,
@@ -1386,6 +1684,7 @@ struct RunState<'a> {
     inputs: &'a InputMap,
     steps_outputs: &'a InputMap,
     workflows_outputs: &'a InputMap,
+    source_descriptions: &'a std::collections::HashMap<String, String>,
 }
 
 /// Whether an action applies to the exchange a step ended with: it has no
@@ -1400,6 +1699,11 @@ fn action_applies(action: &ActionPlan, exchange: Option<&Exchange>, state: &RunS
     let body_json = body_value(&exchange.body);
     let seen = Seen {
         method: &exchange.method,
+        url: &exchange.url,
+        request_headers: &exchange.request_headers,
+        request_query: &exchange.request_query,
+        request_path: &exchange.request_path,
+        request_body: &exchange.request_body,
         status: exchange.status,
         headers: &exchange.headers,
         body_text: &exchange.body,
@@ -1447,14 +1751,18 @@ fn check_criterion(
     let ctx = || {
         RexCtx::default()
             .method(seen.method)
+            .url(seen.url)
             .status(seen.status)
-            .request_headers(&[])
+            .request_headers(seen.request_headers)
+            .request_query(seen.request_query)
+            .request_path(seen.request_path)
             .response_headers(seen.headers)
-            .request_body("")
+            .request_body(seen.request_body)
             .response_body(seen.body_text)
             .inputs(state.inputs)
             .steps_outputs(state.steps_outputs)
             .workflows_outputs(state.workflows_outputs)
+            .source_descriptions(state.source_descriptions)
     };
     let rendered = |value: Option<&serde_json::Value>| {
         value.map_or_else(|| "<missing>".to_owned(), ToString::to_string)
@@ -1685,7 +1993,7 @@ async fn run_message_step(
         cx,
         step,
         &response,
-        "",
+        &SentRequest::default(),
         opts,
         env,
         inputs,
@@ -1694,6 +2002,19 @@ async fn run_message_step(
         0,
     )
     .await
+}
+
+/// Request metadata retained after sending so criteria, actions, and outputs
+/// can inspect `$method`, `$url`, `$request.header.*`, `$request.query.*`,
+/// `$request.path.*`, and `$request.body#/...`.
+#[derive(Default)]
+struct SentRequest {
+    method: String,
+    url: String,
+    headers: Vec<(String, String)>,
+    query: Vec<(String, String)>,
+    path_params: Vec<(String, String)>,
+    body: String,
 }
 
 /// Validation messages for a received message payload against its declared
@@ -1737,7 +2058,7 @@ async fn evaluate_response(
     cx: &StepCx<'_>,
     step: &StepPlan,
     response: &HttpResponse,
-    method: &str,
+    sent: &SentRequest,
     opts: &RunOpts,
     env: Env<'_>,
     inputs: &InputMap,
@@ -1749,7 +2070,12 @@ async fn evaluate_response(
     let body_text = String::from_utf8_lossy(&response.body).into_owned();
     let body_json = body_value(&body_text);
     let seen = Seen {
-        method,
+        method: &sent.method,
+        url: &sent.url,
+        request_headers: &sent.headers,
+        request_query: &sent.query,
+        request_path: &sent.path_params,
+        request_body: &sent.body,
         status: response.status,
         headers: &response.headers,
         body_text: &body_text,
@@ -1759,6 +2085,7 @@ async fn evaluate_response(
         inputs,
         steps_outputs,
         workflows_outputs: &opts.workflows_outputs,
+        source_descriptions: env.source_descriptions,
     };
 
     let mut failures = pre_failures;
@@ -1774,7 +2101,12 @@ async fn evaluate_response(
         }
     }
     let exchange = || Exchange {
-        method: method.to_owned(),
+        method: sent.method.clone(),
+        url: sent.url.clone(),
+        request_headers: sent.headers.clone(),
+        request_query: sent.query.clone(),
+        request_path: sent.path_params.clone(),
+        request_body: sent.body.clone(),
         status: response.status,
         headers: response.headers.clone(),
         body: body_text.clone(),
@@ -1789,15 +2121,19 @@ async fn evaluate_response(
 
     // Capture outputs with the full exchange context available to rex.
     let capture_ctx = RexCtx::default()
-        .method(method)
+        .method(&sent.method)
+        .url(&sent.url)
         .status(response.status)
-        .request_headers(&[])
+        .request_headers(&sent.headers)
+        .request_query(&sent.query)
+        .request_path(&sent.path_params)
         .response_headers(&response.headers)
-        .request_body("")
+        .request_body(&sent.body)
         .response_body(&body_text)
         .inputs(inputs)
         .steps_outputs(steps_outputs)
-        .workflows_outputs(&opts.workflows_outputs);
+        .workflows_outputs(&opts.workflows_outputs)
+        .source_descriptions(env.source_descriptions);
     let mut captured = InputMap::new();
     for (name, rex) in &step.outputs {
         if let Some(value) = eval_rex(rex, &capture_ctx) {
@@ -1983,9 +2319,11 @@ async fn run_step(
             .inputs(inputs)
             .steps_outputs(steps_outputs)
             .workflows_outputs(&opts.workflows_outputs)
+            .source_descriptions(env.source_descriptions)
     };
 
     let mut path = step.operation.path.clone();
+    let mut path_params: Vec<(String, String)> = Vec::new();
     let mut query: Vec<(String, String)> = Vec::new();
     let mut headers: Vec<(String, String)> = Vec::new();
     let mut cookies: Vec<String> = Vec::new();
@@ -1999,6 +2337,7 @@ async fn run_step(
         match p.location {
             ParamIn::Path => {
                 path = path.replace(&format!("{{{}}}", p.name), &text);
+                path_params.push((p.name.clone(), text));
             }
             ParamIn::Query => query.push((p.name.clone(), text)),
             ParamIn::Header => headers.push((p.name.clone(), text)),
@@ -2010,6 +2349,10 @@ async fn run_step(
     }
 
     let resolve_templates = |text: &str| -> String { render_embedded(text, &state_ctx()) };
+    path_params = path_params
+        .into_iter()
+        .map(|(k, v)| (k, resolve_templates(&v)))
+        .collect();
     query = query
         .into_iter()
         .map(|(k, v)| (k, resolve_templates(&v)))
@@ -2024,13 +2367,37 @@ async fn run_step(
 
     let mut body: Option<Vec<u8>> = None;
     if let Some(rex) = &step.request_body {
-        body = Some(match eval_rex(rex, &state_ctx()) {
+        let rendered = match eval_rex(rex, &state_ctx()) {
             // Pre-serialized JSON (from object bodies) or plain text; runtime
             // expressions inside it are resolved per request.
-            Some(serde_json::Value::String(s)) => render_body(&s, &state_ctx()).into_bytes(),
-            Some(other) => other.to_string().into_bytes(),
-            None => Vec::new(),
-        });
+            Some(serde_json::Value::String(s)) => render_body(&s, &state_ctx()),
+            Some(other) => other.to_string(),
+            None => String::new(),
+        };
+        let is_form = step
+            .request_content_type
+            .as_deref()
+            .is_some_and(|ct| suspect_ir::media_essence(ct) == "application/x-www-form-urlencoded");
+        if is_form
+            && let Ok(serde_json::Value::Object(map)) =
+                serde_json::from_str::<serde_json::Value>(&rendered)
+        {
+            let encoded = map
+                .into_iter()
+                .map(|(k, v)| {
+                    let text = match v {
+                        serde_json::Value::String(s) => s,
+                        serde_json::Value::Null => String::new(),
+                        other => other.to_string(),
+                    };
+                    format!("{}={}", encode_component(&k), encode_component(&text))
+                })
+                .collect::<Vec<_>>()
+                .join("&");
+            body = Some(encoded.into_bytes());
+        } else {
+            body = Some(rendered.into_bytes());
+        }
     }
 
     let mut request_headers = headers;
@@ -2096,6 +2463,57 @@ async fn run_step(
     };
     crate::auth::inject(&mut request, &injected);
     let bytes_out = request.body.len();
+    let sent = SentRequest {
+        method: request.method.clone(),
+        url: request.url.clone(),
+        headers: request.headers.clone(),
+        query: query.clone(),
+        path_params,
+        body: String::from_utf8_lossy(&request.body).into_owned(),
+    };
+
+    // Optional request-side contract validation: verify the outbound request
+    // matches the OpenAPI operation's parameters and request body schema.
+    let mut pre_failures = 0usize;
+    if opts.check_requests
+        && let (Some(ir_op), Some(schemas)) = (
+            step.ir_operation.as_ref(),
+            step.contract.and_then(|index| env.contracts.get(index)),
+        )
+    {
+        let query_str = request.url.split_once('?').map(|(_, q)| q);
+        let effective_schemas = if opts.strict_format {
+            std::borrow::Cow::Owned((**schemas).clone().with_format_assertion(true))
+        } else {
+            std::borrow::Cow::Borrowed(schemas.as_ref())
+        };
+        let req_violations = suspect_runtime::validate_request(
+            ir_op,
+            effective_schemas.as_ref(),
+            suspect_runtime::Exchange {
+                path: &path,
+                query: query_str,
+                headers: &request.headers,
+                body: &request.body,
+            },
+        );
+        if !req_violations.is_empty() {
+            let summary = req_violations
+                .iter()
+                .map(suspect_runtime::Violation::located)
+                .collect::<Vec<_>>()
+                .join("; ");
+            observer
+                .on_check_failed(
+                    cx,
+                    "request-contract",
+                    "an outbound request matching the operation contract",
+                    &summary,
+                )
+                .await;
+            pre_failures += 1;
+        }
+    }
 
     observer.on_request(cx, &request).await;
 
@@ -2130,7 +2548,12 @@ async fn run_step(
     // Contract validation: the shared contract runtime owns the decision,
     // so the runner and the gateway cannot disagree about whether a
     // response conforms. It runs whether or not the step wrote criteria.
-    let pre_failures = check_contract(cx, step, method, &response, opts, env).await;
+    let (resp_failures, schema_validated) =
+        check_contract(cx, step, method, &response, opts, env).await;
+    pre_failures += resp_failures;
+    observer
+        .on_operation_hit(&step.operation, response.status, schema_validated)
+        .await;
 
     let sample = StepSample {
         status: Some(response.status),
@@ -2144,7 +2567,7 @@ async fn run_step(
         cx,
         step,
         &response,
-        method,
+        &sent,
         opts,
         env,
         inputs,
@@ -2158,7 +2581,7 @@ async fn run_step(
 /// Holds a reply to the contract of the step's operation and reports the
 /// outcome: one failed check per kind of violation, or — when a body was
 /// actually compared with its schema and satisfied it — a validated
-/// response. Returns the number of failed checks.
+/// response. Returns `(failed_checks, schema_validated)`.
 async fn check_contract(
     cx: &StepCx<'_>,
     step: &StepPlan,
@@ -2166,10 +2589,10 @@ async fn check_contract(
     response: &HttpResponse,
     opts: &RunOpts,
     env: Env<'_>,
-) -> usize {
+) -> (usize, bool) {
     let observer = env.observer;
     if opts.conformance == Conformance::Off {
-        return 0;
+        return (0, false);
     }
     let Some(schemas) = step.contract.and_then(|index| env.contracts.get(index)) else {
         // No source description declares the operation, so there is no
@@ -2187,13 +2610,18 @@ async fn check_contract(
                     ),
                 )
                 .await;
-            return 1;
+            return (1, false);
         }
-        return 0;
+        return (0, false);
+    };
+    let effective_schemas = if opts.strict_format {
+        std::borrow::Cow::Owned((**schemas).clone().with_format_assertion(true))
+    } else {
+        std::borrow::Cow::Borrowed(schemas.as_ref())
     };
     let check = suspect_runtime::check_response(
         &step.responses,
-        schemas,
+        effective_schemas.as_ref(),
         Reply {
             method,
             status: response.status,
@@ -2202,11 +2630,12 @@ async fn check_contract(
         },
         opts.conformance,
     );
+    let schema_validated = check.coverage == Coverage::Schema;
     if check.conforms() {
-        if check.coverage == Coverage::Schema {
+        if schema_validated {
             observer.on_response_validated(cx, response.status).await;
         }
-        return 0;
+        return (0, schema_validated);
     }
     // One failed check per kind, each worded as what was wanted and what
     // arrived, so a report line reads without the surrounding context.
@@ -2273,7 +2702,7 @@ async fn check_contract(
             .await;
         failed += 1;
     }
-    failed
+    (failed, schema_validated)
 }
 
 /// Renders embedded runtime expressions inside text. Both the Arazzo

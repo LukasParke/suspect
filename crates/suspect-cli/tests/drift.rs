@@ -8,24 +8,16 @@ fn query_param(name: &str) -> IrParameter {
     IrParameter {
         name: name.to_owned(),
         location: ParamIn::Query,
-        required: false,
-        schema: None,
+        ..Default::default()
     }
 }
 
 fn op(method: Method, path: &str, queries: &[&str]) -> IrOperation {
     IrOperation {
-        id: None,
         method,
         path: path.to_owned(),
-        summary: None,
-        description: None,
-        tags: Vec::new(),
-        deprecated: false,
         parameters: queries.iter().map(|q| query_param(q)).collect(),
-        body_schema: None,
-        responses: Vec::new(),
-        unresolved: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -228,4 +220,72 @@ fn sarif_reports_each_gap_as_a_result() {
     assert!(empty.status.success());
     let log: serde_json::Value = serde_json::from_slice(&empty.stdout).unwrap();
     assert!(log["runs"][0]["results"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn cassette_response_schema_and_status_violations_report_as_drift() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = dir.path().join("openapi.yaml");
+    let cassette = dir.path().join("rec.scj");
+    std::fs::write(
+        &spec,
+        r##"
+openapi: 3.1.0
+info: { title: DriftSchema, version: "1" }
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array }
+"##,
+    )
+    .unwrap();
+    // Write real Suspect Cassette entries: one 200 missing required `items`,
+    // and one undeclared 418 status.
+    let e1 = serde_json::json!({
+        "id": 1,
+        "method": "GET",
+        "url": "http://x/pets",
+        "status": 200,
+        "response_headers": [["content-type", "application/json"]],
+        "response_body": suspect_journal::Body::from_bytes(b"{}")
+    });
+    let e2 = serde_json::json!({
+        "id": 2,
+        "method": "GET",
+        "url": "http://x/pets",
+        "status": 418,
+        "response_headers": [],
+        "response_body": suspect_journal::Body::from_bytes(b"")
+    });
+    std::fs::write(&cassette, format!("{e1}\n{e2}\n")).unwrap();
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_suspect"))
+        .args(["traffic", "drift"])
+        .arg(&spec)
+        .arg(&cassette)
+        .args(["--check", "--format", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["summary"]["response_violations"], 2, "{report:#}");
+
+    // With --conformance off, response violations are skipped and --check exits 0.
+    let off = std::process::Command::new(env!("CARGO_BIN_EXE_suspect"))
+        .args(["traffic", "drift"])
+        .arg(&spec)
+        .arg(&cassette)
+        .args(["--check", "--conformance", "off"])
+        .output()
+        .unwrap();
+    assert_eq!(off.status.code(), Some(0));
 }

@@ -23,6 +23,13 @@ pub struct Exchange {
     pub path: String,
     /// Query parameter names present on the request.
     pub query: BTreeSet<String>,
+    /// Recorded HTTP response status (present for cassette entries and
+    /// traffic records that carry a status).
+    pub status: Option<u16>,
+    /// Recorded response headers (present for cassette entries).
+    pub response_headers: Vec<(String, String)>,
+    /// Recorded response body bytes (present for cassette entries).
+    pub response_body: Option<Vec<u8>>,
 }
 
 /// The full drift report.
@@ -37,6 +44,10 @@ pub struct DriftReport {
     pub untested_endpoints: Vec<UntestedEndpoint>,
     /// Declared operations exercised with undeclared query parameters.
     pub query_param_gaps: Vec<QueryParamGap>,
+    /// Recorded responses on declared operations that violated the OpenAPI
+    /// response contract (status, content type, headers, or schema).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub response_violations: Vec<ResponseDrift>,
 }
 
 /// The rollup counts of one drift report.
@@ -53,6 +64,22 @@ pub struct DriftSummary {
     pub untested_in_spec: usize,
     /// Declared operations exercised with undeclared query parameters.
     pub query_param_gaps: usize,
+    /// Recorded exchanges whose response broke the declared OpenAPI contract.
+    #[serde(default)]
+    pub response_violations: usize,
+}
+
+/// A recorded response that broke its operation's declared OpenAPI contract.
+#[derive(Debug, serde::Serialize, PartialEq)]
+pub struct ResponseDrift {
+    /// The spec's path template.
+    pub path: String,
+    /// Uppercase HTTP method.
+    pub method: String,
+    /// Observed HTTP response status.
+    pub status: u16,
+    /// Located contract violations from `suspect-runtime`.
+    pub violations: Vec<String>,
 }
 
 /// Traffic addressed an endpoint the spec does not declare.
@@ -96,13 +123,41 @@ pub fn exchange_from_line(line: &serde_json::Value) -> Option<Exchange> {
     if line.get("kind").and_then(serde_json::Value::as_str) == Some("traffic") {
         let method = line.get("method")?.as_str()?.to_owned();
         let url = line.get("url")?.as_str()?;
-        return Some(from_method_url(&method, url));
+        let mut ex = from_method_url(&method, url);
+        ex.status = line
+            .get("status")
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|s| u16::try_from(s).ok());
+        return Some(ex);
     }
     // Cassette entry: {"id", "method", "url", "status", ...}
     if line.get("method").is_some() && line.get("url").is_some() && line.get("kind").is_none() {
         let method = line.get("method")?.as_str()?.to_owned();
         let url = line.get("url")?.as_str()?;
-        return Some(from_method_url(&method, url));
+        let mut ex = from_method_url(&method, url);
+        ex.status = line
+            .get("status")
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|s| u16::try_from(s).ok());
+        if let Some(headers) = line
+            .get("response_headers")
+            .and_then(serde_json::Value::as_array)
+        {
+            for pair in headers {
+                if let Some(arr) = pair.as_array()
+                    && arr.len() == 2
+                    && let (Some(k), Some(v)) = (arr[0].as_str(), arr[1].as_str())
+                {
+                    ex.response_headers.push((k.to_owned(), v.to_owned()));
+                }
+            }
+        }
+        if let Some(body) = line.get("response_body")
+            && let Ok(parsed) = serde_json::from_value::<suspect_journal::Body>(body.clone())
+        {
+            ex.response_body = Some(parsed.bytes());
+        }
+        return Some(ex);
     }
     None
 }
@@ -138,6 +193,9 @@ pub fn from_method_url(method: &str, url: &str) -> Exchange {
         method: method.to_ascii_uppercase(),
         path: path.to_owned(),
         query: names,
+        status: None,
+        response_headers: Vec::new(),
+        response_body: None,
     }
 }
 
@@ -225,32 +283,85 @@ fn match_template<'a>(templates: &'a [&'a str], path: &str) -> Option<&'a str> {
     })
 }
 
-/// Computes the drift report for one spec and one set of exchanges.
+/// Computes the drift report for one spec and one set of exchanges, holding
+/// recorded responses (from cassettes) to strict conformance.
 #[must_use]
 pub fn drift_report(spec: &IrSpec, exchanges: &[Exchange]) -> DriftReport {
-    // Spec side: every (method, template), plus declared query params.
+    drift_report_checked(spec, exchanges, suspect_runtime::Conformance::Strict, false)
+}
+
+/// Computes the drift report with configurable response conformance and format
+/// assertion.
+#[must_use]
+pub fn drift_report_checked(
+    spec: &IrSpec,
+    exchanges: &[Exchange],
+    conformance: suspect_runtime::Conformance,
+    strict_format: bool,
+) -> DriftReport {
+    // Spec side: every (method, template), plus declared query params and
+    // operation snapshot for response contract checking.
     let mut declared: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
+    let mut ops_by_key: BTreeMap<(String, String), &suspect_ir::IrOperation> = BTreeMap::new();
     let mut templates: Vec<&str> = Vec::new();
     for op in &spec.operations {
         let key = (op.method.as_str().to_owned(), op.path.clone());
-        let entry = declared.entry(key).or_default();
+        let entry = declared.entry(key.clone()).or_default();
         for param in &op.parameters {
             if param.location == ParamIn::Query {
                 entry.insert(param.name.clone());
             }
         }
+        ops_by_key.insert(key, op);
         if !templates.contains(&op.path.as_str()) {
             templates.push(op.path.as_str());
         }
     }
 
-    // Traffic side: aggregate per (method, matched-template or raw path).
+    let schemas = suspect_runtime::Schemas::from_spec(spec).with_format_assertion(strict_format);
+
+    // Traffic side: aggregate per (method, matched-template or raw path), and
+    // validate recorded cassette responses against declared contracts.
     let mut captured: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
+    let mut response_violations = Vec::new();
     for exchange in exchanges {
         let path = match_template(&templates, &exchange.path)
             .map_or_else(|| exchange.path.clone(), |t| t.to_owned());
-        let entry = captured.entry((exchange.method.clone(), path)).or_default();
+        let key = (exchange.method.clone(), path.clone());
+        let entry = captured.entry(key.clone()).or_default();
         entry.extend(exchange.query.iter().cloned());
+
+        if conformance != suspect_runtime::Conformance::Off
+            && let (Some(op), Some(status), Some(body)) = (
+                ops_by_key.get(&key),
+                exchange.status,
+                exchange.response_body.as_deref(),
+            )
+        {
+            let check = suspect_runtime::check_response(
+                &op.responses,
+                &schemas,
+                suspect_runtime::Reply {
+                    method: &exchange.method,
+                    status,
+                    headers: &exchange.response_headers,
+                    body,
+                },
+                conformance,
+            );
+            if !check.conforms() {
+                response_violations.push(ResponseDrift {
+                    path,
+                    method: exchange.method.clone(),
+                    status,
+                    violations: check
+                        .violations
+                        .iter()
+                        .map(suspect_runtime::Violation::located)
+                        .collect(),
+                });
+            }
+        }
     }
 
     let mut missing_endpoints = Vec::new();
@@ -299,10 +410,12 @@ pub fn drift_report(spec: &IrSpec, exchanges: &[Exchange]) -> DriftReport {
             missing_from_spec: missing_endpoints.len(),
             untested_in_spec: untested_endpoints.len(),
             query_param_gaps: query_param_gaps.len(),
+            response_violations: response_violations.len(),
         },
         missing_endpoints,
         untested_endpoints,
         query_param_gaps,
+        response_violations,
     }
 }
 
@@ -348,11 +461,24 @@ pub fn gap_findings(report: &DriftReport, spec_path: &Path) -> Vec<crate::Findin
             ),
         ));
     }
+    for r in &report.response_violations {
+        findings.push(finding(
+            "drift-response-violation",
+            format!(
+                "{} {} -> {} broke contract: {}",
+                r.method,
+                r.path,
+                r.status,
+                r.violations.join("; ")
+            ),
+        ));
+    }
     findings
 }
 
 /// `suspect traffic drift <SPEC> <TRAFFIC> [--format text|json|sarif|junit]
-/// [--check] [--ignore-param NAME]`. Exits 1 on gaps with
+/// [--check] [--ignore-param NAME] [--conformance strict|schema|off]
+/// [--strict-format]`. Exits 1 on gaps or response contract violations with
 /// `--check`, else 0.
 ///
 /// # Errors
@@ -362,6 +488,8 @@ pub fn drift(
     traffic_path: &Path,
     ignored_params: &[String],
     check: bool,
+    conformance: suspect_runtime::Conformance,
+    strict_format: bool,
     format: FindingsFormat,
 ) -> anyhow::Result<i32> {
     let spec = IrSpec::from_file(spec_path).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -382,7 +510,7 @@ pub fn drift(
             exchanges.push(exchange);
         }
     }
-    let report = drift_report(&spec, &exchanges);
+    let report = drift_report_checked(&spec, &exchanges, conformance, strict_format);
 
     match format {
         FindingsFormat::Text => {
@@ -399,11 +527,15 @@ pub fn drift(
     }
 
     if check {
-        let gaps = report.summary.missing_from_spec + report.summary.query_param_gaps;
+        let gaps = report.summary.missing_from_spec
+            + report.summary.query_param_gaps
+            + report.summary.response_violations;
         if gaps > 0 {
             eprintln!(
-                "[DRIFT] {gaps} gap(s): {} missing endpoint(s), {} query param gap(s)",
-                report.summary.missing_from_spec, report.summary.query_param_gaps
+                "[DRIFT] {gaps} gap(s): {} missing endpoint(s), {} query param gap(s), {} response violation(s)",
+                report.summary.missing_from_spec,
+                report.summary.query_param_gaps,
+                report.summary.response_violations
             );
             return Ok(1);
         }
@@ -416,12 +548,13 @@ pub fn drift(
 fn print_text(report: &DriftReport) {
     let s = &report.summary;
     println!(
-        "spec: {} operations | captured: {} | missing from spec: {} | untested: {} | query param gaps: {}",
+        "spec: {} operations | captured: {} | missing from spec: {} | untested: {} | query param gaps: {} | response violations: {}",
         s.endpoints_in_spec,
         s.endpoints_captured,
         s.missing_from_spec,
         s.untested_in_spec,
-        s.query_param_gaps
+        s.query_param_gaps,
+        s.response_violations
     );
     for m in &report.missing_endpoints {
         let params = if m.query_params_seen.is_empty() {
@@ -437,6 +570,15 @@ fn print_text(report: &DriftReport) {
             g.method,
             g.path,
             g.missing_query_params.join(", ")
+        );
+    }
+    for r in &report.response_violations {
+        println!(
+            "[DRIFT] response violation: {} {} -> {}: {}",
+            r.method,
+            r.path,
+            r.status,
+            r.violations.join("; ")
         );
     }
     for u in &report.untested_endpoints {

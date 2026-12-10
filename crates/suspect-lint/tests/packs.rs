@@ -267,14 +267,29 @@ fn cases() -> Vec<Case> {
             clean: "overlay: \"1.0.0\"\ninfo: {title: t, description: d}\nactions:\n  - target: $.info\n    description: adds stuff\n    update: {}\n",
         },
         Case {
+            code: "arazzo-info-description",
+            firing: "arazzo: \"1.0.0\"\ninfo: {title: t}\nsourceDescriptions: []\nworkflows: []\n",
+            clean: "arazzo: \"1.0.0\"\ninfo: {title: t, description: d}\nsourceDescriptions: []\nworkflows: []\n",
+        },
+        Case {
+            code: "arazzo-workflow-summary",
+            firing: "arazzo: \"1.0.0\"\ninfo: {title: t}\nsourceDescriptions: []\nworkflows:\n  - workflowId: w\n    steps: []\n",
+            clean: "arazzo: \"1.0.0\"\ninfo: {title: t}\nsourceDescriptions: []\nworkflows:\n  - workflowId: w\n    summary: does things\n    steps: []\n",
+        },
+        Case {
             code: "arazzo-workflow-description",
-            firing: "arazzo: \"1.0.0\"\ninfo: {title: t}\nsourceDefinitions: []\nworkflows:\n  - workflowId: w\n    steps: []\n",
-            clean: "arazzo: \"1.0.0\"\ninfo: {title: t}\nsourceDefinitions: []\nworkflows:\n  - workflowId: w\n    description: does things\n    steps: []\n",
+            firing: "arazzo: \"1.0.0\"\ninfo: {title: t}\nsourceDescriptions: []\nworkflows:\n  - workflowId: w\n    steps: []\n",
+            clean: "arazzo: \"1.0.0\"\ninfo: {title: t}\nsourceDescriptions: []\nworkflows:\n  - workflowId: w\n    description: does things\n    steps: []\n",
+        },
+        Case {
+            code: "arazzo-step-description",
+            firing: "arazzo: \"1.0.0\"\ninfo: {title: t}\nsourceDescriptions: []\nworkflows:\n  - workflowId: w\n    steps:\n      - stepId: s1\n        operationId: op_a\n",
+            clean: "arazzo: \"1.0.0\"\ninfo: {title: t}\nsourceDescriptions: []\nworkflows:\n  - workflowId: w\n    steps:\n      - stepId: s1\n        description: calls op_a\n        operationId: op_a\n",
         },
         Case {
             code: "arazzo-step-operation",
-            firing: "arazzo: \"1.0.0\"\ninfo: {title: t}\nsourceDefinitions: []\nworkflows:\n  - workflowId: w\n    description: d\n    steps:\n      - stepId: s1\n      - stepId: s2\n        operationId: op_a\n        operationPath: '{$sourceDescriptions.a#/paths/~1pets/get}'\n",
-            clean: "arazzo: \"1.0.0\"\ninfo: {title: t}\nsourceDefinitions: []\nworkflows:\n  - workflowId: w\n    description: d\n    steps:\n      - stepId: s1\n        operationId: op_a\n",
+            firing: "arazzo: \"1.0.0\"\ninfo: {title: t}\nsourceDescriptions: []\nworkflows:\n  - workflowId: w\n    description: d\n    steps:\n      - stepId: s1\n      - stepId: s2\n        operationId: op_a\n        operationPath: '{$sourceDescriptions.a#/paths/~1pets/get}'\n",
+            clean: "arazzo: \"1.0.0\"\ninfo: {title: t}\nsourceDescriptions: []\nworkflows:\n  - workflowId: w\n    description: d\n    steps:\n      - stepId: s1\n        operationId: op_a\n      - stepId: s2\n        workflowId: helper\n",
         },
     ]
 }

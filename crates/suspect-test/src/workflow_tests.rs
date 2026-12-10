@@ -1159,6 +1159,271 @@ fn a_root_filter_reads_an_array_context_as_its_items() {
 }
 
 #[test]
+fn subworkflow_step_passes_inputs_and_returns_outputs() {
+    let flow = "workflows:
+  - workflowId: create-job
+    inputs:
+      type: object
+      properties:
+        jobName: { type: string }
+    steps:
+      - stepId: create
+        operationId: startJob
+        requestBody:
+          contentType: application/json
+          payload: { name: $inputs.jobName }
+        successCriteria:
+          - condition: $statusCode == 201
+        outputs:
+          jobId: $response.body#/id
+    outputs:
+      createdId: $steps.create.outputs.jobId
+  - workflowId: main
+    steps:
+      - stepId: seed
+        workflowId: create-job
+        parameters:
+          - name: jobName
+            value: nightly
+      - stepId: inspect
+        operationId: showJob
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.seed.outputs.createdId
+        successCriteria:
+          - condition: $statusCode == 200
+";
+    let server = Script::default()
+        .on(
+            "POST /jobs",
+            vec![
+                reply(201, r#"{"id": "job_99"}"#),
+                reply(201, r#"{"id": "job_100"}"#),
+            ],
+        )
+        .on(
+            "GET /jobs/job_100",
+            vec![reply(200, r#"{"id": "job_100"}"#)],
+        )
+        .on("GET /jobs/job_99", vec![reply(200, r#"{"id": "job_99"}"#)]);
+    let (summary, events) = run(flow, &server);
+    assert_eq!(summary.failed, 0, "{events:#?}");
+    assert!(
+        server
+            .requests()
+            .iter()
+            .any(|r| r == "GET /jobs/job_99" || r == "GET /jobs/job_100"),
+        "caller used sub-workflow output: {:?}",
+        server.requests()
+    );
+}
+
+#[test]
+fn retry_runs_pre_action_step_before_retrying() {
+    let flow = "workflows:
+  - workflowId: w
+    steps:
+      - stepId: refresh
+        operationId: listJobs
+        outputs:
+          token: $response.body#/token
+      - stepId: call
+        operationId: showJob
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.refresh.outputs.token
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - name: reauth
+            type: retry
+            stepId: refresh
+            retryAfter: 0
+            retryLimit: 1
+            criteria:
+              - condition: $statusCode == 401
+";
+    let server = Script::default()
+        .on(
+            "GET /jobs",
+            vec![
+                reply(200, r#"{"token": "expired"}"#),
+                reply(200, r#"{"token": "fresh"}"#),
+            ],
+        )
+        .on("GET /jobs/expired", vec![reply(401, "{}")])
+        .on("GET /jobs/fresh", vec![reply(200, r#"{"ok": true}"#)]);
+    let (summary, events) = run(flow, &server);
+    assert_eq!(counts(&summary), (2, 0, 0), "{events:#?}");
+    assert_eq!(
+        server.requests(),
+        [
+            "GET /jobs",
+            "GET /jobs/expired",
+            "GET /jobs",
+            "GET /jobs/fresh"
+        ]
+    );
+}
+
+#[test]
+fn goto_workflow_transfers_execution() {
+    let flow = "workflows:
+  - workflowId: fallback
+    steps:
+      - stepId: recover
+        operationId: listJobs
+        successCriteria:
+          - condition: $statusCode == 200
+  - workflowId: main
+    steps:
+      - stepId: start
+        operationId: startJob
+        successCriteria:
+          - condition: $statusCode == 201
+        onSuccess:
+          - name: handoff
+            type: goto
+            workflowId: fallback
+      - stepId: skipped-step
+        operationId: showJob
+        parameters:
+          - name: id
+            in: path
+            value: '1'
+";
+    let server = Script::default()
+        .on("POST /jobs", vec![reply(201, "{}")])
+        .on("GET /jobs", vec![reply(200, "{}"), reply(200, "{}")]);
+    let (summary, events) = run(flow, &server);
+    assert_eq!(summary.failed, 0, "{events:#?}");
+    assert_eq!(summary.skipped, 1, "skipped-step must not run after goto");
+    assert!(
+        !server.requests().iter().any(|r| r.contains("/jobs/1")),
+        "{:?}",
+        server.requests()
+    );
+}
+
+#[test]
+fn reusable_parameters_url_request_and_source_description_expressions_evaluate() {
+    let flow = "components:
+  parameters:
+    jobId:
+      name: jobId
+      in: path
+      value: default-id
+    filterParam:
+      name: state
+      in: query
+      value: running
+workflows:
+  - workflowId: w
+    steps:
+      - stepId: check
+        operationId: showJob
+        parameters:
+          - reference: $components.parameters.jobId
+            value: job-7
+          - reference: $components.parameters.filterParam
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $url =~ /jobs\\/job-7\\?state=running/
+          - condition: $request.path.jobId == 'job-7'
+          - condition: $request.query.state == 'running'
+          - condition: $sourceDescriptions.api#/info/title == 'Jobs'
+        outputs:
+          seenUrl: $url
+          seenQuery: $request.query.state
+";
+    let server = Script::default().on("GET /jobs/job-7", vec![reply(200, "{}")]);
+    let (summary, events) = run(flow, &server);
+    assert_eq!(counts(&summary), (1, 0, 0), "{events:#?}");
+    assert!(events.iter().any(|e| matches!(
+        e,
+        TestEvent::OutputSet { key, value, .. }
+            if key == "seenUrl" && value.as_str().is_some_and(|u| u.ends_with("/jobs/job-7?state=running"))
+    )));
+}
+
+#[test]
+fn check_requests_and_coverage_tracker_observe_runs() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("api.yaml"),
+        r##"
+openapi: 3.1.0
+info: { title: Strict, version: "1" }
+paths:
+  /pets:
+    get:
+      operationId: listPets
+      parameters:
+        - name: limit
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array } } }
+        '400':
+          description: bad
+    post:
+      operationId: createPet
+      responses:
+        '201': { description: created }
+"##,
+    )
+    .expect("spec");
+    let flow = r#"
+arazzo: 1.0.1
+info: { title: t, version: "1" }
+sourceDescriptions:
+  - { name: api, url: api.yaml, type: openapi }
+workflows:
+  - workflowId: w
+    steps:
+      - stepId: bad-req
+        operationId: listPets
+        parameters:
+          - { name: limit, in: query, value: not-a-number }
+"#;
+    let ws = WorkspaceBuilder::new()
+        .root(dir.path())
+        .build()
+        .expect("ws");
+    ws.load_all("api.yaml").expect("load");
+    let doc = LowDoc::parse(
+        "mem://flows.arazzo.yaml".into(),
+        Source::from_vec(flow.as_bytes().to_vec()),
+    );
+    let plan = compile_plan(&doc, &Arc::new(ws)).expect("plan");
+    let server = Script::default().on("GET /pets", vec![reply(200, r#"{"items": []}"#)]);
+    let tracker = crate::coverage::CoverageTracker::from_plan(&plan);
+    let opts = RunOpts {
+        check_requests: true,
+        ..RunOpts::new("http://api.test")
+    };
+    let summary = tokio::runtime::Runtime::new()
+        .expect("rt")
+        .block_on(crate::run_plan_observed(&plan, &opts, &server, &tracker));
+    assert_eq!(
+        summary.failed, 1,
+        "invalid query param must fail request-contract"
+    );
+    let cov = tracker.report();
+    assert_eq!(cov.operations_total, 2);
+    assert_eq!(cov.operations_covered, 1);
+    assert_eq!(cov.operation_coverage_pct, 50.0);
+    assert_eq!(cov.schema_validated_exchanges, 1);
+}
+
+#[test]
 fn a_parenthesis_ends_a_pointer_and_a_pattern_keeps_its_groups() {
     let run_one = |condition: &str, body: &'static str| {
         let flow = one_step("listJobs", &criteria(&[condition]));

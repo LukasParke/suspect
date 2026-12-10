@@ -40,6 +40,10 @@ enum Place {
     Path,
     /// Appended as `?name=value`.
     Query,
+    /// Sent as an HTTP header.
+    Header,
+    /// Sent inside the `Cookie` header.
+    Cookie,
     /// Placed inside the JSON request body.
     Body,
 }
@@ -65,6 +69,8 @@ struct OpPlan {
     body_fields: Vec<ScalarField>,
     /// The responses the operation declares; every reply is held to them.
     responses: Vec<suspect_ir::IrResponse>,
+    /// Security requirement alternatives declared on this operation.
+    security: Vec<Vec<String>>,
 }
 
 /// Outcome of one executed mutant.
@@ -157,13 +163,21 @@ pub fn fuzz(
     base_url: &str,
     runs: usize,
     filter: Option<&str>,
+    credentials: Option<&Path>,
     journal: Option<&Path>,
     evolved: bool,
     rounds: u32,
     per_round: u32,
     conformance: Conformance,
+    strict_format: bool,
+    negative_auth: bool,
+    protocol_probes: bool,
+    coverage: bool,
+    coverage_file: Option<&Path>,
     report_files: &crate::ReportFiles,
 ) -> anyhow::Result<i32> {
+    let auth_config = super::test::load_credentials(spec, credentials)?;
+    let auth_state = suspect_test::auth::AuthState::default();
     let ws = super::workspace_for_entry(spec)?;
     let uri = Uri::from_path(spec)?;
     ws.get(&uri)
@@ -189,11 +203,12 @@ pub fn fuzz(
     let started = Instant::now();
     let http = Arc::new(LiveTransport::new(TIMEOUT)?);
     let rt = tokio::runtime::Runtime::new()?;
-    let schemas = Schemas::from_spec(&ir);
+    let schemas = Schemas::from_spec(&ir).with_format_assertion(strict_format);
     let judge = Judge {
         schemas: &schemas,
         level: conformance,
     };
+    let cov = suspect_test::coverage::CoverageTracker::from_spec(&ir);
     let mut tallies: Vec<(String, Tally)> = Vec::with_capacity(plans.len());
 
     // Grammar-evolved, coverage-guided fuzzing: payloads that produce
@@ -209,10 +224,20 @@ pub fn fuzz(
                 rounds,
                 per_round,
                 &mut |payload| {
-                    let request = build_evolved_request(base_url, plan, payload);
+                    let mut request = build_evolved_request(base_url, plan, payload);
+                    handle.block_on(inject_auth(
+                        http.as_ref(),
+                        &auth_state,
+                        &auth_config,
+                        &plan.security,
+                        &mut request,
+                    ));
                     let outcome = handle.block_on(http.execute(request));
                     let (status, body) = match &outcome {
-                        Ok(resp) => (resp.status, serde_json::from_slice(&resp.body).ok()),
+                        Ok(resp) => {
+                            cov.record(&plan.method, &plan.path, resp.status, false);
+                            (resp.status, serde_json::from_slice(&resp.body).ok())
+                        }
                         Err(_) => (0, None),
                     };
                     let verdict = classify(outcome, plan, judge);
@@ -232,6 +257,7 @@ pub fn fuzz(
             print_examples(&tally);
             tallies.push((plan.label.clone(), tally));
         }
+        emit_coverage(&cov, coverage, coverage_file)?;
         return finish(
             "evolved-fuzz",
             "evolved fuzz complete",
@@ -248,14 +274,23 @@ pub fn fuzz(
         for plan in &plans {
             let fields: Vec<ScalarField> = plan.targets.iter().map(|t| t.field.clone()).collect();
             let mutants = fuzz::generate_mutants(&fields, runs);
-            let requests: Vec<HttpRequest> = mutants
-                .iter()
-                .enumerate()
-                .filter_map(|(i, m)| {
-                    let place = plan.targets[i % plan.targets.len()].place;
-                    (!leaves_the_route(m, place)).then(|| build_request(base_url, plan, m, place))
-                })
-                .collect();
+            let mut requests: Vec<HttpRequest> = Vec::with_capacity(mutants.len());
+            for (i, m) in mutants.iter().enumerate() {
+                let place = plan.targets[i % plan.targets.len()].place;
+                if leaves_the_route(m, place) {
+                    continue;
+                }
+                let mut req = build_request(base_url, plan, m, place);
+                inject_auth(
+                    http.as_ref(),
+                    &auth_state,
+                    &auth_config,
+                    &plan.security,
+                    &mut req,
+                )
+                .await;
+                requests.push(req);
+            }
 
             let mut tally = Tally::default();
             for chunk in requests.chunks(IN_FLIGHT) {
@@ -268,9 +303,97 @@ pub fn fuzz(
                 while let Some(joined) = set.join_next().await {
                     let outcome = joined
                         .unwrap_or_else(|e| Err(TransportError(format!("task panicked: {e}"))));
+                    if let Ok(resp) = &outcome {
+                        cov.record(&plan.method, &plan.path, resp.status, false);
+                    }
                     tally.record(classify(outcome, plan, judge));
                 }
             }
+
+            // Optional negative-auth check: verify secured operations reject
+            // unauthenticated requests instead of succeeding with 2xx/5xx.
+            if negative_auth && !plan.security.is_empty() {
+                let benign = Mutant {
+                    field: String::new(),
+                    kind: fuzz::MUTANT_KINDS[0],
+                    value: Value::Null,
+                };
+                let unauth_req = build_request(base_url, plan, &benign, Place::Body);
+                match http.execute(unauth_req).await {
+                    Ok(resp) if resp.status >= 500 => {
+                        cov.record(&plan.method, &plan.path, resp.status, false);
+                        tally.record(Verdict::Crash(format!(
+                            "unauthenticated request returned status {}",
+                            resp.status
+                        )));
+                    }
+                    Ok(resp) if (200..300).contains(&resp.status) => {
+                        cov.record(&plan.method, &plan.path, resp.status, false);
+                        tally.record(Verdict::Violation(format!(
+                            "unauthenticated request to secured operation succeeded with status {} (expected 401/403)",
+                            resp.status
+                        )));
+                    }
+                    Ok(resp) => {
+                        cov.record(&plan.method, &plan.path, resp.status, false);
+                        tally.record(Verdict::Survived);
+                    }
+                    Err(e) => tally.record(Verdict::Crash(e.to_string())),
+                }
+            }
+
+            // Optional protocol-level negative probes for operations that take
+            // a JSON request body: malformed JSON, wrong Content-Type, and an
+            // undeclared extra property (additionalProperties: false).
+            if protocol_probes && !plan.body_fields.is_empty() {
+                let benign = Mutant {
+                    field: String::new(),
+                    kind: fuzz::MUTANT_KINDS[0],
+                    value: Value::Null,
+                };
+                let base_req = build_request(base_url, plan, &benign, Place::Body);
+                let mut probes = Vec::new();
+                // 1. Malformed JSON syntax
+                let mut malformed = base_req.clone();
+                malformed.body = bytes::Bytes::from_static(b"{\"broken\": [1, 2, ");
+                probes.push(malformed);
+                // 2. Wrong Content-Type
+                let mut wrong_ct = base_req.clone();
+                wrong_ct
+                    .headers
+                    .retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
+                wrong_ct
+                    .headers
+                    .push(("content-type".into(), "text/plain".into()));
+                probes.push(wrong_ct);
+                // 3. Unexpected extra property
+                if let Ok(mut obj) =
+                    serde_json::from_slice::<serde_json::Map<String, Value>>(&base_req.body)
+                {
+                    obj.insert("__suspect_unexpected_field__".into(), Value::Bool(true));
+                    let mut extra = base_req;
+                    extra.body = serde_json::to_vec(&Value::Object(obj))
+                        .unwrap_or_default()
+                        .into();
+                    probes.push(extra);
+                }
+                for mut probe in probes {
+                    inject_auth(
+                        http.as_ref(),
+                        &auth_state,
+                        &auth_config,
+                        &plan.security,
+                        &mut probe,
+                    )
+                    .await;
+                    let outcome = http.execute(probe).await;
+                    if let Ok(resp) = &outcome {
+                        cov.record(&plan.method, &plan.path, resp.status, false);
+                    }
+                    tally.record(classify(outcome, plan, judge));
+                }
+            }
+
             println!(
                 "{:<44} mutants: {:<5} crashes: {:<4} violations: {}",
                 plan.label, tally.sent, tally.crashes, tally.violations
@@ -280,6 +403,7 @@ pub fn fuzz(
         }
     });
 
+    emit_coverage(&cov, coverage, coverage_file)?;
     finish(
         "fuzz",
         "fuzz complete",
@@ -290,6 +414,49 @@ pub fn fuzz(
         report_files,
         started,
     )
+}
+
+async fn inject_auth(
+    http: &dyn HttpClient,
+    auth_state: &suspect_test::auth::AuthState,
+    auth_config: &suspect_test::auth::AuthConfig,
+    security: &[Vec<String>],
+    request: &mut HttpRequest,
+) {
+    let mut injected = Vec::new();
+    for alternative in security {
+        for scheme in alternative {
+            if let Some(credential) = auth_config.schemes.get(scheme)
+                && let Ok(Some(placement)) = auth_state.resolve(http, scheme, credential).await
+            {
+                injected.push(placement);
+            }
+        }
+        if !injected.is_empty() {
+            break;
+        }
+    }
+    if !injected.is_empty() {
+        suspect_test::auth::inject(request, &injected);
+    }
+}
+
+fn emit_coverage(
+    cov: &suspect_test::coverage::CoverageTracker,
+    print: bool,
+    file: Option<&Path>,
+) -> anyhow::Result<()> {
+    if !print && file.is_none() {
+        return Ok(());
+    }
+    let report = cov.report();
+    if print {
+        print!("{}", report.render_console());
+    }
+    if let Some(path) = file {
+        crate::args::write_report(path, &(serde_json::to_string_pretty(&report)? + "\n"))?;
+    }
+    Ok(())
 }
 
 /// Prints the first crash and the first violation of an operation.
@@ -350,7 +517,8 @@ fn plan_operation(ir: &IrSpec, op: &IrOperation) -> OpPlan {
         let place = match p.location {
             ParamIn::Path => Place::Path,
             ParamIn::Query => Place::Query,
-            ParamIn::Header | ParamIn::Cookie => continue,
+            ParamIn::Header => Place::Header,
+            ParamIn::Cookie => Place::Cookie,
         };
         let schema = match &p.schema {
             Some(s) if !s.is_null() => s.clone(),
@@ -368,8 +536,8 @@ fn plan_operation(ir: &IrSpec, op: &IrOperation) -> OpPlan {
     let body_fields = resolve_body(ir, op)
         .map(fuzz::scalar_fields)
         .unwrap_or_default();
-    // Body fields join the same mutation cycle as path/query parameters;
-    // `body_fields` additionally drives whole-payload assembly.
+    // Body fields join the same mutation cycle as path/query/header/cookie
+    // parameters; `body_fields` additionally drives whole-payload assembly.
     for field in &body_fields {
         targets.push(Target {
             field: field.clone(),
@@ -383,6 +551,7 @@ fn plan_operation(ir: &IrSpec, op: &IrOperation) -> OpPlan {
         targets,
         body_fields,
         responses: op.responses.clone(),
+        security: op.security.clone(),
     }
 }
 
@@ -393,8 +562,9 @@ fn resolve_body<'a>(ir: &'a IrSpec, op: &IrOperation) -> Option<&'a Value> {
     ir.schemas.get(idx as usize).map(|s| &s.json)
 }
 
-/// Builds one mutant request: path/query fields default except the targeted
-/// one, body assembled via [`fuzz::payload`] when the operation has a body.
+/// Builds one mutant request: path/query/header/cookie fields default except
+/// the targeted one, body assembled via [`fuzz::payload`] when the operation
+/// has a body.
 fn build_request(base_url: &str, plan: &OpPlan, m: &Mutant, place: Place) -> HttpRequest {
     let mut url = plan.path.clone();
     for t in &plan.targets {
@@ -410,6 +580,12 @@ fn build_request(base_url: &str, plan: &OpPlan, m: &Mutant, place: Place) -> Htt
     let mut query = String::new();
     for t in &plan.targets {
         if t.place != Place::Query {
+            continue;
+        }
+        if place == Place::Query
+            && t.field.name == m.field
+            && m.kind == fuzz::MutantKind::MissingRequired
+        {
             continue;
         }
         let value = if place == Place::Query && t.field.name == m.field {
@@ -433,8 +609,47 @@ fn build_request(base_url: &str, plan: &OpPlan, m: &Mutant, place: Place) -> Htt
     }
     let full_url = format!("{}/{}", base_url.trim_end_matches('/'), &url[1..]);
 
-    let (body, headers) = if plan.body_fields.is_empty() {
-        (Vec::new(), Vec::new())
+    let mut headers: Vec<(String, String)> = Vec::new();
+    let mut cookies: Vec<String> = Vec::new();
+    for t in &plan.targets {
+        match t.place {
+            Place::Header => {
+                if place == Place::Header
+                    && t.field.name == m.field
+                    && m.kind == fuzz::MutantKind::MissingRequired
+                {
+                    continue;
+                }
+                let value = if place == Place::Header && t.field.name == m.field {
+                    render_scalar(&m.value)
+                } else {
+                    render_scalar(&fuzz::default_value(&t.field.schema, &t.field.name))
+                };
+                headers.push((t.field.name.clone(), value));
+            }
+            Place::Cookie => {
+                if place == Place::Cookie
+                    && t.field.name == m.field
+                    && m.kind == fuzz::MutantKind::MissingRequired
+                {
+                    continue;
+                }
+                let value = if place == Place::Cookie && t.field.name == m.field {
+                    render_scalar(&m.value)
+                } else {
+                    render_scalar(&fuzz::default_value(&t.field.schema, &t.field.name))
+                };
+                cookies.push(format!("{}={value}", t.field.name));
+            }
+            _ => {}
+        }
+    }
+    if !cookies.is_empty() {
+        headers.push(("Cookie".into(), cookies.join("; ")));
+    }
+
+    let body = if plan.body_fields.is_empty() {
+        Vec::new()
     } else {
         // Only apply the mutation inside the body when it targets a body
         // field; otherwise every field keeps its benign default.
@@ -448,10 +663,8 @@ fn build_request(base_url: &str, plan: &OpPlan, m: &Mutant, place: Place) -> Htt
             }
         };
         let payload = fuzz::payload(&plan.body_fields, &effective);
-        (
-            serde_json::to_vec(&payload).unwrap_or_default(),
-            vec![("content-type".into(), "application/json".into())],
-        )
+        headers.push(("content-type".into(), "application/json".into()));
+        serde_json::to_vec(&payload).unwrap_or_default()
     };
 
     HttpRequest {
@@ -645,6 +858,7 @@ mod tests {
                 }],
                 ..Default::default()
             }],
+            security: Vec::new(),
         };
         (plan, Schemas::from_any_map(schemas.iter()))
     }
@@ -765,6 +979,7 @@ mod tests {
                 },
             ],
             responses: Vec::new(),
+            security: Vec::new(),
         };
         // A query-targeted oversize mutant: path/body stay defaulted.
         let m = Mutant {
@@ -806,6 +1021,7 @@ mod tests {
             targets: vec![str_target("limit", Place::Query)],
             body_fields: Vec::new(),
             responses: Vec::new(),
+            security: Vec::new(),
         };
         let m = Mutant {
             field: "limit".into(),

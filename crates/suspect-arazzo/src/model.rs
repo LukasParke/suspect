@@ -351,6 +351,12 @@ impl<'d> StepView<'d> {
         self.node.get("operationPath").and_then(|n| n.as_str())
     }
 
+    /// `workflowId` when the step invokes another workflow as a sub-workflow.
+    #[must_use]
+    pub fn workflow_id(&self) -> Option<&'d str> {
+        self.node.get("workflowId").and_then(|n| n.as_str())
+    }
+
     #[must_use]
     /// Step-level `parameters`, in document order.
     pub fn parameters(&self) -> Vec<ParameterView<'d>> {
@@ -444,41 +450,41 @@ impl<'d> StepView<'d> {
     }
 }
 
-impl ParameterView<'_> {
+impl<'d> ParameterView<'d> {
     #[must_use]
     /// The raw parameter node.
-    pub fn node(&self) -> NodeRef<'_> {
+    pub fn node(&self) -> NodeRef<'d> {
         self.node
     }
 
     #[must_use]
     /// The parameter's `name` (inline parameters only).
-    pub fn name(&self) -> Option<&str> {
+    pub fn name(&self) -> Option<&'d str> {
         self.node.get("name").and_then(|n| n.as_str())
     }
 
     #[must_use]
     /// The parameter's `in` location (`path`, `query`, `header`, `cookie`).
-    pub fn location(&self) -> Option<&str> {
+    pub fn location(&self) -> Option<&'d str> {
         self.node.get("in").and_then(|n| n.as_str())
     }
 
     /// Reusable-parameter reference from `$components.parameters`.
     #[must_use]
-    pub fn reference(&self) -> Option<&str> {
+    pub fn reference(&self) -> Option<&'d str> {
         self.node.get("reference").and_then(|n| n.as_str())
     }
 
     #[must_use]
     /// The parameter's `value` node (string expressions render via
     /// [`render_embedded`](crate::render_embedded)).
-    pub fn value(&self) -> Option<NodeRef<'_>> {
+    pub fn value(&self) -> Option<NodeRef<'d>> {
         self.node.get("value")
     }
 
     /// Step-parameter target expression (`$request.body#/x`, `$inputs...`).
     #[must_use]
-    pub fn target(&self) -> Option<&str> {
+    pub fn target(&self) -> Option<&'d str> {
         self.node.get("target").and_then(|n| n.as_str())
     }
 }

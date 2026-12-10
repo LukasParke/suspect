@@ -282,6 +282,8 @@ async fn run_vu_inner(
             seed: shared.seed,
             auth: Arc::clone(&shared.auth),
             conformance: super::conformance_for(shared.validate_responses),
+            check_requests: false,
+            strict_format: false,
         };
         let outcome = run_workflow(
             &shared.plan,

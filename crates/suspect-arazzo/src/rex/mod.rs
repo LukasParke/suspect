@@ -25,12 +25,9 @@
 //! evaluated (`~1` decodes to `/`, `~0` to `~`). An empty fragment (`#`)
 //! addresses the root document.
 //!
-//! `$url` is recognized by the Arazzo grammar but has no representation in
-//! [`Rex`] and cannot be evaluated from [`RexCtx`]; [`parse_rex`] rejects it
-//! with a descriptive error.
-//!
 //! [Arazzo 1.0.0 §4.4.3]: https://spec.openapis.org/arazzo/v1.0.0#runtime-expressions
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use std::fmt;
@@ -59,6 +56,8 @@ pub enum Part {
 pub enum Rex {
     /// `$method` — the HTTP method of the current request.
     Method,
+    /// `$url` — the resolved request URL of the current step.
+    Url,
     /// `$statusCode` — the response status code of the current step.
     StatusCode,
     /// `$request.<part>` — data from the outgoing HTTP request.
@@ -146,8 +145,11 @@ impl std::error::Error for RexError {}
 #[derive(Debug)]
 pub struct RexCtx<'a> {
     method: &'a str,
+    url: &'a str,
     status: u16,
     request_headers: &'a [(String, String)],
+    request_query: &'a [(String, String)],
+    request_path: &'a [(String, String)],
     response_headers: &'a [(String, String)],
     request_body: &'a str,
     response_body: &'a str,
@@ -165,8 +167,11 @@ impl Default for RexCtx<'_> {
     fn default() -> Self {
         Self {
             method: "",
+            url: "",
             status: 0,
             request_headers: &[],
+            request_query: &[],
+            request_path: &[],
             response_headers: &[],
             request_body: "",
             response_body: "",
@@ -186,6 +191,13 @@ impl<'a> RexCtx<'a> {
         self
     }
 
+    /// Sets the resolved request URL, read by `$url`.
+    #[must_use]
+    pub fn url(mut self, url: &'a str) -> Self {
+        self.url = url;
+        self
+    }
+
     /// Sets the response status code, read by `$statusCode`.
     #[must_use]
     pub fn status(mut self, status: u16) -> Self {
@@ -197,6 +209,20 @@ impl<'a> RexCtx<'a> {
     #[must_use]
     pub fn request_headers(mut self, headers: &'a [(String, String)]) -> Self {
         self.request_headers = headers;
+        self
+    }
+
+    /// Sets the request query parameters, read by `$request.query.X`.
+    #[must_use]
+    pub fn request_query(mut self, query: &'a [(String, String)]) -> Self {
+        self.request_query = query;
+        self
+    }
+
+    /// Sets the resolved request path parameters, read by `$request.path.X`.
+    #[must_use]
+    pub fn request_path(mut self, path: &'a [(String, String)]) -> Self {
+        self.request_path = path;
         self
     }
 
@@ -285,13 +311,11 @@ pub fn parse_rex(input: &str) -> Result<Rex, RexError> {
     if rest == "method" {
         return Ok(Rex::Method);
     }
+    if rest == "url" {
+        return Ok(Rex::Url);
+    }
     if rest == "statusCode" {
         return Ok(Rex::StatusCode);
-    }
-    if rest == "url" {
-        return err("`$url` is recognized by the Arazzo grammar but has no \
-                    Rex representation in this crate"
-            .to_owned());
     }
 
     // The head segment ends at the first `.` or `#`, whichever comes first:
@@ -531,7 +555,7 @@ fn parse_pointer_fragment(full: &str, frag: &str) -> Result<Pointer, RexError> {
     // Only when the fragment doesn't already start with `/` (a proper pointer).
     let needs_normalise =
         !frag.starts_with('/') && (frag.contains('.') || frag.contains('[')) && !frag.is_empty();
-    let (frag_owned, frag) = if needs_normalise {
+    let normalized: Cow<'_, str> = if needs_normalise {
         let mut ptr = String::with_capacity(frag.len() + 8);
         for seg in split_dotted_bracket(frag) {
             match seg {
@@ -545,12 +569,11 @@ fn parse_pointer_fragment(full: &str, frag: &str) -> Result<Pointer, RexError> {
                 }
             }
         }
-        let leaked: &'static str = Box::leak(ptr.into_boxed_str());
-        (String::new(), leaked)
+        Cow::Owned(ptr)
     } else {
-        (String::new(), frag)
+        Cow::Borrowed(frag)
     };
-    drop(frag_owned);
+    let frag = normalized.as_ref();
     validate_fragment_chars(full, frag)?;
     // RFC 6901 §6: percent-decode the entire fragment first; the resulting
     // JSON Pointer is then ~-unescaped during parsing.
@@ -587,6 +610,7 @@ fn error(input: &str, reason: &str) -> RexError {
 pub fn eval_rex(rex: &Rex, ctx: &RexCtx<'_>) -> Option<serde_json::Value> {
     match rex {
         Rex::Method => Some(serde_json::Value::String(ctx.method.to_owned())),
+        Rex::Url => (!ctx.url.is_empty()).then(|| serde_json::Value::String(ctx.url.to_owned())),
         Rex::StatusCode => Some(serde_json::Value::from(ctx.status)),
         Rex::Request { part, pointer } => eval_part(part, pointer, ctx, Side::Request),
         Rex::Response { part, pointer } => eval_part(part, pointer, ctx, Side::Response),
@@ -648,9 +672,22 @@ fn eval_part(
                 .find(|(key, _)| key.eq_ignore_ascii_case(name))
                 .map(|(_, value)| serde_json::Value::String(value.clone()))
         }
-        // Query/path parameters are not carried on `RexCtx`; nothing to
-        // evaluate until the executor passes them in.
-        Part::Query(_) | Part::Path(_) => None,
+        Part::Query(name) => match side {
+            Side::Request => ctx
+                .request_query
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| serde_json::Value::String(value.clone())),
+            Side::Response => None,
+        },
+        Part::Path(name) => match side {
+            Side::Request => ctx
+                .request_path
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| serde_json::Value::String(value.clone())),
+            Side::Response => None,
+        },
         Part::Body => {
             let body = match side {
                 Side::Request => ctx.request_body,

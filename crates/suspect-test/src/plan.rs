@@ -53,6 +53,13 @@ pub struct Plan {
     /// that document's own dialect, so two sources may reuse a schema name
     /// and an OpenAPI 3.0 source may sit beside a 3.1 one.
     pub contracts: Vec<Arc<suspect_runtime::Schemas>>,
+    /// Materialized JSON text of each loaded OpenAPI source description keyed
+    /// by `sourceDescriptions[].name`, used to evaluate
+    /// `$sourceDescriptions.<name>#/pointer` runtime expressions.
+    pub source_descriptions: std::collections::HashMap<String, String>,
+    /// Every operation declared by each OpenAPI source description, for
+    /// contract coverage tracking (`(source_name, operations)`).
+    pub spec_operations: Vec<(String, Vec<suspect_ir::IrOperation>)>,
 }
 
 /// One compiled workflow.
@@ -127,6 +134,17 @@ pub struct StepParam {
     pub value: Rex,
 }
 
+/// Sub-workflow invocation when a step declares `workflowId` instead of an
+/// HTTP operation or AsyncAPI channel.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkflowCall {
+    /// Target `workflowId` declared in the same Arazzo document.
+    pub workflow_id: String,
+    /// Input parameter bindings `(name, expression)` evaluated and passed to
+    /// the invoked workflow.
+    pub inputs: Vec<(String, Rex)>,
+}
+
 /// One compiled step.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StepPlan {
@@ -172,16 +190,22 @@ pub struct StepPlan {
     /// contract runtime reads them; empty when the operation declares none
     /// or is not part of any source description.
     pub responses: Vec<suspect_ir::IrResponse>,
+    /// Full IR operation snapshot when resolved against an OpenAPI source
+    /// description, used for outbound request contract validation.
+    pub ir_operation: Option<suspect_ir::IrOperation>,
     /// Index into [`Plan::contracts`] of the source description that
-    /// declares the target operation. `None` for a message step, and for
-    /// an HTTP step whose `operationPath` names an operation no source
-    /// description declares.
+    /// declares the target operation. `None` for a message step, a
+    /// sub-workflow step, and for an HTTP step whose `operationPath` names an
+    /// operation no source description declares.
     pub contract: Option<usize>,
     /// The `Accept` header sent when the step sets none: the media types
     /// the operation's responses declare, JSON first.
     pub accept: String,
     /// Arazzo 1.1 AsyncAPI message step; `None` for ordinary HTTP steps.
     pub message: Option<MessageStep>,
+    /// Arazzo 1.0 sub-workflow call (`step.workflowId`); `None` for HTTP and
+    /// AsyncAPI steps.
+    pub workflow_call: Option<WorkflowCall>,
     /// Step ids of the same workflow that must complete before this one
     /// runs. Combines the explicit `dependsOn` list (bare ids and
     /// `$workflows.<this>.steps.<id>`, normalized to `<id>`) with the
@@ -220,7 +244,16 @@ pub enum ActionKind {
         /// The target step id (a step of the same workflow).
         String,
     ),
-    /// `type: retry` (`onFailure` only): the step runs again.
+    /// `type: goto` with a `workflowId` (and optional `stepId`): transfers
+    /// execution to another workflow in this document.
+    GotoWorkflow {
+        /// Target `workflowId`.
+        workflow_id: String,
+        /// Optional starting `stepId` within that workflow.
+        step_id: Option<String>,
+    },
+    /// `type: retry` (`onFailure` only): the step runs again, optionally
+    /// running a pre-retry step or workflow first (e.g. token refresh).
     Retry {
         /// `retryAfter`: the pause before each new attempt. A `Retry-After`
         /// response header counted in seconds overrides it.
@@ -228,6 +261,10 @@ pub enum ActionKind {
         /// `retryLimit`: how many times the step may be retried; `1` when
         /// the action declares none.
         limit: u32,
+        /// Optional same-workflow `stepId` run before retrying.
+        before_step: Option<String>,
+        /// Optional `workflowId` run before retrying.
+        before_workflow: Option<String>,
     },
 }
 
@@ -500,17 +537,22 @@ pub fn compile_plan(arazzo: &LowDoc, ws: &Arc<Workspace>) -> Result<Plan, Compil
     let doc = ArazzoDoc::new(arazzo);
     let sources = SourceIndex::load(&doc, arazzo.uri(), ws)?;
 
+    let components = arazzo.root().get("components");
+    let workflow_ids: Vec<String> = doc
+        .workflows()
+        .iter()
+        .map(|w| w.workflow_id.to_owned())
+        .collect();
     let mut workflows = Vec::with_capacity(doc.workflows().len());
     for wf in doc.workflows() {
         if wf.workflow_id.is_empty() {
             return Err(CompileError("workflow missing workflowId".to_owned()));
         }
-        let inputs = workflow_inputs(wf);
+        let inputs = workflow_inputs(wf, components);
         let mut steps = Vec::with_capacity(wf.steps().len());
         let mut implied_workflows: Vec<String> = Vec::new();
-        let components = arazzo.root().get("components");
         for step in wf.steps() {
-            let mut compiled = compile_step(step, &sources, components)?;
+            let mut compiled = compile_step(step, &sources, components, &workflow_ids)?;
             let (local, foreign) = step_dependencies(&doc, wf, step)?;
             compiled.depends_on = local;
             for dependency in &foreign {
@@ -527,17 +569,21 @@ pub fn compile_plan(arazzo: &LowDoc, ws: &Arc<Workspace>) -> Result<Plan, Compil
         let owner = format!("workflow '{}'", wf.workflow_id);
         let wf_failure = compile_actions(
             &owner,
+            None,
             wf.failure_actions(),
             "failureActions",
             true,
             components,
+            &workflow_ids,
         )?;
         let wf_success = compile_actions(
             &owner,
+            None,
             wf.success_actions(),
             "successActions",
             false,
             components,
+            &workflow_ids,
         )?;
         for step in &mut steps {
             let inherit = |own: &mut Vec<ActionPlan>, shared: &[ActionPlan]| {
@@ -551,21 +597,42 @@ pub fn compile_plan(arazzo: &LowDoc, ws: &Arc<Workspace>) -> Result<Plan, Compil
             inherit(&mut step.on_failure, &wf_failure);
             inherit(&mut step.on_success, &wf_success);
         }
-        // A `goto` names a step of this workflow; one that names nothing
-        // could never be followed.
+        // Validate step-level goto and pre-retry stepId targets against this
+        // workflow's steps.
         for step in &steps {
             for action in step.on_failure.iter().chain(&step.on_success) {
-                if let ActionKind::Goto(target) = &action.kind
-                    && !steps.iter().any(|candidate| &candidate.step_id == target)
-                {
-                    return Err(CompileError(format!(
-                        "workflow '{}', step '{}': action '{}' goes to '{target}', which matches no step of the workflow",
-                        wf.workflow_id, step.step_id, action.name
-                    )));
+                match &action.kind {
+                    ActionKind::Goto(target)
+                        if !steps.iter().any(|candidate| &candidate.step_id == target) =>
+                    {
+                        return Err(CompileError(format!(
+                            "workflow '{}', step '{}': action '{}' goes to '{target}', which matches no step of the workflow",
+                            wf.workflow_id, step.step_id, action.name
+                        )));
+                    }
+                    ActionKind::Retry {
+                        before_step: Some(target),
+                        ..
+                    } => {
+                        if target == &step.step_id {
+                            return Err(CompileError(format!(
+                                "workflow '{}', step '{}': action '{}' is a retry that references stepId '{target}' (itself)",
+                                wf.workflow_id, step.step_id, action.name
+                            )));
+                        }
+                        if !steps.iter().any(|candidate| &candidate.step_id == target) {
+                            return Err(CompileError(format!(
+                                "workflow '{}', step '{}': action '{}' retries via stepId '{target}', which matches no step of the workflow",
+                                wf.workflow_id, step.step_id, action.name
+                            )));
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
-        // Extract schema-declared defaults from `inputs.properties`.
+        // Extract schema-declared defaults from `inputs.properties` (including
+        // `$ref` to `#/components/inputs/<name>` when used).
         let mut input_defaults = serde_json::Map::new();
         let wf_node = arazzo.root().get("workflows").and_then(|w| {
             w.items().into_iter().find(|item| {
@@ -574,9 +641,18 @@ pub fn compile_plan(arazzo: &LowDoc, ws: &Arc<Workspace>) -> Result<Plan, Compil
                     .is_some_and(|s| s == wf.workflow_id)
             })
         });
-        if let Some(inputs_schema) = wf_node.and_then(|n| n.get("inputs"))
-            && let Some(props) = inputs_schema.get("properties")
-        {
+        let inputs_schema = wf_node.and_then(|n| n.get("inputs")).and_then(|schema| {
+            if let Some(reference) = schema.get("$ref").and_then(|r| r.as_str()) {
+                reference
+                    .strip_prefix("#/components/inputs/")
+                    .or_else(|| reference.strip_prefix("$components.inputs."))
+                    .and_then(|name| components?.get("inputs")?.get(name))
+                    .or(Some(schema))
+            } else {
+                Some(schema)
+            }
+        });
+        if let Some(props) = inputs_schema.and_then(|s| s.get("properties")) {
             for e in props.entries() {
                 if let Some(default) = e.value.and_then(|v| v.get("default")) {
                     let json_val = materialize_json(default);
@@ -614,16 +690,88 @@ pub fn compile_plan(arazzo: &LowDoc, ws: &Arc<Workspace>) -> Result<Plan, Compil
             outputs,
         });
     }
+    // Validate cross-workflow goto stepId targets and sub-workflow call cycles.
+    for wf in &workflows {
+        for step in &wf.steps {
+            for action in step.on_failure.iter().chain(&step.on_success) {
+                if let ActionKind::GotoWorkflow {
+                    workflow_id,
+                    step_id: Some(target_step),
+                } = &action.kind
+                {
+                    let Some(target_wf) = workflows.iter().find(|w| &w.workflow_id == workflow_id)
+                    else {
+                        return Err(CompileError(format!(
+                            "workflow '{}', step '{}': action '{}' goes to workflowId '{workflow_id}', which matches no workflow",
+                            wf.workflow_id, step.step_id, action.name
+                        )));
+                    };
+                    if !target_wf.steps.iter().any(|s| &s.step_id == target_step) {
+                        return Err(CompileError(format!(
+                            "workflow '{}', step '{}': action '{}' goes to stepId '{target_step}' in workflow '{workflow_id}', which matches no step",
+                            wf.workflow_id, step.step_id, action.name
+                        )));
+                    }
+                }
+            }
+        }
+    }
+    check_subworkflow_cycles(&workflows)?;
     check_dependencies(&workflows)?;
     let contracts = sources
         .specs
         .iter()
         .map(|(_, ir, _)| Arc::new(suspect_runtime::Schemas::from_spec(ir)))
         .collect();
+    let mut source_descriptions = std::collections::HashMap::new();
+    for (name, _, uri) in &sources.specs {
+        if let Some(handle) = ws.get(uri) {
+            source_descriptions.insert(
+                name.clone(),
+                materialize_json(handle.doc().root()).to_string(),
+            );
+        }
+    }
+    let spec_operations = sources
+        .specs
+        .iter()
+        .map(|(name, ir, _)| (name.clone(), ir.operations.clone()))
+        .collect();
     Ok(Plan {
         workflows,
         contracts,
+        source_descriptions,
+        spec_operations,
     })
+}
+
+/// Rejects recursive sub-workflow call cycles (`step.workflowId`).
+fn check_subworkflow_cycles(workflows: &[WfPlan]) -> Result<(), CompileError> {
+    for start in workflows {
+        let mut stack: Vec<&str> = vec![&start.workflow_id];
+        let mut visited: std::collections::HashSet<&str> =
+            std::collections::HashSet::from([start.workflow_id.as_str()]);
+        while let Some(current) = stack.pop() {
+            let Some(wf) = workflows.iter().find(|w| w.workflow_id == current) else {
+                continue;
+            };
+            for step in &wf.steps {
+                let Some(call) = &step.workflow_call else {
+                    continue;
+                };
+                if call.workflow_id == start.workflow_id {
+                    return Err(CompileError(format!(
+                        "workflow '{}' invokes itself through a sub-workflow cycle",
+                        start.workflow_id
+                    )));
+                }
+                if visited.insert(call.workflow_id.as_str()) {
+                    stack.push(call.workflow_id.as_str());
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Rejects `dependsOn` references to unknown workflows and dependency
@@ -884,14 +1032,43 @@ fn file_name_of(url: &str) -> &str {
     base.rsplit(['/', '\\']).next().unwrap_or(base)
 }
 
+/// Resolves a Reusable Object parameter (`reference: $components.parameters.<name>`),
+/// returning the effective parameter node and any local `value` override.
+fn resolve_param_node<'d>(
+    p: ParameterView<'d>,
+    components: Option<NodeRef<'d>>,
+) -> Result<(NodeRef<'d>, Option<NodeRef<'d>>), CompileError> {
+    let Some(reference) = p.reference() else {
+        return Ok((p.node(), None));
+    };
+    let target = reference
+        .strip_prefix("$components.")
+        .and_then(|rest| rest.split_once('.'))
+        .and_then(|(kind, name)| components?.get(kind)?.get(name))
+        .ok_or_else(|| {
+            CompileError(format!(
+                "parameter reference `{reference}` names no reusable parameter"
+            ))
+        })?;
+    Ok((target, p.value()))
+}
+
 /// Workflow-level plain-valued parameters become the workflow's input map.
 fn workflow_inputs(
     wf: &suspect_arazzo::WorkflowView<'_>,
+    components: Option<NodeRef<'_>>,
 ) -> serde_json::Map<String, serde_json::Value> {
     let mut inputs = serde_json::Map::new();
     for p in wf.parameters() {
-        let Some(name) = p.name() else { continue };
-        let Some(node) = p.value() else { continue };
+        let Ok((resolved, override_value)) = resolve_param_node(p, components) else {
+            continue;
+        };
+        let Some(name) = resolved.get("name").and_then(|n| n.as_str()) else {
+            continue;
+        };
+        let Some(node) = override_value.or_else(|| resolved.get("value")) else {
+            continue;
+        };
         // Runtime-expression values cannot be static inputs; they are bound
         // by the caller at execution time instead.
         if node.as_str().is_some_and(|s| s.starts_with('$')) {
@@ -1089,36 +1266,82 @@ fn compile_step(
     step: &StepView<'_>,
     sources: &SourceIndex,
     components: Option<NodeRef<'_>>,
+    workflow_ids: &[String],
 ) -> Result<StepPlan, CompileError> {
     if step.step_id.is_empty() {
         return Err(CompileError("step missing stepId".to_owned()));
     }
     let step_id = step.step_id.to_owned();
     let message = message_step(step, sources);
-    let (operation, contract) = match &message {
+    let workflow_call = if let Some(target_wf) = step.workflow_id() {
+        if !workflow_ids.iter().any(|id| id == target_wf) {
+            return Err(CompileError(format!(
+                "step '{}' runs workflow '{target_wf}', which matches no workflow in this document",
+                step.step_id
+            )));
+        }
+        let mut call_inputs = Vec::new();
+        for p in step.parameters() {
+            let (resolved, override_value) = resolve_param_node(p, components)?;
+            let name = resolved
+                .get("name")
+                .and_then(|n| n.as_str())
+                .ok_or_else(|| CompileError(format!("step '{step_id}': parameter missing name")))?
+                .to_owned();
+            let node = override_value
+                .or_else(|| resolved.get("value"))
+                .ok_or_else(|| {
+                    CompileError(format!(
+                        "step '{step_id}', parameter '{name}': missing value"
+                    ))
+                })?;
+            call_inputs.push((name, rex_of_node(node)?));
+        }
+        Some(WorkflowCall {
+            workflow_id: target_wf.to_owned(),
+            inputs: call_inputs,
+        })
+    } else {
+        None
+    };
+
+    let (operation, contract) = match (&message, &workflow_call) {
         // A message step addresses a channel, not an HTTP operation.
-        Some(_) => (
+        (Some(_), _) => (
             OpKey {
                 method: Method::Post,
                 path: step.channel_path().unwrap_or_default().to_owned(),
             },
             None,
         ),
-        None => resolve_operation(step, sources)?,
+        // A sub-workflow step calls another workflow, not an HTTP operation.
+        (_, Some(call)) => (
+            OpKey {
+                method: Method::Post,
+                path: format!("workflow:{}", call.workflow_id),
+            },
+            None,
+        ),
+        (None, None) => resolve_operation(step, sources)?,
     };
     let security = sources.security_for(&operation, contract);
-    let responses = sources
+    let ir_operation = sources
         .find(
             contract,
             OpSelector::MethodPath(operation.method, &operation.path),
         )
         .filter(|_| contract.is_some())
-        .map(|(_, op)| op.responses.clone())
+        .map(|(_, op)| op.clone());
+    let responses = ir_operation
+        .as_ref()
+        .map(|op| op.responses.clone())
         .unwrap_or_default();
     let accept = accept_header(&responses);
     let mut parameters = Vec::new();
-    for p in step.parameters() {
-        parameters.push(compile_param(&step_id, p)?);
+    if workflow_call.is_none() {
+        for p in step.parameters() {
+            parameters.push(compile_param(&step_id, p, components)?);
+        }
     }
     // Arazzo wraps the body as `{contentType, payload, replacements}`; a
     // bare value is accepted leniently as the payload itself.
@@ -1161,7 +1384,7 @@ fn compile_step(
         criterion.kind.note_pointer(&mut body_pointers);
         success.push(criterion);
     }
-    if success.is_empty() {
+    if success.is_empty() && workflow_call.is_none() {
         // Spec-recommended default: accept any 2xx. Anchored on the step
         // node since no condition string exists to point at.
         success.push(CriterionPlan {
@@ -1175,8 +1398,24 @@ fn compile_step(
         outputs.push((name.to_owned(), rex_of_node(node)?));
     }
 
-    let on_failure = compile_actions(&owner, step.on_failure(), "onFailure", true, components)?;
-    let on_success = compile_actions(&owner, step.on_success(), "onSuccess", false, components)?;
+    let on_failure = compile_actions(
+        &owner,
+        Some(&step_id),
+        step.on_failure(),
+        "onFailure",
+        true,
+        components,
+        workflow_ids,
+    )?;
+    let on_success = compile_actions(
+        &owner,
+        Some(&step_id),
+        step.on_success(),
+        "onSuccess",
+        false,
+        components,
+        workflow_ids,
+    )?;
 
     let think = match step.node().get("x-suspect-think") {
         None => None,
@@ -1199,6 +1438,7 @@ fn compile_step(
         request_body,
         request_content_type,
         message,
+        workflow_call,
         // Resolved against the enclosing workflow by `compile_plan`.
         depends_on: Vec::new(),
         workflow_depends_on: Vec::new(),
@@ -1210,6 +1450,7 @@ fn compile_step(
         on_success,
         security,
         responses,
+        ir_operation,
         contract,
         accept,
         think,
@@ -1381,10 +1622,12 @@ pub(crate) const MAX_RETRY_DELAY: std::time::Duration = std::time::Duration::fro
 /// the action it names.
 fn compile_actions(
     owner: &str,
+    current_step_id: Option<&str>,
     actions: Vec<suspect_arazzo::ActionView<'_>>,
     list: &str,
     retries: bool,
     components: Option<NodeRef<'_>>,
+    workflow_ids: &[String],
 ) -> Result<Vec<ActionPlan>, CompileError> {
     let located = |message: String| CompileError(format!("{owner}, {list}: {message}"));
     let mut out = Vec::with_capacity(actions.len());
@@ -1406,31 +1649,47 @@ fn compile_actions(
         let kind = match text("type") {
             Some("end") => ActionKind::End,
             Some("goto") => match (text("stepId"), text("workflowId")) {
-                (Some(step), _) => ActionKind::Goto(step.to_owned()),
-                (None, Some(workflow)) => {
-                    return Err(located(format!(
-                        "action '{name}' goes to workflowId '{workflow}'; only a `stepId` of \
-                         the same workflow can be a goto target (order workflows with `dependsOn`)"
-                    )));
+                (Some(step), None) => ActionKind::Goto(step.to_owned()),
+                (step, Some(workflow)) => {
+                    if !workflow_ids.iter().any(|id| id == workflow) {
+                        return Err(located(format!(
+                            "action '{name}' goes to workflowId '{workflow}', which matches no workflow"
+                        )));
+                    }
+                    ActionKind::GotoWorkflow {
+                        workflow_id: workflow.to_owned(),
+                        step_id: step.map(str::to_owned),
+                    }
                 }
                 (None, None) => {
                     return Err(located(format!(
-                        "action '{name}' is a goto without a `stepId`"
+                        "action '{name}' is a goto without a `stepId` or `workflowId`"
                     )));
                 }
             },
             Some("retry") if retries => {
-                // Arazzo lets a retry run a step or workflow first (refresh
-                // a token, then try again). Retrying without it would test
-                // something else than the suite describes.
-                for key in ["stepId", "workflowId"] {
-                    if let Some(target) = text(key) {
-                        return Err(located(format!(
-                            "action '{name}' is a retry that first runs {key} '{target}', \
-                             which this runner does not do"
-                        )));
+                let before_step = match text("stepId") {
+                    Some(target) => {
+                        if current_step_id == Some(target) {
+                            return Err(located(format!(
+                                "action '{name}' is a retry that references stepId '{target}' (itself)"
+                            )));
+                        }
+                        Some(target.to_owned())
                     }
-                }
+                    None => None,
+                };
+                let before_workflow = match text("workflowId") {
+                    Some(target) => {
+                        if !workflow_ids.iter().any(|id| id == target) {
+                            return Err(located(format!(
+                                "action '{name}' is a retry that runs workflowId '{target}', which matches no workflow"
+                            )));
+                        }
+                        Some(target.to_owned())
+                    }
+                    None => None,
+                };
                 let number = |key: &str| {
                     node.get(key).and_then(|n| {
                         n.as_f64()
@@ -1458,6 +1717,8 @@ fn compile_actions(
                         after.min(MAX_RETRY_DELAY.as_secs_f64()),
                     ),
                     limit,
+                    before_step,
+                    before_workflow,
                 }
             }
             Some("retry") => {
@@ -1490,12 +1751,18 @@ fn compile_actions(
     Ok(out)
 }
 
-fn compile_param(step_id: &str, p: ParameterView<'_>) -> Result<StepParam, CompileError> {
-    let name = p
-        .name()
+fn compile_param(
+    step_id: &str,
+    p: ParameterView<'_>,
+    components: Option<NodeRef<'_>>,
+) -> Result<StepParam, CompileError> {
+    let (resolved, override_value) = resolve_param_node(p, components)?;
+    let name = resolved
+        .get("name")
+        .and_then(|n| n.as_str())
         .ok_or_else(|| CompileError(format!("step '{step_id}': parameter missing name")))?
         .to_owned();
-    let location = match p.location() {
+    let location = match resolved.get("in").and_then(|n| n.as_str()) {
         Some("path") => ParamIn::Path,
         Some("query") => ParamIn::Query,
         Some("header") => ParamIn::Header,
@@ -1506,11 +1773,13 @@ fn compile_param(step_id: &str, p: ParameterView<'_>) -> Result<StepParam, Compi
             )));
         }
     };
-    let node = p.value().ok_or_else(|| {
-        CompileError(format!(
-            "step '{step_id}', parameter '{name}': missing value"
-        ))
-    })?;
+    let node = override_value
+        .or_else(|| resolved.get("value"))
+        .ok_or_else(|| {
+            CompileError(format!(
+                "step '{step_id}', parameter '{name}': missing value"
+            ))
+        })?;
     let value = rex_of_node(node)?;
     Ok(StepParam {
         location,
@@ -1861,6 +2130,25 @@ fn condition_shape(trimmed: &str) -> Option<CriterionKind> {
     // the full grammar.
     let expression_rhs = rhs.trim_start().starts_with(['$', '{'])
         && matches!(expected_value(rhs), Expected::Literal(_));
+    if matches!(op, Op::Re) {
+        if let Some(target) = classify_target(lhs) {
+            return pattern_criterion(lhs, &target, rhs);
+        }
+        // Any other runtime expression (`$url`, `$response.header.X`, etc.)
+        // matched against a regex pattern compiles to ContextRegex.
+        let pattern = regex_pattern(rhs);
+        regex::Regex::new(&pattern).ok()?;
+        let text = unbraced(lhs);
+        let rex = parse_rex(text).ok()?;
+        if !matches!(rex, Rex::Text(_)) {
+            return Some(CriterionKind::ContextRegex {
+                context: rex,
+                context_text: text.to_owned(),
+                pattern,
+            });
+        }
+        return None;
+    }
     Some(match (classify_target(lhs)?, op) {
         (Target::Status | Target::Body(_), Op::Eq) if expression_rhs => return None,
         (Target::Status, Op::Eq) => CriterionKind::Equals {
