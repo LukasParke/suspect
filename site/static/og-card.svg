@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" fill="none">
+  <rect width="1200" height="630" fill="#0B0D10"/>
+  <g stroke="#1F2630" stroke-width="1" opacity="0.6">
+    <path d="M0 90H1200M0 180H1200M0 270H1200M0 360H1200M0 450H1200M0 540H1200"/>
+    <path d="M120 0V630M240 0V630M360 0V630M480 0V630M600 0V630M720 0V630M840 0V630M960 0V630M1080 0V630"/>
+  </g>
+  <rect x="72" y="72" width="1056" height="486" rx="20" fill="#11151B" stroke="#252E3B" stroke-width="2"/>
+  <rect x="120" y="132" width="170" height="36" rx="18" fill="#F59E0B" fill-opacity="0.14" stroke="#F59E0B" stroke-opacity="0.5"/>
+  <text x="142" y="156" fill="#F59E0B" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="600">suspect.dev</text>
+  <text x="120" y="255" fill="#EEF2F6" font-family="system-ui, -apple-system, sans-serif" font-size="72" font-weight="800" letter-spacing="-2">suspect</text>
+  <text x="120" y="320" fill="#94A3B8" font-family="system-ui, -apple-system, sans-serif" font-size="30" font-weight="500">All-in-one Rust platform for OpenAPI 3.x, Arazzo 1.0/1.1 &amp; Overlay</text>
+  <text x="120" y="378" fill="#CBD5E1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22">validate · lint · contract test · fuzz · mock gateway · 12-lang SDKs · LSP</text>
+  <g transform="translate(120 432)">
+    <rect width="210" height="64" rx="10" fill="#0B0D10" stroke="#1F2630"/>
+    <text x="20" y="30" fill="#10B981" font-family="ui-monospace, monospace" font-size="22" font-weight="700">1.5 ms</text>
+    <text x="20" y="51" fill="#8D99AE" font-family="system-ui, sans-serif" font-size="13">Incremental LSP reparse</text>
+    <rect x="230" width="210" height="64" rx="10" fill="#0B0D10" stroke="#1F2630"/>
+    <text x="250" y="30" fill="#F59E0B" font-family="ui-monospace, monospace" font-size="22" font-weight="700">12 SDKs</text>
+    <text x="250" y="51" fill="#8D99AE" font-family="system-ui, sans-serif" font-size="13">Checked codecs + clients</text>
+    <rect x="460" width="230" height="64" rx="10" fill="#0B0D10" stroke="#1F2630"/>
+    <text x="480" y="30" fill="#38BDF8" font-family="ui-monospace, monospace" font-size="22" font-weight="700">Arazzo 1.0/1.1</text>
+    <text x="480" y="51" fill="#8D99AE" font-family="system-ui, sans-serif" font-size="13">Contract, fuzz &amp; load runs</text>
+    <rect x="710" width="246" height="64" rx="10" fill="#0B0D10" stroke="#1F2630"/>
+    <text x="730" y="30" fill="#EEF2F6" font-family="ui-monospace, monospace" font-size="22" font-weight="700">100k+ lines</text>
+    <text x="730" y="51" fill="#8D99AE" font-family="system-ui, sans-serif" font-size="13">Lossless tree-sitter CST</text>
+  </g>
+</svg>
