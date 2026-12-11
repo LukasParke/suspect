@@ -59,7 +59,7 @@ pub fn arazzo_gen(args: &ArazzoGenArgs) -> anyhow::Result<i32> {
     let source_url = args
         .source_url
         .clone()
-        .unwrap_or_else(|| relative_source_url(&args.spec, args.output.as_deref()));
+        .unwrap_or_else(|| relative_source_url(&args.spec, &uri, args.output.as_deref()));
 
     let opts = ArazzoGenOpts {
         source_name,
@@ -115,32 +115,84 @@ pub fn arazzo_gen(args: &ArazzoGenArgs) -> anyhow::Result<i32> {
     Ok(0)
 }
 
-/// Computes a clean relative URL from `output`'s parent directory to `spec`,
-/// falling back to `spec`'s file name when stdout is targeted or paths cannot
-/// be relativized.
-fn relative_source_url(spec: &Path, output: Option<&Path>) -> String {
-    let fallback = || {
-        spec.file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| spec.display().to_string())
-    };
+/// Computes a clean relative URL from `output`'s parent directory to `spec`.
+///
+/// When stdout is targeted (`output == None`), uses `spec`'s file name. When
+/// `output` is given on a different root/drive so no relative path exists (for
+/// example `D:\...` vs `C:\...` on Windows), falls back to `spec_uri` so the
+/// emitted Arazzo suite remains directly runnable.
+fn relative_source_url(spec: &Path, spec_uri: &Uri, output: Option<&Path>) -> String {
     let Some(out) = output else {
-        return fallback();
-    };
-    let Ok(abs_spec) = spec.canonicalize() else {
-        return fallback();
+        return spec
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| spec.display().to_string());
     };
     let out_dir = out.parent().unwrap_or(Path::new("."));
-    let abs_dir = if out_dir.as_os_str().is_empty() {
-        std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+    let abs_spec = canonicalize_or_ancestor(spec);
+    let abs_dir = canonicalize_or_ancestor(if out_dir.as_os_str().is_empty() {
+        Path::new(".")
     } else {
         out_dir
-            .canonicalize()
-            .unwrap_or_else(|_| out_dir.to_path_buf())
-    };
-    diff_paths(&abs_spec, &abs_dir)
+    });
+    resolve_source_url(diff_paths(&abs_spec, &abs_dir).as_deref(), spec_uri)
+}
+
+/// Converts a computed relative path to a POSIX-style URI reference, or falls
+/// back to the spec's canonical `file://` URI when no relative path exists.
+fn resolve_source_url(relative: Option<&Path>, spec_uri: &Uri) -> String {
+    relative
         .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_else(fallback)
+        .unwrap_or_else(|| spec_uri.as_str().to_owned())
+}
+
+/// Canonicalizes `path`, or canonicalizes its longest existing ancestor and
+/// appends the remaining lexical tail when `path` does not exist yet.
+///
+/// Using the same canonicalization strategy for both `spec` and `output`'s
+/// directory keeps Windows verbatim prefixes (`\\?\D:\...`) and Unix symlinks
+/// (`/var` -> `/private/var`) consistent so `diff_paths` finds common roots.
+fn canonicalize_or_ancestor(path: &Path) -> PathBuf {
+    let abs = if path.is_absolute() {
+        normalize_path(path)
+    } else {
+        std::env::current_dir()
+            .map(|cwd| normalize_path(&cwd.join(path)))
+            .unwrap_or_else(|_| normalize_path(path))
+    };
+    if let Ok(canon) = abs.canonicalize() {
+        return canon;
+    }
+    let mut tail = Vec::new();
+    let mut cursor = abs.as_path();
+    while let Some(parent) = cursor.parent() {
+        if let Some(name) = cursor.file_name() {
+            tail.push(name.to_os_string());
+        }
+        if let Ok(mut canon) = parent.canonicalize() {
+            for part in tail.into_iter().rev() {
+                canon.push(part);
+            }
+            return canon;
+        }
+        cursor = parent;
+    }
+    abs
+}
+
+/// Lexically resolves `.` and `..` without touching the filesystem.
+fn normalize_path(path: &Path) -> PathBuf {
+    let mut out = PathBuf::with_capacity(path.as_os_str().len());
+    for component in path.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
 }
 
 /// Pure relative-path computation (`target` relative to `base`).
@@ -159,4 +211,57 @@ fn diff_paths(target: &Path, base: &Path) -> Option<PathBuf> {
         out.push(comp.as_os_str());
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stdout_mode_uses_spec_filename() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let spec = dir.path().join("petstore.openapi.yaml");
+        std::fs::write(&spec, "openapi: 3.1.0\n").expect("write");
+        let uri = Uri::from_path(&spec).expect("uri");
+        assert_eq!(
+            relative_source_url(&spec, &uri, None),
+            "petstore.openapi.yaml"
+        );
+    }
+
+    #[test]
+    fn nested_nonexistent_output_dir_keeps_relative_path() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let spec = dir.path().join("specs").join("petstore.openapi.yaml");
+        std::fs::create_dir_all(spec.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&spec, "openapi: 3.1.0\n").expect("write");
+        let uri = Uri::from_path(&spec).expect("uri");
+        let output = dir
+            .path()
+            .join("new-dir")
+            .join("suites")
+            .join("generated.arazzo.yaml");
+        assert_eq!(
+            relative_source_url(&spec, &uri, Some(&output)),
+            "../../specs/petstore.openapi.yaml"
+        );
+    }
+
+    #[test]
+    fn unrelativeable_paths_fall_back_to_spec_uri() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let spec = dir.path().join("petstore.openapi.yaml");
+        std::fs::write(&spec, "openapi: 3.1.0\n").expect("write");
+        let spec_uri = Uri::from_path(&spec).expect("uri");
+
+        // `diff_paths` returns None when roots differ (e.g. Windows drives).
+        assert!(diff_paths(Path::new("/a/spec.yaml"), Path::new("relative/dir")).is_none());
+
+        let fallback = resolve_source_url(None, &spec_uri);
+        assert_eq!(fallback, spec_uri.as_str());
+
+        let other_dir = tempfile::tempdir().expect("other tempdir");
+        let out_uri = Uri::from_path(&other_dir.path().join("generated.arazzo.yaml")).expect("uri");
+        assert_eq!(out_uri.join(&fallback).expect("join"), spec_uri);
+    }
 }
