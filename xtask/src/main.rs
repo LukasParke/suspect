@@ -322,6 +322,10 @@ fn fetch_corpus(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// Upper bound for a single corpus download. `ureq`'s default 10 MiB body limit
+/// rejects large public specs such as GitHub's OpenAPI document.
+const MAX_CORPUS_BYTES: u64 = 64 * 1024 * 1024;
+
 fn download(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>> {
     let mut resp = agent
         .get(url)
@@ -334,6 +338,8 @@ fn download(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>> {
     }
     let bytes = resp
         .body_mut()
+        .with_config()
+        .limit(MAX_CORPUS_BYTES)
         .read_to_vec()
         .with_context(|| format!("read body of {url}"))?;
     Ok(bytes)
