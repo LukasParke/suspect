@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "suspect-dev",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./build",
+    "not_found_handling": "404-page"
+  },
+  "routes": [
+    {
+      "pattern": "suspect.dev",
+      "custom_domain": true
+    },
+    {
+      "pattern": "www.suspect.dev",
+      "custom_domain": true
+    }
+  ]
+}

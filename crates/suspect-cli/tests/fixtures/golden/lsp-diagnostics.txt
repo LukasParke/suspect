@@ -218,7 +218,9 @@ broken/actions.overlay.yaml:4:3-5:15 hint suspect-lint overlay-info-description:
 broken/actions.overlay.yaml:7:5-11:1 hint suspect overlay-action-missing-description: action #0: `description` recommended
 broken/actions.overlay.yaml:7:5-11:1 warning suspect overlay-update-with-remove: action #0: `update` has no effect while `remove` is true
 broken/broken.arazzo.yaml:13:5-32:57 hint suspect-lint arazzo-workflow-description: Every Arazzo workflow should have a `description`.
-broken/broken.arazzo.yaml:15:9-25:27 error suspect arazzo-step-missing-operation: step `one` must set `operationId`, `operationPath`, or `channelPath`
+broken/broken.arazzo.yaml:13:5-32:57 hint suspect-lint arazzo-workflow-summary: Every Arazzo workflow should have a `summary`.
+broken/broken.arazzo.yaml:15:9-25:27 error suspect arazzo-step-missing-operation: step `one` must set `operationId`, `operationPath`, `workflowId`, or `channelPath`
+broken/broken.arazzo.yaml:15:9-25:27 hint suspect-lint arazzo-step-description: Every Arazzo step should have a `description`.
 broken/broken.arazzo.yaml:17:13-17:33 error suspect arazzo-criterion-missing-condition: successCriteria entry missing `condition`
 broken/broken.arazzo.yaml:19:13-20:23 error suspect arazzo-goto-missing-target: `goto` action needs `workflowId` or `stepId`
 broken/broken.arazzo.yaml:21:13-23:32 error suspect arazzo-goto-unknown-workflow: `goto` references unknown workflow `nowhere`
@@ -226,11 +228,14 @@ broken/broken.arazzo.yaml:24:13-25:27 error suspect arazzo-unknown-action-type: 
 broken/broken.arazzo.yaml:26:9-30:24 error suspect arazzo-duplicate-step-id: duplicate stepId `one` in workflow `flow`
 broken/broken.arazzo.yaml:26:9-30:24 error suspect arazzo-invalid-operation-path: operationPath must point at an operation, as `#/paths/<path>/<method>`: "{$sourceDescriptions.api.url}#/paths"
 broken/broken.arazzo.yaml:26:9-30:24 error suspect arazzo-step-multiple-targets: step `one` sets multiple of operationId/operationPath/channelPath/workflowId
+broken/broken.arazzo.yaml:26:9-30:24 hint suspect-lint arazzo-step-description: Every Arazzo step should have a `description`.
 broken/broken.arazzo.yaml:2:1-34:1 error suspect arazzo-missing-info-title: missing `info.title`
 broken/broken.arazzo.yaml:30:13-30:24 error suspect arazzo-parameter-incomplete: parameter needs `name`+`in` (or a `target` for step parameters)
 broken/broken.arazzo.yaml:32:14-32:57 error suspect arazzo-output-unknown-step: output references unknown step `flow.missing`
 broken/broken.arazzo.yaml:33:5-34:1 error suspect arazzo-missing-workflow-id: workflow missing `workflowId`
 broken/broken.arazzo.yaml:33:5-34:1 hint suspect-lint arazzo-workflow-description: Every Arazzo workflow should have a `description`.
+broken/broken.arazzo.yaml:33:5-34:1 hint suspect-lint arazzo-workflow-summary: Every Arazzo workflow should have a `summary`.
+broken/broken.arazzo.yaml:4:3-4:15 hint suspect-lint arazzo-info-description: Arazzo `info` object should have a `description`.
 broken/broken.arazzo.yaml:9:5-11:18 error suspect arazzo-duplicate-source-name: duplicate sourceDescription name `api`
 broken/broken.load.yaml:13:5-14:15 error suspect load-scenario-workflow: scenario needs a `workflow` id
 broken/broken.load.yaml:3:7-3:11 error suspect load-type: `seed` must be an integer

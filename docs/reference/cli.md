@@ -362,6 +362,7 @@ Usage: suspect gen <COMMAND>
 
 Commands:
   docs       Generate API reference docs (HTML, Markdown, or a SvelteKit site)
+  arazzo     Generate an executable Arazzo 1.0.1 contract test suite from an OpenAPI description (using OpenAPI Links and CRUD resource lifecycles)
   sdk        Generate a native SDK package from an OpenAPI document
   stubs      Generate typed server stubs from an OpenAPI document
   contract   Emit or verify a machine-readable contract package
@@ -394,6 +395,26 @@ Options:
   -o, --output <PATH>  Output path: a file for `html`, a directory for `markdown` and `sveltekit`
       --title <TITLE>  Override the document title (defaults to `info.title`)
   -h, --help           Print help (see more with '--help')
+```
+
+## `suspect gen arazzo`
+
+```text
+Generate an executable Arazzo 1.0.1 contract test suite from an OpenAPI description (using OpenAPI Links and CRUD resource lifecycles)
+
+Usage: suspect gen arazzo [OPTIONS] <SPEC>
+
+Arguments:
+  <SPEC>  Entry OpenAPI 3.x document
+
+Options:
+  -o, --output <FILE>       Write the Arazzo document here instead of stdout
+      --to <TO>             Output serialization [default: inferred from `--output`, else yaml] [possible values: json, yaml]
+      --source-name <NAME>  `sourceDescriptions[0].name` (default: spec file stem)
+      --source-url <URL>    `sourceDescriptions[0].url` (default: path relative to `--output`, else spec filename)
+      --title <TITLE>       Override `info.title` on the generated Arazzo document
+      --check               Verify that `--output` matches the generated document without writing; exit 1 when it drifts or does not exist
+  -h, --help                Print help (see more with '--help')
 ```
 
 ## `suspect gen sdk`
@@ -687,6 +708,11 @@ Options:
       --journal <FILE>        Append the run summary to this journal file. Without it the summary is the last line of an `ndjson` stream and absent from text output
       --inputs-file <FILE>    JSON or YAML object file of workflow inputs, applied before `--input` pairs (which override it)
       --conformance <LEVEL>   How much of the declared response contract each reply is held to (default: `test.conformance`, else `strict`) [possible values: strict, schema, off]
+      --check-requests        Also validate every outbound HTTP request against its declared OpenAPI parameters and request body schema
+      --strict-format         Assert JSON Schema `format` keywords (`uuid`, `email`, `date-time`, `uri`, `ipv4`, `ipv6`) during contract validation
+      --coverage              Print an OpenAPI operation and declared-response coverage summary
+      --coverage-file <FILE>  Write the machine-readable JSON contract coverage report here
+      --min-coverage <PCT>    Fail (exit 1) when operation coverage is below this percentage (`0..=100`)
       --report-file <FILE>    Write the JSON run report here
       --junit <FILE>          Write a JUnit XML report here
   -h, --help                  Print help (see more with '--help')
@@ -706,7 +732,9 @@ Options:
       --base-url <BASE_URL>  Base URL prepended to operation paths (default: `test.base_url` from `.suspect.yaml`, `SUSPECT_BASE_URL`, else `http://localhost:8080`)
       --filter <FILTER>      Run only sequences whose target operationId contains this
       --emit                 Print the generated sequences as JSON instead of running them
+      --emit-arazzo          Print an executable Arazzo 1.0.1 workflow suite instead of running
       --conformance <LEVEL>  How much of the declared response contract each reply is held to (default: `test.conformance`, else `strict`) [possible values: strict, schema, off]
+      --strict-format        Assert JSON Schema `format` keywords during contract validation
       --report-file <FILE>   Write the JSON run report here
       --junit <FILE>         Write a JUnit XML report here
   -h, --help                 Print help (see more with '--help')
@@ -726,11 +754,17 @@ Options:
       --base-url <BASE_URL>    Base URL prepended to operation paths (default: `test.base_url` from `.suspect.yaml`, `SUSPECT_BASE_URL`, else `http://localhost:8080`)
       --runs <RUNS>            Mutant requests generated per operation [default: 25]
       --filter <FILTER>        Run only operations whose operationId contains this substring
+      --credentials <FILE>     Credentials file for operations declaring security schemes
       --journal <FILE>         Append the run summary to this journal file
       --evolved                Grammar-evolved, coverage-guided fuzzing: novel response shapes become seeds the campaign exploits
       --rounds <ROUNDS>        Evolved fuzzing: rounds per operation [default: 8]
       --per-round <PER_ROUND>  Evolved fuzzing: requests per round [default: 12]
       --conformance <LEVEL>    How much of the declared response contract each reply is held to (default: `test.conformance`, else `strict`) [possible values: strict, schema, off]
+      --strict-format          Assert JSON Schema `format` keywords during contract validation
+      --negative-auth          Send an unauthenticated request to every secured operation and fail if the server returns 2xx or 5xx instead of rejecting it
+      --protocol-probes        Send protocol-level negative probes (malformed JSON, wrong Content-Type, unexpected extra property) to body-bearing operations
+      --coverage               Print an OpenAPI operation and declared-response coverage summary
+      --coverage-file <FILE>   Write the machine-readable JSON contract coverage report here
       --report-file <FILE>     Write the JSON run report here
       --junit <FILE>           Write a JUnit XML report here
   -h, --help                   Print help (see more with '--help')
@@ -849,10 +883,12 @@ Arguments:
   <TRAFFIC>  Traffic file: a Suspect Cassette (gateway `--mode record`) or a Suspect Journal (gateway `--journal`); records are recognized line by line
 
 Options:
-      --ignore-param <NAME>  Query parameter names to ignore in gap analysis (repeatable); the CI-passed auth token lives here, for instance
-      --check                Exit with status 1 when the traffic addresses undeclared endpoints or parameters
-      --format <FORMAT>      Output format for the finding list [default: text] [possible values: text, json, sarif, junit]
-  -h, --help                 Print help (see more with '--help')
+      --ignore-param <NAME>        Query parameter names to ignore in gap analysis (repeatable); the CI-passed auth token lives here, for instance
+      --check                      Exit with status 1 when the traffic addresses undeclared endpoints or parameters, or recorded responses break the contract
+      --conformance <CONFORMANCE>  Conformance level applied to recorded cassette responses (default: `strict`) [default: strict] [possible values: strict, schema, off]
+      --strict-format              Assert JSON Schema `format` keywords when validating cassette responses
+      --format <FORMAT>            Output format for the finding list [default: text] [possible values: text, json, sarif, junit]
+  -h, --help                       Print help (see more with '--help')
 ```
 
 ## `suspect traffic har`
@@ -1286,6 +1322,7 @@ Options:
 | `suspect diff sdk` | `0`, `1`, `2` | 1: compatibility not proven; 2: input or configuration error |
 | `suspect diff routes` | `0`, `1`, `2` | 1 (`--check`): undocumented or spec-only routes; 2: no routes extracted |
 | `suspect gen docs` | `0`, `2` | 2: the spec cannot be loaded or the output written |
+| `suspect gen arazzo` | `0`, `1`, `2` | 1 (`--check`): the existing suite drifts from the generated output; 2: the spec cannot be loaded |
 | `suspect gen sdk` | `0`, `1`, `2` | 1: refused, or (`--check`) the output drifted |
 | `suspect gen stubs` | `0`, `2` | 2: the spec cannot be loaded or the output written |
 | `suspect gen contract` | `0`, `1`, `2` | 1 (`--check`): the package drifted |

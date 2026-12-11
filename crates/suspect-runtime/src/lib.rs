@@ -130,6 +130,9 @@ pub struct Schemas {
     map: BTreeMap<String, serde_json::Value>,
     /// The dialect every schema of the contract is written in.
     dialect: Dialect,
+    /// When `true`, JSON Schema `format` keywords are asserted (`uuid`,
+    /// `email`, `date-time`, `uri`, `ipv4`, `ipv6`, etc.).
+    format_assertion: bool,
 }
 
 impl Schemas {
@@ -148,6 +151,7 @@ impl Schemas {
                 .map(|(name, value)| (name.clone(), value.clone()))
                 .collect(),
             dialect: Dialect::default(),
+            format_assertion: false,
         }
     }
 
@@ -168,6 +172,20 @@ impl Schemas {
     pub fn with_dialect(mut self, dialect: Dialect) -> Self {
         self.dialect = dialect;
         self
+    }
+
+    /// Enables or disables JSON Schema `format` assertion (`uuid`, `email`,
+    /// `date-time`, `uri`, `ipv4`, `ipv6`, etc.).
+    #[must_use]
+    pub fn with_format_assertion(mut self, enabled: bool) -> Self {
+        self.format_assertion = enabled;
+        self
+    }
+
+    /// Whether JSON Schema `format` keywords are asserted.
+    #[must_use]
+    pub fn format_assertion(&self) -> bool {
+        self.format_assertion
     }
 
     /// The dialect the schemas are written in.
@@ -248,7 +266,8 @@ impl Schemas {
             )];
         };
         let wrapper = wrapper.to_string().into_bytes();
-        let config = budget(wrapper.len());
+        let mut config = budget(wrapper.len());
+        config.format_assertion = self.format_assertion;
         let document = suspect_low::LowDoc::parse(uri, suspect_source::Source::from_vec(wrapper));
         if !document.syntax_errors().is_empty() {
             return vec![Violation::new(
@@ -422,26 +441,28 @@ mod tests {
                         location: ParamIn::Path,
                         required: true,
                         schema: Some(serde_json::json!({"type": "string"})),
+                        ..Default::default()
                     },
                     IrParameter {
                         name: "limit".to_owned(),
                         location: ParamIn::Query,
                         required: true,
                         schema: Some(serde_json::json!({"type": "integer"})),
+                        ..Default::default()
                     },
                     IrParameter {
                         name: "trace".to_owned(),
                         location: ParamIn::Header,
                         required: false,
                         schema: Some(serde_json::json!({"type": "boolean"})),
+                        ..Default::default()
                     },
                 ],
-                body_schema: None,
                 responses: vec![IrResponse {
                     description: Some("ok".to_owned()),
                     ..json_response(200, "Pet")
                 }],
-                unresolved: Vec::new(),
+                ..Default::default()
             }],
             schemas: vec![suspect_ir::IrSchema {
                 name: "Pet".to_owned(),

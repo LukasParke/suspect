@@ -254,6 +254,9 @@ pub enum DiffCmd {
 pub enum GenCmd {
     /// Generate API reference docs (HTML, Markdown, or a SvelteKit site).
     Docs(commands::docs_gen_cmd::DocsGenArgs),
+    /// Generate an executable Arazzo 1.0.1 contract test suite from an OpenAPI
+    /// description (using OpenAPI Links and CRUD resource lifecycles).
+    Arazzo(commands::arazzo_gen::ArazzoGenArgs),
     /// Generate a native SDK package from an OpenAPI document.
     Sdk(commands::codegen_cmd::CodegenArgs),
     /// Generate typed server stubs from an OpenAPI document.
@@ -385,6 +388,23 @@ pub enum TestCmd {
         /// to (default: `test.conformance`, else `strict`).
         #[arg(long, value_enum, value_name = "LEVEL")]
         conformance: Option<ConformanceLevel>,
+        /// Also validate every outbound HTTP request against its declared
+        /// OpenAPI parameters and request body schema.
+        #[arg(long)]
+        check_requests: bool,
+        /// Assert JSON Schema `format` keywords (`uuid`, `email`, `date-time`,
+        /// `uri`, `ipv4`, `ipv6`) during contract validation.
+        #[arg(long)]
+        strict_format: bool,
+        /// Print an OpenAPI operation and declared-response coverage summary.
+        #[arg(long)]
+        coverage: bool,
+        /// Write the machine-readable JSON contract coverage report here.
+        #[arg(long, value_name = "FILE")]
+        coverage_file: Option<PathBuf>,
+        /// Fail (exit 1) when operation coverage is below this percentage (`0..=100`).
+        #[arg(long, value_name = "PCT")]
+        min_coverage: Option<f64>,
         /// JSON and JUnit report files.
         #[command(flatten)]
         report_files: ReportFiles,
@@ -405,10 +425,16 @@ pub enum TestCmd {
         /// Print the generated sequences as JSON instead of running them.
         #[arg(long)]
         emit: bool,
+        /// Print an executable Arazzo 1.0.1 workflow suite instead of running.
+        #[arg(long, conflicts_with = "emit")]
+        emit_arazzo: bool,
         /// How much of the declared response contract each reply is held
         /// to (default: `test.conformance`, else `strict`).
         #[arg(long, value_enum, value_name = "LEVEL")]
         conformance: Option<ConformanceLevel>,
+        /// Assert JSON Schema `format` keywords during contract validation.
+        #[arg(long)]
+        strict_format: bool,
         /// JSON and JUnit report files.
         #[command(flatten)]
         report_files: ReportFiles,
@@ -428,6 +454,9 @@ pub enum TestCmd {
         /// Run only operations whose operationId contains this substring.
         #[arg(long)]
         filter: Option<String>,
+        /// Credentials file for operations declaring security schemes.
+        #[arg(long, value_name = "FILE")]
+        credentials: Option<PathBuf>,
         /// Append the run summary to this journal file.
         #[arg(long, value_name = "FILE")]
         journal: Option<PathBuf>,
@@ -445,6 +474,23 @@ pub enum TestCmd {
         /// to (default: `test.conformance`, else `strict`).
         #[arg(long, value_enum, value_name = "LEVEL")]
         conformance: Option<ConformanceLevel>,
+        /// Assert JSON Schema `format` keywords during contract validation.
+        #[arg(long)]
+        strict_format: bool,
+        /// Send an unauthenticated request to every secured operation and fail
+        /// if the server returns 2xx or 5xx instead of rejecting it.
+        #[arg(long)]
+        negative_auth: bool,
+        /// Send protocol-level negative probes (malformed JSON, wrong
+        /// Content-Type, unexpected extra property) to body-bearing operations.
+        #[arg(long)]
+        protocol_probes: bool,
+        /// Print an OpenAPI operation and declared-response coverage summary.
+        #[arg(long)]
+        coverage: bool,
+        /// Write the machine-readable JSON contract coverage report here.
+        #[arg(long, value_name = "FILE")]
+        coverage_file: Option<PathBuf>,
         /// JSON and JUnit report files.
         #[command(flatten)]
         report_files: ReportFiles,
@@ -543,9 +589,16 @@ pub enum TrafficCmd {
         #[arg(long = "ignore-param", value_name = "NAME")]
         ignore_param: Vec<String>,
         /// Exit with status 1 when the traffic addresses undeclared
-        /// endpoints or parameters.
+        /// endpoints or parameters, or recorded responses break the contract.
         #[arg(long)]
         check: bool,
+        /// Conformance level applied to recorded cassette responses
+        /// (default: `strict`).
+        #[arg(long, value_enum, default_value_t = ConformanceLevel::Strict)]
+        conformance: ConformanceLevel,
+        /// Assert JSON Schema `format` keywords when validating cassette responses.
+        #[arg(long)]
+        strict_format: bool,
         /// Output format for the drift report.
         #[command(flatten)]
         findings: Findings,
@@ -818,6 +871,7 @@ fn gen_cmd(cmd: GenCmd) -> anyhow::Result<i32> {
         GenCmd::Sdk(args) => commands::codegen_cmd::codegen(args),
         GenCmd::Stubs(args) => commands::stubs::stubs(&args),
         GenCmd::Contract(args) => commands::contract::contract(&args),
+        GenCmd::Arazzo(args) => commands::arazzo_gen::arazzo_gen(&args),
         GenCmd::Terraform(args) => commands::terraform_cmd::generate(args),
         GenCmd::Cli(args) => {
             commands::application_cmd::generate(commands::application_cmd::Target::Cli, args)
@@ -885,6 +939,11 @@ fn test_cmd(cmd: TestCmd) -> anyhow::Result<i32> {
             journal,
             inputs_file,
             conformance,
+            check_requests,
+            strict_format,
+            coverage,
+            coverage_file,
+            min_coverage,
             report_files,
         } => {
             // Settings resolve from the first document's directory: one
@@ -903,6 +962,11 @@ fn test_cmd(cmd: TestCmd) -> anyhow::Result<i32> {
                     credentials: test.credentials.as_deref(),
                     journal: journal.as_deref(),
                     conformance: commands::conformance(&test.conformance),
+                    check_requests,
+                    strict_format,
+                    coverage,
+                    coverage_file: coverage_file.as_deref(),
+                    min_coverage,
                 },
                 &report_files,
             )
@@ -912,7 +976,9 @@ fn test_cmd(cmd: TestCmd) -> anyhow::Result<i32> {
             base_url,
             filter,
             emit,
+            emit_arazzo,
             conformance,
+            strict_format,
             report_files,
         } => {
             let test = test_settings(&spec, base_url, None, None, conformance)?;
@@ -921,6 +987,8 @@ fn test_cmd(cmd: TestCmd) -> anyhow::Result<i32> {
                 &test.base_url,
                 filter.as_deref(),
                 emit,
+                emit_arazzo,
+                strict_format,
                 commands::conformance(&test.conformance),
                 &report_files,
             )
@@ -930,24 +998,36 @@ fn test_cmd(cmd: TestCmd) -> anyhow::Result<i32> {
             base_url,
             runs,
             filter,
+            credentials,
             journal,
             evolved,
             rounds,
             per_round,
             conformance,
+            strict_format,
+            negative_auth,
+            protocol_probes,
+            coverage,
+            coverage_file,
             report_files,
         } => {
-            let test = test_settings(&spec, base_url, None, None, conformance)?;
+            let test = test_settings(&spec, base_url, credentials, None, conformance)?;
             commands::fuzz::fuzz(
                 &spec,
                 &test.base_url,
                 runs,
                 filter.as_deref(),
+                test.credentials.as_deref(),
                 journal.as_deref(),
                 evolved,
                 rounds,
                 per_round,
                 commands::conformance(&test.conformance),
+                strict_format,
+                negative_auth,
+                protocol_probes,
+                coverage,
+                coverage_file.as_deref(),
                 &report_files,
             )
         }
@@ -1021,8 +1101,18 @@ fn traffic_cmd(cmd: TrafficCmd) -> anyhow::Result<i32> {
             traffic,
             ignore_param,
             check,
+            conformance,
+            strict_format,
             findings,
-        } => commands::drift::drift(&spec, &traffic, &ignore_param, check, findings.format),
+        } => commands::drift::drift(
+            &spec,
+            &traffic,
+            &ignore_param,
+            check,
+            commands::conformance(conformance.name()),
+            strict_format,
+            findings.format,
+        ),
         TrafficCmd::Har { traffic, output } => commands::har::har(&traffic, output.as_deref()),
     }
 }

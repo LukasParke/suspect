@@ -36,8 +36,10 @@
 //!
 //! [Arazzo 1.0]: https://spec.openapis.org/arazzo/v1.0.0
 
+pub mod arazzo_gen;
 pub mod auth;
 pub mod condition;
+pub mod coverage;
 pub mod duration;
 pub mod evolved_fuzz;
 pub mod exec;
@@ -59,16 +61,18 @@ mod workflow_tests;
 
 pub use suspect_runtime::{Conformance, Schemas};
 
+pub use coverage::{CoverageReport, CoverageTracker, OperationCoverage, TeeObserver};
 pub use exec::{
     ErrorClass, EventObserver, ExecObserver, HttpClient, HttpRequest, HttpResponse, InputMap,
     NullObserver, RunAuth, RunOpts, RunSummary, StepCx, StepSample, StepVerdict, TestEvent,
-    ThinkPolicy, TransportError, VuId, WfOutcome, run_plan, run_plan_observed, run_plan_with,
-    run_plan_with_auth, run_plan_with_auth_and_messages, run_plan_with_broker,
-    run_plan_with_messages, run_workflow, run_workflow_owned,
+    ThinkPolicy, TransportError, VuId, WfOutcome, run_plan, run_plan_observed,
+    run_plan_observed_with_broker, run_plan_with, run_plan_with_auth,
+    run_plan_with_auth_and_messages, run_plan_with_broker, run_plan_with_messages, run_workflow,
+    run_workflow_owned,
 };
 pub use messaging::{FileBroker, LoopbackBroker, Message, MessageError, MessageTransport};
 pub use plan::{
     ActionKind, ActionPlan, Comparison, CompileError, CriterionKind, CriterionPlan, Expected,
     MessageDirection, MessageStep, OpKey, Plan, StepParam, StepPlan, ThinkSpec, WfPlan,
-    WorkflowStepRef, compile_plan, dependency_waves,
+    WorkflowCall, WorkflowStepRef, compile_plan, dependency_waves,
 };

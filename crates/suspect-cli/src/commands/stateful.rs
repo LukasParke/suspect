@@ -20,11 +20,14 @@ use suspect_test::stateful;
 ///
 /// # Errors
 /// Workspace loading and IR compilation failures.
+#[allow(clippy::too_many_arguments)]
 pub fn stateful(
     spec: &Path,
     base_url: &str,
     filter: Option<&str>,
     emit: bool,
+    emit_arazzo: bool,
+    strict_format: bool,
     conformance: suspect_test::Conformance,
     report_files: &crate::ReportFiles,
 ) -> anyhow::Result<i32> {
@@ -34,6 +37,29 @@ pub fn stateful(
         .ok_or_else(|| anyhow::anyhow!("spec document not loaded: {uri}"))?;
     let ir = suspect_ir::IrSpec::from_workspace(&ws, &uri)
         .map_err(|e| anyhow::anyhow!("IR compilation failed: {e}"))?;
+
+    if emit_arazzo {
+        let source_name = spec
+            .file_stem()
+            .map(|s| s.to_string_lossy().replace('.', "_"))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "api".to_owned());
+        let source_url = spec
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| spec.display().to_string());
+        let yaml = suspect_test::arazzo_gen::generate_arazzo_yaml(
+            &ir,
+            &suspect_test::arazzo_gen::ArazzoGenOpts {
+                source_name,
+                source_url,
+                title: None,
+            },
+        );
+        print!("{yaml}");
+        return Ok(0);
+    }
+
     let mut sequences = stateful::generate_sequences(&ir);
     if sequences.is_empty() {
         eprintln!(
@@ -63,7 +89,7 @@ pub fn stateful(
     let started = std::time::Instant::now();
     let rt = tokio::runtime::Runtime::new()?;
     let http = super::http::LiveTransport::new(std::time::Duration::from_secs(30))?;
-    let schemas = suspect_test::Schemas::from_spec(&ir);
+    let schemas = suspect_test::Schemas::from_spec(&ir).with_format_assertion(strict_format);
     let contract = stateful::SequenceContract {
         spec: &ir,
         schemas: &schemas,

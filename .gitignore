@@ -12,4 +12,9 @@ __pycache__/
 .suspect-cache/
 crates/suspect-cli/target/
 editors/zed/target/
+site/.svelte-kit/
+site/build/
+site/src/lib/generated/
+site/static/images/
+site/static/sitemap.xml
 *.log

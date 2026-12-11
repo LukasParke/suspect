@@ -35,6 +35,26 @@ pub(crate) fn arazzo_rules() -> Vec<Rule> {
     let f = FamilySet::ARAZZO;
     vec![
         Rule::new(
+            "arazzo-info-description",
+            "Arazzo `info` object should have a `description`.",
+            Severity::Hint,
+            f,
+            &["$.info"],
+            Function::Defined {
+                property: "description".into(),
+            },
+        ),
+        Rule::new(
+            "arazzo-workflow-summary",
+            "Every Arazzo workflow should have a `summary`.",
+            Severity::Hint,
+            f,
+            &["$.workflows.*"],
+            Function::Defined {
+                property: "summary".into(),
+            },
+        ),
+        Rule::new(
             "arazzo-workflow-description",
             "Every Arazzo workflow should have a `description`.",
             Severity::Hint,
@@ -45,13 +65,28 @@ pub(crate) fn arazzo_rules() -> Vec<Rule> {
             },
         ),
         Rule::new(
+            "arazzo-step-description",
+            "Every Arazzo step should have a `description`.",
+            Severity::Hint,
+            f,
+            &["$.workflows.*.steps.*"],
+            Function::Defined {
+                property: "description".into(),
+            },
+        ),
+        Rule::new(
             "arazzo-step-operation",
-            "Every Arazzo step must target exactly one of `operationId` or `operationPath`.",
+            "Every Arazzo step must target exactly one of `operationId`, `operationPath`, `workflowId`, or `channelPath`.",
             Severity::Error,
             f,
             &["$.workflows.*.steps.*"],
             Function::Xor {
-                properties: vec!["operationId".into(), "operationPath".into()],
+                properties: vec![
+                    "operationId".into(),
+                    "operationPath".into(),
+                    "workflowId".into(),
+                    "channelPath".into(),
+                ],
             },
         ),
     ]

@@ -16,6 +16,7 @@ fn ptr(tokens: &[&str]) -> Pointer {
 fn parse_grammar_table() {
     let cases: &[(&str, Rex)] = &[
         ("$method", Rex::Method),
+        ("$url", Rex::Url),
         ("$statusCode", Rex::StatusCode),
         (
             "$request.header.X-Request-Id",
@@ -150,8 +151,6 @@ fn text_passthrough_parse() {
 #[test]
 fn parse_errors() {
     let bad = [
-        // `$url` has no Rex representation.
-        "$url",
         // Unknown expression / top-level segment.
         "$foo.bar",
         "$statuscode",
@@ -224,11 +223,19 @@ static DESCRIPTIONS: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
 const REQ_BODY: &str = r#"{"pet": {"name": {"first": "Rex"}, "tags/a": ["dog"]}}"#;
 const RESP_BODY: &str = r#"{"created": true, "id": 42}"#;
 
+static REQ_QUERY: LazyLock<Vec<(String, String)>> =
+    LazyLock::new(|| vec![("limit".to_owned(), "25".to_owned())]);
+static REQ_PATH: LazyLock<Vec<(String, String)>> =
+    LazyLock::new(|| vec![("petId".to_owned(), "pet_42".to_owned())]);
+
 fn fixture_ctx<'a>(request_body: &'a str, response_body: &'a str) -> RexCtx<'a> {
     RexCtx::default()
         .method("POST")
+        .url("https://api.example.com/pets/pet_42?limit=25")
         .status(201)
         .request_headers(REQ_HEADERS.as_slice())
+        .request_query(REQ_QUERY.as_slice())
+        .request_path(REQ_PATH.as_slice())
         .response_headers(RESP_HEADERS.as_slice())
         .request_body(request_body)
         .response_body(response_body)
@@ -238,11 +245,17 @@ fn fixture_ctx<'a>(request_body: &'a str, response_body: &'a str) -> RexCtx<'a> 
 }
 
 #[test]
-fn eval_method_and_status() {
+fn eval_method_url_and_status() {
     let ctx = fixture_ctx(REQ_BODY, RESP_BODY);
     assert_eq!(
         eval_rex(&parse_rex("$method").unwrap(), &ctx),
         Some(serde_json::json!("POST"))
+    );
+    assert_eq!(
+        eval_rex(&parse_rex("$url").unwrap(), &ctx),
+        Some(serde_json::json!(
+            "https://api.example.com/pets/pet_42?limit=25"
+        ))
     );
     assert_eq!(
         eval_rex(&parse_rex("$statusCode").unwrap(), &ctx),
@@ -306,14 +319,25 @@ fn eval_non_json_body_is_none() {
 }
 
 #[test]
-fn eval_query_and_path_parts_have_no_context_source_yet() {
+fn eval_query_and_path_parts() {
     let ctx = fixture_ctx(REQ_BODY, RESP_BODY);
     assert_eq!(
         eval_rex(&parse_rex("$request.query.limit").unwrap(), &ctx),
-        None
+        Some(serde_json::json!("25"))
     );
     assert_eq!(
         eval_rex(&parse_rex("$request.path.petId").unwrap(), &ctx),
+        Some(serde_json::json!("pet_42"))
+    );
+    assert_eq!(
+        eval_rex(&parse_rex("$request.query.missing").unwrap(), &ctx),
+        None
+    );
+    // Empty default context yields None for url, query, and path.
+    let empty = RexCtx::default();
+    assert_eq!(eval_rex(&parse_rex("$url").unwrap(), &empty), None);
+    assert_eq!(
+        eval_rex(&parse_rex("$request.query.limit").unwrap(), &empty),
         None
     );
 }

@@ -140,6 +140,11 @@ pub const DOCUMENTED: &[(&str, &[Exit], &str)] = &[
         "2: the spec cannot be loaded or the output written",
     ),
     (
+        "gen arazzo",
+        &[Clean, Findings, Usage],
+        "1 (`--check`): the existing suite drifts from the generated output; 2: the spec cannot be loaded",
+    ),
+    (
         "gen sdk",
         &[Clean, Findings, Usage],
         "1: refused, or (`--check`) the output drifted",

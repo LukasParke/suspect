@@ -12,7 +12,7 @@
 
 use serde_json::Value;
 
-/// The six mutation kinds cycled per field, in application order.
+/// The twelve mutation kinds cycled per field, in application order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MutantKind {
     /// Value whose JSON type differs from the schema type.
@@ -27,16 +27,35 @@ pub enum MutantKind {
     UnicodeBomb,
     /// JSON `null` where the field is declared required.
     NullRequired,
+    /// Value just below `minimum`/`exclusiveMinimum`/`minLength`/`minItems`.
+    BoundaryLow,
+    /// Value just above `maximum`/`exclusiveMaximum`/`maxLength`/`maxItems`.
+    BoundaryHigh,
+    /// Value guaranteed not to appear in the schema's `enum`.
+    InvalidEnum,
+    /// Value violating the schema's declared `format` (`uuid`, `email`,
+    /// `date-time`, `date`, `uri`, `ipv4`, `ipv6`).
+    InvalidFormat,
+    /// Omits the targeted field from the payload or query/header set.
+    MissingRequired,
+    /// Benign parser/path/SQL/HTML probe string to surface unhandled 5xx crashes.
+    InjectionProbe,
 }
 
 /// All [`MutantKind`] variants in cycle order.
-pub const MUTANT_KINDS: [MutantKind; 6] = [
+pub const MUTANT_KINDS: [MutantKind; 12] = [
     MutantKind::WrongType,
     MutantKind::Empty,
     MutantKind::Oversize,
     MutantKind::Negative,
     MutantKind::UnicodeBomb,
     MutantKind::NullRequired,
+    MutantKind::BoundaryLow,
+    MutantKind::BoundaryHigh,
+    MutantKind::InvalidEnum,
+    MutantKind::InvalidFormat,
+    MutantKind::MissingRequired,
+    MutantKind::InjectionProbe,
 ];
 
 impl MutantKind {
@@ -50,6 +69,12 @@ impl MutantKind {
             Self::Negative => "negative",
             Self::UnicodeBomb => "unicode-bomb",
             Self::NullRequired => "null-required",
+            Self::BoundaryLow => "boundary-low",
+            Self::BoundaryHigh => "boundary-high",
+            Self::InvalidEnum => "invalid-enum",
+            Self::InvalidFormat => "invalid-format",
+            Self::MissingRequired => "missing-required",
+            Self::InjectionProbe => "injection-probe",
         }
     }
 }
@@ -191,6 +216,69 @@ pub fn mutant_value(schema: &Value, kind: MutantKind) -> Value {
         MutantKind::Negative => Value::from(-1),
         MutantKind::UnicodeBomb => Value::String("\u{1F9CA}".repeat(64)),
         MutantKind::NullRequired => Value::Null,
+        MutantKind::BoundaryLow => match schema_type(schema) {
+            "integer" => {
+                let min = schema
+                    .get("minimum")
+                    .and_then(Value::as_i64)
+                    .or_else(|| schema.get("exclusiveMinimum").and_then(Value::as_i64));
+                Value::from(min.map_or(i64::MIN, |m| m.saturating_sub(1)))
+            }
+            "number" => {
+                let min = schema
+                    .get("minimum")
+                    .and_then(Value::as_f64)
+                    .or_else(|| schema.get("exclusiveMinimum").and_then(Value::as_f64));
+                serde_json::json!(min.map_or(-1e12, |m| m - 1.0))
+            }
+            "string" => {
+                let min_len = schema.get("minLength").and_then(Value::as_u64).unwrap_or(0) as usize;
+                Value::String("a".repeat(min_len.saturating_sub(1)))
+            }
+            _ => Value::String(String::new()),
+        },
+        MutantKind::BoundaryHigh => match schema_type(schema) {
+            "integer" => {
+                let max = schema
+                    .get("maximum")
+                    .and_then(Value::as_i64)
+                    .or_else(|| schema.get("exclusiveMaximum").and_then(Value::as_i64));
+                Value::from(max.map_or(i64::MAX, |m| m.saturating_add(1)))
+            }
+            "number" => {
+                let max = schema
+                    .get("maximum")
+                    .and_then(Value::as_f64)
+                    .or_else(|| schema.get("exclusiveMaximum").and_then(Value::as_f64));
+                serde_json::json!(max.map_or(1e12, |m| m + 1.0))
+            }
+            "string" => {
+                let max_len = schema
+                    .get("maxLength")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(128)
+                    .min(2048) as usize;
+                Value::String("x".repeat(max_len + 1))
+            }
+            _ => Value::from(i64::MAX),
+        },
+        MutantKind::InvalidEnum => match schema_type(schema) {
+            "integer" | "number" => Value::from(999_999_937),
+            "boolean" => Value::String("not-a-bool".into()),
+            _ => Value::String("__suspect_invalid_enum__".into()),
+        },
+        MutantKind::InvalidFormat => match schema.get("format").and_then(Value::as_str) {
+            Some("uuid") => Value::String("not-a-valid-uuid".into()),
+            Some("email" | "idn-email") => Value::String("missing-at-sign.invalid".into()),
+            Some("date-time") => Value::String("2026-99-99T99:99:99Z".into()),
+            Some("date") => Value::String("9999-99-99".into()),
+            Some("uri" | "url" | "uri-reference") => Value::String("://bad uri".into()),
+            Some("ipv4") => Value::String("999.999.999.999".into()),
+            Some("ipv6") => Value::String("gggg::zzzz".into()),
+            _ => Value::String("invalid-format-value\0".into()),
+        },
+        MutantKind::MissingRequired => Value::Null,
+        MutantKind::InjectionProbe => Value::String("' OR '1'='1' -- <script>../etc/passwd".into()),
     }
 }
 
@@ -203,8 +291,8 @@ pub fn default_value(schema: &Value, field_name: &str) -> Value {
 }
 
 /// Generates `runs` mutants cycling deterministically through
-/// `(fields[i % n], MUTANT_KINDS[i / n % 6])`. Returns an empty vector when
-/// `fields` is empty.
+/// `(fields[i % n], MUTANT_KINDS[i / n % MUTANT_KINDS.len()])`. Returns an
+/// empty vector when `fields` is empty.
 #[must_use]
 pub fn generate_mutants(fields: &[ScalarField], runs: usize) -> Vec<Mutant> {
     if fields.is_empty() {
@@ -227,12 +315,15 @@ pub fn generate_mutants(fields: &[ScalarField], runs: usize) -> Vec<Mutant> {
 /// Builds a complete payload object for one run: every field of `fields`
 /// gets its benign default except the mutated field, which receives
 /// [`Mutant::value`] at its pointer (one nesting level supported). A
-/// null-valued mutant is inserted verbatim — sending `null` *is* the
-/// mutation under test.
+/// [`MutantKind::MissingRequired`] mutant omits the targeted field instead of
+/// setting it; a [`MutantKind::NullRequired`] mutant inserts `null` verbatim.
 #[must_use]
 pub fn payload(fields: &[ScalarField], mutant: &Mutant) -> Value {
     let mut root = serde_json::Map::new();
     for f in fields {
+        if f.name == mutant.field && mutant.kind == MutantKind::MissingRequired {
+            continue;
+        }
         let mut segments = f.name.split('/').filter(|s| !s.is_empty());
         let Some(top) = segments.next() else { continue };
         let v = if f.name == mutant.field {

@@ -209,12 +209,14 @@ fn check_headers(
             Some(raw) => {
                 if let Some(schema) = &expected.schema {
                     let before = out.len();
-                    crate::request::check_scalar(
+                    crate::request::check_serialized_value(
                         raw,
                         schema,
                         schemas,
                         &pointer,
                         Direction::Response,
+                        expected.style.as_deref().unwrap_or("simple"),
+                        expected.explode.unwrap_or(false),
                         out,
                     );
                     for violation in &mut out[before..] {
@@ -306,8 +308,9 @@ fn check_body(
     let Some(name) = &media.schema else {
         return Coverage::Declared;
     };
+    let form = actual.as_deref() == Some("application/x-www-form-urlencoded");
     let json = assumed_json || actual.as_deref().is_some_and(is_json_media_type);
-    if !json {
+    if !json && !form {
         return Coverage::Declared;
     }
     // No body is not the JSON value `null`: a schema that admits `null`
@@ -322,6 +325,10 @@ fn check_body(
             "",
         ));
         return Coverage::Declared;
+    }
+    if form {
+        crate::request::validate_form_body(name, schemas, reply.body, Direction::Response, out);
+        return Coverage::Schema;
     }
     match serde_json::from_slice::<serde_json::Value>(reply.body).ok() {
         None => out.push(Violation::new("the response body is not valid JSON", "")),
@@ -871,5 +878,101 @@ components:
             assert_eq!(Conformance::parse(level.as_str()), Some(level));
         }
         assert_eq!(Conformance::parse("loose"), None);
+    }
+
+    #[test]
+    fn format_assertion_checks_formats_on_response_bodies() {
+        let spec = spec_of(
+            r##"
+openapi: 3.1.0
+info: { title: Formats, version: "1" }
+paths:
+  /user:
+    get:
+      operationId: getUser
+      responses:
+        '200':
+          description: ok
+          headers:
+            X-Scopes:
+              schema: { type: array, items: { type: string, enum: [read, write] } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, email]
+                properties:
+                  id: { type: string, format: uuid }
+                  email: { type: string, format: email }
+"##,
+        );
+        let operation = spec.operation(OpSelector::Id("getUser")).unwrap();
+        let headers = vec![
+            ("Content-Type".to_owned(), "application/json".to_owned()),
+            ("X-Scopes".to_owned(), "read,write".to_owned()),
+        ];
+        // Default (annotation-only): invalid uuid/email does not fail.
+        let default_schemas = Schemas::from_spec(&spec);
+        let loose = check_response(
+            &operation.responses,
+            &default_schemas,
+            Reply {
+                method: "GET",
+                status: 200,
+                headers: &headers,
+                body: br#"{"id": "not-a-uuid", "email": "nope"}"#,
+            },
+            Conformance::Strict,
+        );
+        assert!(loose.conforms(), "{:?}", loose.violations);
+
+        // With format_assertion enabled: invalid uuid and email both fail.
+        let strict_schemas = default_schemas.with_format_assertion(true);
+        let strict = check_response(
+            &operation.responses,
+            &strict_schemas,
+            Reply {
+                method: "GET",
+                status: 200,
+                headers: &headers,
+                body: br#"{"id": "not-a-uuid", "email": "nope"}"#,
+            },
+            Conformance::Strict,
+        );
+        assert_eq!(strict.violations.len(), 2, "{:?}", strict.violations);
+
+        // Valid uuid + email + valid array header passes; bad array header fails.
+        let good = check_response(
+            &operation.responses,
+            &strict_schemas,
+            Reply {
+                method: "GET",
+                status: 200,
+                headers: &headers,
+                body:
+                    br#"{"id": "550e8400-e29b-41d4-a716-446655440000", "email": "ada@example.com"}"#,
+            },
+            Conformance::Strict,
+        );
+        assert!(good.conforms(), "{:?}", good.violations);
+
+        let bad_header = vec![
+            ("Content-Type".to_owned(), "application/json".to_owned()),
+            ("X-Scopes".to_owned(), "read,admin".to_owned()),
+        ];
+        let hdr_check = check_response(
+            &operation.responses,
+            &strict_schemas,
+            Reply {
+                method: "GET",
+                status: 200,
+                headers: &bad_header,
+                body:
+                    br#"{"id": "550e8400-e29b-41d4-a716-446655440000", "email": "ada@example.com"}"#,
+            },
+            Conformance::Strict,
+        );
+        assert_eq!(hdr_check.violations.len(), 1, "{:?}", hdr_check.violations);
+        assert_eq!(hdr_check.violations[0].kind, ViolationKind::Header);
     }
 }

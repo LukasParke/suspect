@@ -752,6 +752,52 @@ components:
     );
 }
 
+#[test]
+fn subworkflow_step_validation_and_cycles() {
+    let valid = parse_yaml(
+        "arazzo: 1.0.1\ninfo: {title: t, version: '1'}\nsourceDescriptions:\n  - {name: api, url: openapi.yaml}\nworkflows:\n  - workflowId: auth\n    steps:\n      - stepId: login\n        operationId: login\n  - workflowId: main\n    steps:\n      - stepId: do-auth\n        workflowId: auth\n",
+    );
+    let parsed = ArazzoDoc::new(&valid);
+    assert!(validate_arazzo(&parsed).is_empty());
+
+    let missing = parse_yaml(
+        "arazzo: 1.0.1\ninfo: {title: t, version: '1'}\nsourceDescriptions:\n  - {name: api, url: openapi.yaml}\nworkflows:\n  - workflowId: main\n    steps:\n      - stepId: do-auth\n        workflowId: ghost\n",
+    );
+    let codes: Vec<&str> = validate_arazzo(&ArazzoDoc::new(&missing))
+        .iter()
+        .map(|d| d.code)
+        .collect();
+    assert!(codes.contains(&"arazzo-step-unknown-workflow"), "{codes:?}");
+
+    let cycle = parse_yaml(
+        "arazzo: 1.0.1\ninfo: {title: t, version: '1'}\nsourceDescriptions:\n  - {name: api, url: openapi.yaml}\nworkflows:\n  - workflowId: a\n    steps:\n      - stepId: call-b\n        workflowId: b\n  - workflowId: b\n    steps:\n      - stepId: call-a\n        workflowId: a\n",
+    );
+    let codes: Vec<&str> = validate_arazzo(&ArazzoDoc::new(&cycle))
+        .iter()
+        .map(|d| d.code)
+        .collect();
+    assert!(codes.contains(&"arazzo-workflow-call-cycle"), "{codes:?}");
+}
+
+#[test]
+fn reusable_component_refs_are_validated() {
+    let doc = parse_yaml(
+        "arazzo: 1.0.1\ninfo: {title: t, version: '1'}\nsourceDescriptions:\n  - {name: api, url: openapi.yaml}\ncomponents:\n  parameters:\n    pageLimit:\n      name: limit\n      in: query\n      value: 10\nworkflows:\n  - workflowId: main\n    steps:\n      - stepId: s1\n        operationId: listPets\n        parameters:\n          - reference: $components.parameters.pageLimit\n          - reference: $components.parameters.missing\n        onFailure:\n          - reference: $components.failureActions.nope\n",
+    );
+    let codes: Vec<&str> = validate_arazzo(&ArazzoDoc::new(&doc))
+        .iter()
+        .map(|d| d.code)
+        .collect();
+    assert_eq!(
+        codes
+            .iter()
+            .filter(|c| **c == "arazzo-unknown-component-ref")
+            .count(),
+        2,
+        "{codes:?}"
+    );
+}
+
 /// Diagnostics of one code for a workflow with the single step `step`.
 fn step_diagnostics(step: &str, code: &str) -> Vec<String> {
     let doc = parse_yaml(&format!(

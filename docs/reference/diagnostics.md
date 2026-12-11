@@ -105,40 +105,43 @@ Checks: [`syntax`](#syntax), [`ref`](#ref), [`validate`](#validate), [`swagger`]
 
 | Code | Default | Class | Summary | How to fix | Aliases |
 |---|---|---|---|---|---|
-| `arazzo-action-missing-type` | error | document | Action without a type |  |  |
-| `arazzo-async-fields-on-http-step` | error | document | AsyncAPI step fields on an HTTP step |  |  |
-| `arazzo-channel-on-non-asyncapi-source` | error | document | channelPath on a source that is not AsyncAPI |  |  |
-| `arazzo-criterion-missing-condition` | error | document | Criterion without a condition |  |  |
-| `arazzo-depends-on-cycle` | error | document | Workflows depend on each other in a cycle |  |  |
-| `arazzo-depends-on-unknown-step` | error | document | dependsOn names an unknown or later step |  |  |
-| `arazzo-depends-on-unknown-workflow` | error | document | dependsOn names an undeclared workflow |  |  |
-| `arazzo-duplicate-source-name` | error | document | Duplicate source description name |  |  |
-| `arazzo-duplicate-step-id` | error | document | Duplicate stepId within a workflow |  |  |
-| `arazzo-duplicate-workflow-id` | error | document | Duplicate workflowId |  |  |
-| `arazzo-forward-output-reference` | error | document | Reference to a later step's outputs without dependsOn |  |  |
-| `arazzo-goto-missing-target` | error | document | `goto` action without a workflowId or stepId |  |  |
-| `arazzo-goto-unknown-workflow` | error | document | `goto` action names an unknown workflow |  |  |
-| `arazzo-invalid-action-kind` | error | document | Step action is neither `send` nor `receive` |  |  |
-| `arazzo-invalid-condition` | error | document | Invalid criterion condition |  |  |
-| `arazzo-invalid-depends-on` | error | document | Invalid dependsOn reference |  |  |
-| `arazzo-invalid-operation-path` | error | document | Invalid operationPath expression |  |  |
-| `arazzo-invalid-target` | error | document | Parameter target is not a runtime expression |  |  |
-| `arazzo-invalid-timeout` | error | document | Step timeout is not a positive integer |  |  |
-| `arazzo-missing-info-title` | error | document | Info object without a title |  |  |
-| `arazzo-missing-source-descriptions` | error | document | Document without source descriptions |  |  |
-| `arazzo-missing-step-id` | error | document | Step without a stepId |  |  |
-| `arazzo-missing-version` | error | document | Document without an `arazzo` version |  |  |
-| `arazzo-missing-workflow-id` | error | document | Workflow without a workflowId |  |  |
-| `arazzo-output-unknown-name` | error | document | Output reference names an undeclared output |  |  |
-| `arazzo-output-unknown-step` | error | document | Output reference names an unknown step |  |  |
-| `arazzo-output-unknown-workflow` | error | document | Output reference names an unknown workflow |  |  |
-| `arazzo-parameter-incomplete` | error | document | Parameter without a name and location or target |  |  |
-| `arazzo-selector-output-unsupported` | error | document | Selector Object outputs are not executed |  |  |
-| `arazzo-self-fragment` | error | document | `$self` contains a fragment identifier |  |  |
-| `arazzo-step-missing-operation` | error | document | Step without an operation, channel or workflow target |  | `arazzo-step-operation` |
-| `arazzo-step-multiple-targets` | error | document | Step with more than one target |  | `arazzo-step-operation` |
-| `arazzo-unknown-action-type` | error | document | Unknown action type |  |  |
-| `arazzo-unsupported-version` | error | document | Arazzo version not supported |  |  |
+| `arazzo-action-missing-type` | error | document | Action without a type | Add `type: end`, `type: goto`, or `type: retry` to the action. |  |
+| `arazzo-async-fields-on-http-step` | error | document | AsyncAPI step fields on an HTTP step | Remove `action`/`correlationId` from HTTP steps or target an AsyncAPI `channelPath`. |  |
+| `arazzo-channel-on-non-asyncapi-source` | error | document | channelPath on a source that is not AsyncAPI | Point `channelPath` at a `sourceDescriptions` entry with `type: asyncapi`. |  |
+| `arazzo-criterion-missing-condition` | error | document | Criterion without a condition | Add a `condition` expression to every entry in `successCriteria` and action `criteria`. |  |
+| `arazzo-depends-on-cycle` | error | document | Workflows depend on each other in a cycle | Remove the circular `dependsOn` edge between workflows. |  |
+| `arazzo-depends-on-unknown-step` | error | document | dependsOn names an unknown or later step | Reference an earlier step in the same workflow or a step in a prerequisite workflow. |  |
+| `arazzo-depends-on-unknown-workflow` | error | document | dependsOn names an undeclared workflow | Reference a `workflowId` defined in this document. |  |
+| `arazzo-duplicate-source-name` | error | document | Duplicate source description name | Give every `sourceDescriptions` entry a unique `name`. |  |
+| `arazzo-duplicate-step-id` | error | document | Duplicate stepId within a workflow | Give every step in a workflow its own distinct `stepId`. |  |
+| `arazzo-duplicate-workflow-id` | error | document | Duplicate workflowId | Rename one of the conflicting `workflowId` values so every workflow id is unique. |  |
+| `arazzo-forward-output-reference` | error | document | Reference to a later step's outputs without dependsOn | Reorder the steps or declare `dependsOn` so the producer runs first. |  |
+| `arazzo-goto-missing-target` | error | document | `goto` action without a workflowId or stepId | Set `stepId` or `workflowId` on the `goto` action. |  |
+| `arazzo-goto-unknown-workflow` | error | document | `goto` or `retry` action names an unknown workflow | Reference a `workflowId` declared in `workflows`. |  |
+| `arazzo-invalid-action-kind` | error | document | Step action is neither `send` nor `receive` | Set AsyncAPI step `action` to `send` or `receive`. |  |
+| `arazzo-invalid-condition` | error | document | Invalid criterion condition | Fix the condition expression or JSON pointer syntax (use `$response.body#/field`, not dotted paths). |  |
+| `arazzo-invalid-depends-on` | error | document | Invalid dependsOn reference | Use a step id, workflow id, or `$workflows.<workflowId>.steps.<stepId>`. |  |
+| `arazzo-invalid-operation-path` | error | document | Invalid operationPath expression | Write `operationPath` as `{$sourceDescriptions.<name>.url}#/paths/<escaped-path>/<method>`. |  |
+| `arazzo-invalid-target` | error | document | Parameter target is not a runtime expression | Start parameter `target` with `$` (for example `$inputs.petId`). |  |
+| `arazzo-invalid-timeout` | error | document | Step timeout is not a positive integer | Set `timeout` to a positive integer number of milliseconds. |  |
+| `arazzo-missing-info-title` | error | document | Info object without a title | Add `title` under the root `info` object. |  |
+| `arazzo-missing-source-descriptions` | error | document | Document without source descriptions | Add a non-empty `sourceDescriptions` list pointing at the OpenAPI or AsyncAPI documents. |  |
+| `arazzo-missing-step-id` | error | document | Step without a stepId | Add a `stepId` unique within its workflow. |  |
+| `arazzo-missing-version` | error | document | Document without an `arazzo` version | Add a root `arazzo: 1.0.1` (or `1.1.0`) version string. |  |
+| `arazzo-missing-workflow-id` | error | document | Workflow without a workflowId | Give every workflow a unique `workflowId`. |  |
+| `arazzo-output-unknown-name` | error | document | Output reference names an undeclared output | Declare the output key on the referenced step or fix its spelling. |  |
+| `arazzo-output-unknown-step` | error | document | Output reference names an unknown step | Reference a `stepId` that exists in the target workflow. |  |
+| `arazzo-output-unknown-workflow` | error | document | Output reference names an unknown workflow | Fix the workflow id in `$workflows.<id>.steps.<step>.outputs.<name>`. |  |
+| `arazzo-parameter-incomplete` | error | document | Parameter without a name and location or target | Provide `name` + `in` (or `reference` to `$components.parameters.<name>`, or `target` for sub-workflow inputs). |  |
+| `arazzo-selector-output-unsupported` | error | document | Selector Object outputs are not executed | Write outputs as runtime expression strings such as `$response.body#/id`. |  |
+| `arazzo-self-fragment` | error | document | `$self` contains a fragment identifier | Remove the `#fragment` suffix from `$self`; it must be a base URI reference. |  |
+| `arazzo-step-missing-operation` | error | document | Step without an operation, channel or workflow target | Set one of `operationId`, `operationPath`, `workflowId`, or `channelPath` on the step. | `arazzo-step-operation` |
+| `arazzo-step-multiple-targets` | error | document | Step with more than one target | Keep only one of `operationId`, `operationPath`, `workflowId`, or `channelPath` on a step. | `arazzo-step-operation` |
+| `arazzo-step-unknown-workflow` | error | document | Step references an unknown workflowId | Point `workflowId` at a workflow declared in this document or a `$sourceDescriptions.<name>.<workflowId>` target. |  |
+| `arazzo-unknown-action-type` | error | document | Unknown action type | Set action `type` to `end`, `goto`, or (for `onFailure`) `retry`. |  |
+| `arazzo-unknown-component-ref` | error | document | Reusable component reference does not resolve | Declare the referenced entry under `components` or fix the `$components.<kind>.<name>` spelling. |  |
+| `arazzo-unsupported-version` | error | document | Arazzo version not supported | Set `arazzo` to a supported 1.0.x or 1.1.x specification version. |  |
+| `arazzo-workflow-call-cycle` | error | document | Sub-workflow calls form a cycle | Break the cycle so `workflowId` step invocations form a directed acyclic graph. |  |
 
 ## overlay
 
@@ -184,8 +187,11 @@ Checks: [`syntax`](#syntax), [`ref`](#ref), [`validate`](#validate), [`swagger`]
 
 | Code | Default | Class | Summary | How to fix | Aliases |
 |---|---|---|---|---|---|
-| `arazzo-step-operation` | error | document | Every Arazzo step must target exactly one of `operationId` or `operationPath`. |  | alias of `arazzo-step-missing-operation`, `arazzo-step-multiple-targets` |
+| `arazzo-info-description` | hint | document | Arazzo `info` object should have a `description`. |  |  |
+| `arazzo-step-description` | hint | document | Every Arazzo step should have a `description`. |  |  |
+| `arazzo-step-operation` | error | document | Every Arazzo step must target exactly one of `operationId`, `operationPath`, `workflowId`, or `channelPath`. |  | alias of `arazzo-step-missing-operation`, `arazzo-step-multiple-targets` |
 | `arazzo-workflow-description` | hint | document | Every Arazzo workflow should have a `description`. |  |  |
+| `arazzo-workflow-summary` | hint | document | Every Arazzo workflow should have a `summary`. |  |  |
 | `info-contact` | warning | document | Info object should contain a contact object. |  |  |
 | `info-description` | info | document | OpenAPI object should have `description`. |  |  |
 | `info-license` | warning | document | Info object should contain a license object. |  |  |

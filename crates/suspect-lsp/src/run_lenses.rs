@@ -153,6 +153,8 @@ pub(crate) async fn run_workflow_core(
     let plan = Plan {
         workflows: vec![wf.clone()],
         contracts: contracts.to_vec(),
+        source_descriptions: Default::default(),
+        spec_operations: Vec::new(),
     };
     let (tx, mut rx) = tokio::sync::mpsc::channel::<TestEvent>(256);
     let collector = async {

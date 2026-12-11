@@ -117,7 +117,7 @@ suspect lint          check, lint, markdown, and TypeScript rules only
 suspect fmt | bundle | upgrade | stats
 suspect overlay       apply | explain | diff
 suspect diff          structural | breaking | impact | sdk | routes
-suspect gen           docs | sdk | stubs | contract | terraform | cli | mcp
+suspect gen           docs | arazzo | sdk | stubs | contract | terraform | cli | mcp
                       template | session | bridge | profiles | admission
 suspect test          run | stateful | fuzz | load | replay
 suspect traffic       gateway | drift | har

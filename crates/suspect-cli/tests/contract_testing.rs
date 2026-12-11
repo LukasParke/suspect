@@ -1164,6 +1164,103 @@ fn the_bundled_example_runs_live_offline_stateful_and_fuzzed() {
     }
 }
 
+/// `suspect gen arazzo` synthesizes a lint-clean Arazzo 1.0.1 suite that runs
+/// end-to-end against `--mode mock --enforce` with 100% operation coverage and
+/// `--check-requests`.
+#[test]
+fn gen_arazzo_round_trips_through_check_and_coverage_gate() {
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/contract-testing");
+    let spec = example.join("petstore.openapi.yaml");
+    let scratch = tempfile::tempdir().expect("tempdir");
+    let generated = scratch.path().join("generated.arazzo.yaml");
+    let cov_file = scratch.path().join("coverage.json");
+
+    let generated_run = finish(
+        suspect()
+            .args(["gen", "arazzo"])
+            .arg(&spec)
+            .arg("-o")
+            .arg(&generated)
+            .output()
+            .expect("gen arazzo"),
+    );
+    assert_eq!(
+        generated_run.code, 0,
+        "{}\n{}",
+        generated_run.stdout, generated_run.stderr
+    );
+
+    // `--check` passes when up to date.
+    let gen_check = finish(
+        suspect()
+            .args(["gen", "arazzo"])
+            .arg(&spec)
+            .arg("-o")
+            .arg(&generated)
+            .arg("--check")
+            .output()
+            .expect("gen arazzo --check"),
+    );
+    assert_eq!(
+        gen_check.code, 0,
+        "{}\n{}",
+        gen_check.stdout, gen_check.stderr
+    );
+
+    // The generated suite passes `suspect check` cleanly.
+    let checked = finish(
+        suspect()
+            .arg("check")
+            .arg(&generated)
+            .output()
+            .expect("check generated"),
+    );
+    assert_eq!(checked.code, 0, "{}\n{}", checked.stdout, checked.stderr);
+
+    let mock = Gateway::spawn(
+        scratch.path(),
+        spec.to_str().expect("path"),
+        &["--mode", "mock", "--enforce"],
+    );
+    let run = test_run(
+        scratch.path(),
+        generated.to_str().expect("path"),
+        &mock.base(),
+        &[
+            "--check-requests",
+            "--coverage",
+            "--min-coverage",
+            "100",
+            "--coverage-file",
+            cov_file.to_str().expect("path"),
+        ],
+    );
+    assert_eq!(run.code, 0, "{}\n{}", run.stdout, run.stderr);
+    assert!(
+        run.stdout.contains("operations: 5/5 (100.0%)"),
+        "{}",
+        run.stdout
+    );
+    let cov: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&cov_file).expect("cov file")).expect("json");
+    assert_eq!(cov["operations_covered"], 5);
+    assert_eq!(cov["operations_total"], 5);
+
+    // Filtering to one workflow fails a 100% coverage gate with exit 1.
+    let partial = test_run(
+        scratch.path(),
+        generated.to_str().expect("path"),
+        &mock.base(),
+        &["--filter", "read-operations", "--min-coverage", "100"],
+    );
+    assert_eq!(partial.code, 1, "{}\n{}", partial.stdout, partial.stderr);
+    assert!(
+        partial.stderr.contains("coverage gate failed"),
+        "{}",
+        partial.stderr
+    );
+}
+
 /// Retries and the full condition grammar through the real binary.
 #[test]
 fn a_workflow_polls_until_its_condition_holds() {

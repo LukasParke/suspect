@@ -97,12 +97,14 @@ fn failing_plan(range: std::ops::Range<usize>) -> WfPlan {
             on_success: Vec::new(),
             timeout_ms: None,
             message: None,
+            workflow_call: None,
             depends_on: Vec::new(),
             workflow_depends_on: Vec::new(),
             security: Vec::new(),
             // An operation of the (empty) description below that declares
             // no responses: only the criterion decides.
             responses: Vec::new(),
+            ir_operation: None,
             contract: Some(0),
             accept: "application/json".to_owned(),
             body_pointers: Vec::new(),

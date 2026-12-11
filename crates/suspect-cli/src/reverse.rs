@@ -394,7 +394,7 @@ mod tests {
                 parameters: Vec::new(),
                 body_schema: None,
                 responses: Vec::new(),
-                unresolved: Vec::new(),
+                ..Default::default()
             }],
             ..suspect_ir::IrSpec::default()
         };
@@ -419,14 +419,7 @@ mod tests {
                 id: None,
                 method,
                 path: path.to_owned(),
-                summary: None,
-                description: None,
-                tags: Vec::new(),
-                deprecated: false,
-                parameters: Vec::new(),
-                body_schema: None,
-                responses: Vec::new(),
-                unresolved: Vec::new(),
+                ..Default::default()
             }],
             ..suspect_ir::IrSpec::default()
         }
