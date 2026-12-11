@@ -39,9 +39,9 @@ sets to match what it sends. So a suite run against the mock under
 `strict` conformance fails only where the description contradicts itself,
 such as an `example` that does not match its schema.
 
-The gateway binds `127.0.0.1`. `-p 0` picks a free port, and the bound
-address is printed on stderr once the gateway can serve. Ctrl-C stops it
-with exit status `0`.
+The gateway binds `127.0.0.1`. `-p 0` picks a free port and prints
+`gateway listening on 127.0.0.1:<PORT> (<mode>)` on stderr once ready to serve.
+Ctrl-C stops it with exit status `0`.
 
 Defaults come from `.suspect.yaml`, and the flags win over them:
 
@@ -84,9 +84,11 @@ gateway's own `replay` mode is stateless: the latest recording of a request
 always answers it.
 
 `traffic drift` reads a cassette or a journal and reports endpoints and query
-parameters the traffic used that the spec does not declare, and declared
-operations the traffic never touched. `--check` exits `1` on undeclared
-endpoints or parameters. `--ignore-param` skips a parameter, such as the
+parameters the traffic used that the spec does not declare, recorded cassette
+responses that break the declared contract (at `--conformance strict|schema|off`,
+with optional `--strict-format`), and declared operations the traffic never
+touched. `--check` exits `1` on undeclared endpoints, undeclared parameters, or
+response contract violations. `--ignore-param` skips a parameter, such as the
 auth token CI passes. `--format` takes `text`, `json`, `sarif` or `junit`.
 
 ## Cassette format
@@ -95,7 +97,8 @@ A Suspect Cassette (`.scj`) is JSON Lines. The first line is a header
 (`format`, `version`, `recorded_at_ms`, `source`). Each later line is one
 exchange, with sha256-hashed bodies stored as UTF-8 or base64. Cassettes are
 append-only and diff well in git. Replay, offline tests and drift checks
-read them.
+read them. See the [exit codes and formats reference](../reference/formats.md#suspect-cassette-scj)
+for the exact record schema.
 
 ## From the editor
 

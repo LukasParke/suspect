@@ -17,10 +17,18 @@ Each directory holds one kind of page:
 
 ## Guide
 
+- [Getting started](guide/getting-started.md): install, first check, `.suspect.yaml`, mock gateway, tests, and SDK/doc generation
 - [Checking and linting](guide/linting.md): `check`, rule settings, suppression comments, baselines, and custom rules
+- [Custom rules](guide/custom-rules.md): Spectral-compatible YAML/JSON rulesets and Bun TypeScript rules (`@suspect/rules-sdk`)
+- [Authoring and document transforms](guide/authoring-and-transforms.md): `fmt`, `bundle`, `upgrade` (Swagger 2.0 → 3.1), `stats`, `acquire`, `watch`, and vendor extensions
+- [OpenAPI Overlays 1.0 and 1.1](guide/overlays.md): `overlay apply`, `explain`, `diff`, publication profiles, and RFC 9535 JSONPath
+- [Diff, breaking changes, and API evolution](guide/diff-and-evolution.md): `diff structural`, `breaking`, `impact`, `sdk`, `routes`, and `why`
+- [Projects, workspaces, and CI gates](guide/projects-and-ci.md): `suspect.project.json`, `project build`, `suspect ci`, `gen contract`, `gen stubs`, `gen bridge`, `gen admission`, and GitHub Actions
 - [Editors](guide/editors.md): VS Code, Zed, and other LSP clients
 - [Contract testing and Arazzo workflows](guide/contract-testing.md): `test run`, conformance levels, criteria and actions, recordings, reports, and CI
 - [Gateway, recording, and replay](guide/gateway.md)
+- [Load testing](guide/load-testing.md): `suspect test load` profiles, schedules, and SLO gates
+- [Test credentials](guide/test-credentials.md)
 - [Documentation generation](guide/docs-generation.md): `gen docs` and custom templates
 - [SDK generation](guide/sdk-generation.md): `gen sdk`, defaults, attribution, pagination, OAuth, and environment credentials
 - [Incremental SDK generation](guide/sdk-incremental-generation.md)
@@ -28,10 +36,9 @@ Each directory holds one kind of page:
 - [SDK compatibility reports](guide/sdk-compatibility-reports.md)
 - [SDK interpretation profiles](guide/sdk-interpretation-profiles.md)
 - [Large contract generation](guide/sdk-large-contracts.md)
+- [Automating SDK releases](guide/releasing-sdks.md): `release plan`, `release publish`, and `release workflow`
 - [SDK release checklist](guide/sdk-release-checklist.md)
 - [Application targets](guide/application-targets.md): Go API CLI and TypeScript stdio MCP server
-- [Load testing](guide/load-testing.md): `suspect test load` profiles, schedules, and SLO gates
-- [Test credentials](guide/test-credentials.md)
 
 ## Reference
 
@@ -39,12 +46,16 @@ Each directory holds one kind of page:
 - [Diagnostic codes](reference/diagnostics.md) *(generated)*: every code, its check, default severity, and aliases
 - [Configuration reference](reference/config.md) *(generated)*: every `.suspect.yaml` and `suspect.project.json` key, with its JSON Schema
 - [Environment variables](reference/environment.md) *(generated)*
+- [Exit codes and output formats](reference/formats.md): uniform exit codes, text/JSON/SARIF/JUnit, Suspect Cassette (`.scj`), Journal, HAR 1.2, and versioned reports
+- [Arazzo 1.0/1.1 and runtime expressions](reference/arazzo-and-expressions.md): expressions, success criteria, actions, AsyncAPI message steps, and load profiles
+- [GitHub Action reference](reference/github-action.md): `LukasParke/suspect/.github/actions/suspect` inputs, outputs, runners, and workflows
 - [LSP feature matrix](reference/lsp-features.md)
 - [SDK generation capabilities](reference/sdk-capabilities.md)
 - [Generated-SDK feature matrix](reference/sdk-features.md) *(generated)*
 - [OpenAPI support matrix for SDK generation](reference/openapi-matrix.md)
 - [Runtime environment credentials](reference/credential-env.md)
 - [Generated artifact ownership](reference/artifact-ownership.md)
+- [Developer tools, `xtask`, and scripts](reference/developer-tools.md): `suspect dev`, `cargo xtask`, and `tools/`
 
 ## SDK backends
 
@@ -69,6 +80,7 @@ Each directory's `README.md` is its overview.
 
 Architecture and normative contract specifications for the shared pipeline.
 
+- [System architecture](design/architecture.md): 25-crate workspace layout, layered dataflow, and core invariants
 - [SDK elimination audit](design/elimination-audit.md)
 - [Shared HTTP protocol plan](design/http-protocol.md)
 - [OpenAPI 3.2 HTTP Contract indexing](design/oas32-contract.md)

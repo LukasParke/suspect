@@ -1,7 +1,8 @@
 # Suspect for VS Code
 
 Language support and API workflows for OpenAPI (3.0, 3.1, 3.2, and Swagger 2.0),
-Arazzo 1.0, and Overlay 1.0 powered by the `suspect` Rust language server.
+Arazzo 1.0/1.1, Overlay 1.0/1.1, and load profiles powered by the `suspect`
+Rust language server.
 
 ## Features
 

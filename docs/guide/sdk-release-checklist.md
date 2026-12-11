@@ -116,6 +116,7 @@ configuration error. See
 
 ## Related documentation
 
+- [Automating SDK releases](releasing-sdks.md) (`suspect release plan`, `publish`, `workflow`)
 - [SDK generation](sdk-generation.md)
 - [Runtime environment credentials](../reference/credential-env.md)
 - [OpenAPI support matrix](../reference/openapi-matrix.md)

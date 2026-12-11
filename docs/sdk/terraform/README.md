@@ -83,10 +83,14 @@ suspect gen terraform \
 
 Use `--pins <manifest> --cache-dir <directory>` instead of the positional source
 for canonical cache-only pinned acquisition inputs; existing test-origin policy
-also applies. Mapping and target configuration remain separate closed JSON
-documents. The writer owner is `suspect-terraform:lifecycle-v1`. Invalid mapping
-and target configuration fail before writes. Reused operation IDs retain each
-lifecycle use site's exact mapping pointer, including ambiguous/missing IDs.
+also applies. Mapping and target configuration remain separate closed JSON or
+YAML (`.yaml`/`.yml`) documents (see the
+[CLI reference](../../reference/cli.md#suspect-gen-terraform),
+[Go SDK backend](../go/README.md), and
+[SDK capabilities](../../reference/sdk-capabilities.md)). The writer owner is
+`suspect-terraform:lifecycle-v1`. Invalid mapping and target configuration fail
+before writes. Reused operation IDs retain each lifecycle use site's exact
+mapping pointer, including ambiguous/missing IDs.
 
 Main verified all three real CLI process tests and four established SDK CLI
 option tests in

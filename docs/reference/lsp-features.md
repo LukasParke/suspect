@@ -1,8 +1,9 @@
 # LSP feature matrix
 
 LSP 3.17 capabilities implemented by `suspect lsp` (`suspect-lsp`), serving
-OpenAPI (3.0, 3.1, 3.2, and Swagger 2.0), Arazzo 1.0, Overlay 1.0, and
-`.suspect.yaml` / `suspect.project.json` configuration files.
+OpenAPI (3.0, 3.1, 3.2, and Swagger 2.0), Arazzo 1.0/1.1, Overlay 1.0/1.1,
+load profiles (`*.load.yaml`), and `.suspect.yaml` / `suspect.project.json`
+configuration files.
 
 Non-API YAML and JSON files are left alone: the server sniffs document family
 from content and skips ordinary workspace files. See the

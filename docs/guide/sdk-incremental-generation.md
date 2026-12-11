@@ -41,9 +41,13 @@ suspect gen session --config sdk-session.json --output generated --watch --previ
 The CLI resolves `--output` from the invocation directory. The editor deliberately
 resolves its output choice from the configuration directory and passes an
 absolute path. `--preview` and `--check` perform read-only ownership/drift checks;
-preview includes generated artifact contents. `--watch` retains one process and
-checks source/configuration/disk content on a configurable polling interval
-(`--interval-ms`, default `50`). Stop the CLI with normal process cancellation.
+preview includes the complete generated `artifacts[]` list in its NDJSON record.
+In finite (non-`--watch`) mode, `--preview` exits `0` (`status: "current"`) when
+`--output` already matches on disk and exits `1` (`status: "drift"`, still
+emitting all preview artifacts) when `--output` is absent or stale. `--watch`
+retains one process and checks source/configuration/disk content on a
+configurable polling interval (`--interval-ms`, default `50`). Stop the CLI with
+normal process cancellation.
 
 ## Pinned inputs
 

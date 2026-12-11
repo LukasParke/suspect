@@ -69,7 +69,7 @@
 	<title>suspect — All-in-One OpenAPI, Arazzo & Overlay Platform</title>
 	<meta
 		name="description"
-		content="High-performance Rust toolkit for OpenAPI 3.0–3.2, Swagger 2.0, Arazzo 1.0/1.1, and Overlay 1.0: contract testing, fuzzing, linting, validation, mock/replay gateway, LSP, and 12-language SDK generation."
+		content="High-performance Rust toolkit for OpenAPI 3.0–3.2, Swagger 2.0, Arazzo 1.0/1.1, and Overlay 1.0/1.1: contract testing, fuzzing, linting, validation, mock/replay gateway, LSP, and 12-language SDK generation."
 	/>
 	<link rel="canonical" href="https://suspect.dev/" />
 </svelte:head>
@@ -78,7 +78,7 @@
 	<div class="container hero-grid">
 		<div class="hero-copy">
 			<div class="eyebrow">
-				<span class="badge badge-accent">Rust · OpenAPI 3.0–3.2 · Arazzo 1.0/1.1 · Overlay 1.0</span>
+				<span class="badge badge-accent">Rust · OpenAPI 3.0–3.2 · Arazzo 1.0/1.1 · Overlay 1.0/1.1</span>
 			</div>
 			<h1>
 				One engine to <span class="hl">validate, test, mock, and generate</span> your entire API contract.

@@ -2,12 +2,25 @@
 
 ## Layout
 
-- `crates/` — the Rust workspace; `crates/suspect-cli` builds the `suspect`
-  binary (CLI and `suspect lsp`).
+- `crates/` — the 25-crate Rust workspace; `crates/suspect-cli` builds the
+  `suspect` binary (CLI and `suspect lsp`). See
+  [docs/design/architecture.md](docs/design/architecture.md) for the layered
+  architecture.
 - `editors/vscode`, `editors/zed` — editor clients for `suspect lsp`;
   `editors/multiclient` holds Neovim/Zed smoke scripts.
-- `rules-runtime/` — the TypeScript SDK and Bun worker for custom rules.
-- `xtask/` — `cargo xtask ci`, corpus fetching and SDK verification tasks.
+- `rules-runtime/` — the `@suspect/rules-sdk` TypeScript SDK and Bun worker
+  for custom rules ([README](rules-runtime/README.md)).
+- `site/` — the SvelteKit 2 + Svelte 5 documentation and playground site for
+  `suspect.dev` ([README](site/README.md)).
+- `examples/` — runnable OpenAPI, Arazzo contract testing, load testing, and
+  SDK demo fixtures ([README](examples/README.md)).
+- `tests-fixtures/` — shared repository integration fixtures for TypeScript
+  custom rules ([README](tests-fixtures/README.md)).
+- `tools/` — native SDK toolchain provisioning, cost/session benchmarks, and
+  Terraform acceptance scripts ([README](tools/README.md)).
+- `xtask/` — `cargo xtask ci`, `bless`, corpus fetching, and SDK verification
+  tasks ([README](xtask/README.md),
+  [developer tools reference](docs/reference/developer-tools.md)).
 - `docs/` — see [docs/README.md](docs/README.md) for guides, references,
   per-language SDK notes, architecture specs, and [ADRs](docs/adr/README.md).
 
@@ -26,8 +39,8 @@
 | `suspect-codegen` | Native SDK models, codecs, HTTP packages, docs, sessions and compatibility |
 | `suspect-gen` | Markdown documentation preset and custom manifest/template rendering |
 | `suspect-artifact` | Shared ownership-aware output, drift checks and changed-file writes |
-| `suspect-overlay` | Overlay 1.0 models + apply engine |
-| `suspect-arazzo` | Arazzo 1.0 models, runtime expressions, cross-ref validation |
+| `suspect-overlay` | Overlay 1.0/1.1 models, apply/explain engine, and overlay synthesis |
+| `suspect-arazzo` | Arazzo 1.0/1.1 models, AsyncAPI reader, runtime expressions, cross-ref validation |
 | `suspect-test` | Arazzo plan compiler, observable executor, load generator (profiles, scheduler, metrics, SLO gates), reporters |
 | `suspect-validate` | Source-located semantic checks with stable diagnostic codes |
 | `suspect-lint` | Spectral-compatible rulesets and builtin rules |

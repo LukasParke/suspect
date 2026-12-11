@@ -5,6 +5,23 @@ codecs, the portable `OwnedProgram` validator, synchronous and
 `CompletableFuture` HTTP, Maven packages, Javadoc and executable source-bound
 examples. Generated artifacts are rooted under **`java/`**.
 
+## CLI generation
+
+```sh
+suspect gen sdk examples/contract-testing/petstore.openapi.yaml \
+  --profile java-http \
+  --package-name com.example:petstore-sdk \
+  --package-version 0.1.0 \
+  --import-name com.example.petstore \
+  -o generated-java
+```
+
+Add `--check --format json` for read-only drift checks, or use
+[session configuration](../../guide/sdk-incremental-generation.md) for
+multi-target generation and watch. See [SDK generation](../../guide/sdk-generation.md)
+for `sdk_defaults` and [SDK capabilities](../../reference/sdk-capabilities.md)
+to compare backends.
+
 Native tests use the base fixture, five actual OpenRouter operations, independent
 hand-authored response bytes and all 17 shared runtime validation vectors, on JDK
 **21.0.12.1** and **25.0.4.1** with Maven **3.9.16**.

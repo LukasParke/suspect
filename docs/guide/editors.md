@@ -24,7 +24,7 @@ symbols or links. `docker-compose.yml` and `package.json` are left alone.
 Every screenshot below is drawn from real server output for
 [`docs/demo/petstore.yaml`](../demo/petstore.yaml). Regenerate them with
 `cargo run --example showcase -p suspect-lsp && python3 docs/capture/render.py`
-(needs Chrome and Pillow).
+(needs Chrome and Pillow; see [`docs/capture/README.md`](../capture/README.md)).
 
 Diagnostics from the validator and the Spectral-compatible linter, in the
 editor and the Problems panel:
@@ -98,20 +98,16 @@ Configuration` opens
 against the checked-in JSON Schemas (see the
 [configuration reference](../reference/config.md)).
 
-Beyond the language features, the extension adds:
+Beyond the language features, the extension contributes commands, a Testing
+view, an Arazzo notebook, a Project view, and preview webviews:
 
-- a Testing view for Arazzo workflows and an Arazzo notebook
-  (`Suspect: Run Workflow`, `Suspect: Open Workflow as Notebook`);
-- the mock gateway (`Suspect: Start Mock Gateway`, `Suspect: Stop Mock
-  Gateway`; see the [gateway guide](gateway.md));
-- SDK, docs and template generation, SDK previews, drift checks and watch
-  (`Suspect: Generate SDK, Docs or Custom Templates`, `Suspect: Live SDK
-  Preview`; see [SDK editor preview](sdk-editor-preview.md));
-- `Suspect: Breaking Changes (vs base)` against `diff.baseline` (default
-  `HEAD~1`), `Suspect: Change Impact at Cursor`, `Suspect: Show $ref Graph`
-  and `Suspect: Contract Coverage`;
-- `Suspect: Set Minimum Finding Severity`, which writes
-  `suspect.lint.minSeverity`.
+| Category | Commands |
+|---|---|
+| **Workflows & notebooks** | `Suspect: Run Workflow` (`suspect.runWorkflow`), `Suspect: Open Workflow as Notebook` (`suspect.openNotebook`) |
+| **Mock gateway** | `Suspect: Start Mock Gateway` (`suspect.startGateway`), `Suspect: Stop Mock Gateway` (`suspect.stopGateway`) (see the [gateway guide](gateway.md)) |
+| **SDK & docs generation** | `Suspect: Generate SDK, Docs or Custom Templates` (`suspect.genPreset`), `Suspect: Preview SDK Changes` (`suspect.previewSdk`), `Suspect: Check SDK Drift` (`suspect.checkSdk`), `Suspect: Watch SDK Preview` (`suspect.watchSdk`), `Suspect: Stop SDK Watch` (`suspect.stopSdkWatch`), `Suspect: Show Latest SDK Preview` (`suspect.showSdkPreview`), `Live SDK Preview` (`suspect.liveSdkPreview`), `Stop Live SDK Preview` (`suspect.stopLiveSdkPreview`), `Preview Generated Docs` (`suspect.renderPreview`) (see [SDK editor preview](sdk-editor-preview.md)) |
+| **Analysis & refactoring** | `Breaking Changes (vs base)` (`suspect.breakingChanges`, against `diff.baseline`, default `HEAD~1`), `Change Impact at Cursor` (`suspect.changeImpact`), `Show $ref Graph` (`suspect.showRefGraph`), `Contract Coverage` (`suspect.contractCoverage`), `Generate Example at Cursor` (`suspect.generateExample`), `Extract $ref into a Component Schema` (`suspect.extractSchema`), `Inline $ref at Cursor` (`suspect.inlineSchema`) |
+| **Projects, gates & config** | `Run the Service Gate` (`suspect.runService`), `Verify Contract Package` (`suspect.verifyContract`), `Suspect: Refresh Project View` (`suspect.project.refresh`), `Suspect: Set Minimum Finding Severity` (`suspect.setSeverityFloor`), `Suspect: Open Configuration` (`suspect.openSuspectConfig`), `Suspect: Explain Configuration` (`suspect.explainConfig`), `Suspect: Locate Binary…` (`suspect.locateBinary`) |
 
 ## Zed
 

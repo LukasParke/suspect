@@ -10,7 +10,7 @@
 				<span>suspect<span class="accent">.dev</span></span>
 			</a>
 			<p class="desc">
-				All-in-one Rust toolkit for OpenAPI 3.0–3.2, Swagger 2.0, Arazzo 1.0/1.1, and Overlay 1.0.
+				All-in-one Rust toolkit for OpenAPI 3.0–3.2, Swagger 2.0, Arazzo 1.0/1.1, and Overlay 1.0/1.1.
 				Parse once, reuse everywhere.
 			</p>
 			<div class="meta">MIT OR Apache-2.0 · Zero AGPL lineage · Built in Rust</div>
@@ -36,18 +36,13 @@
 
 		<div class="col">
 			<h4>Project</h4>
+			<a href="/docs/guide/getting-started">Getting Started</a>
 			<a href="/docs">Documentation Home</a>
+			<a href="/docs/design/architecture">System Architecture</a>
 			<a href="/docs/guide/editors">VS Code, Zed & Neovim LSP</a>
 			<a href="/changelog">Changelog</a>
 			<a href="https://github.com/LukasParke/suspect" target="_blank" rel="noopener noreferrer">
 				GitHub Repository ↗
-			</a>
-			<a
-				href="https://github.com/LukasParke/suspect/releases"
-				target="_blank"
-				rel="noopener noreferrer"
-			>
-				Releases & Binaries ↗
 			</a>
 		</div>
 	</div>

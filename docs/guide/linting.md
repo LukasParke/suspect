@@ -151,8 +151,12 @@ Two kinds of custom rule are supported:
 
   Without Bun, each document gets a `rules-runtime-unavailable` warning. A
   TypeScript rule id that clashes with a built-in code is a
-  `rules-id-collision` error on the rule file. The runtime design is in
-  [TS rule runtime](../design/ts-rule-runtime.md).
+  `rules-id-collision` error on the rule file. For the full ruleset function
+  table, selector DSL, walk rules, and unit testing with `testRule`, see the
+  [custom rules guide](custom-rules.md) and
+  [TS rule runtime](../design/ts-rule-runtime.md). For schema validation of
+  custom `x-*` vendor extensions, see
+  [vendor extensions](authoring-and-transforms.md#vendor-extensions-x-).
 
 ## In CI
 

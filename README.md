@@ -1,7 +1,7 @@
 # suspect
 
 High-performance Rust toolkit for OpenAPI (3.0, 3.1, 3.2, plus Swagger 2.0),
-Arazzo 1.0, and Overlay 1.0: lossless tree-sitter parsing, native `$ref`
+Arazzo 1.0/1.1, and Overlay 1.0/1.1: lossless tree-sitter parsing, native `$ref`
 resolution with cycle classification, JSON Schema 2020-12 validation,
 Spectral-compatible linting, contract and load testing, a mock/replay gateway,
 an LSP server, and multi-language SDK generation.
@@ -140,16 +140,29 @@ error, `130` interrupted.
 ## Documentation
 
 - [Documentation index](docs/README.md): guides, references, per-language SDK
-  notes, architecture specs, and ADRs.
-- Guides: [linting](docs/guide/linting.md), [editors](docs/guide/editors.md),
+  notes, architecture specs, and ADRs (also published via [`site/`](site/README.md)
+  for `suspect.dev`).
+- Core guides: [getting started](docs/guide/getting-started.md),
+  [linting](docs/guide/linting.md), [custom rules](docs/guide/custom-rules.md),
+  [authoring & transforms](docs/guide/authoring-and-transforms.md),
+  [overlays](docs/guide/overlays.md),
+  [diff & evolution](docs/guide/diff-and-evolution.md),
+  [projects & CI](docs/guide/projects-and-ci.md),
+  [editors](docs/guide/editors.md),
   [contract testing](docs/guide/contract-testing.md),
-  [gateway](docs/guide/gateway.md), [docs generation](docs/guide/docs-generation.md),
-  [SDK generation](docs/guide/sdk-generation.md), [load testing](docs/guide/load-testing.md).
+  [gateway](docs/guide/gateway.md), [load testing](docs/guide/load-testing.md),
+  [docs generation](docs/guide/docs-generation.md),
+  [SDK generation](docs/guide/sdk-generation.md),
+  [releasing SDKs](docs/guide/releasing-sdks.md).
 - Reference: [CLI](docs/reference/cli.md), [diagnostic codes](docs/reference/diagnostics.md),
   [configuration](docs/reference/config.md), [environment variables](docs/reference/environment.md),
-  [LSP features](docs/reference/lsp-features.md), [SDK features](docs/reference/sdk-features.md).
-- [Architecture decision records](docs/adr/README.md): short records of key
-  design trade-offs.
+  [Arazzo & expressions](docs/reference/arazzo-and-expressions.md),
+  [exit codes & formats](docs/reference/formats.md),
+  [GitHub Action](docs/reference/github-action.md),
+  [LSP features](docs/reference/lsp-features.md), [SDK features](docs/reference/sdk-features.md),
+  [developer tools](docs/reference/developer-tools.md).
+- Architecture: [system architecture](docs/design/architecture.md) and
+  [architecture decision records](docs/adr/README.md).
 - [CONTRIBUTING.md](CONTRIBUTING.md): development setup, crate map, and
   `cargo xtask ci`.
 

@@ -16,9 +16,14 @@ suspect gen sdk examples/contract-testing/petstore.openapi.yaml \
   --output generated-swift
 ```
 
-The CLI/session backend roots the package at `generated-swift/swift/`. Add
+The CLI/session backend roots the package at `generated-swift/swift/`. Pass
+`--import-name` to override the Swift module name (Swift requires a stable
+SemVer `--package-version` without prerelease or build metadata) and
 `--check --format json` for read-only drift inspection. Multi-target generation
-and watch use [the shared session configuration](../../guide/sdk-incremental-generation.md).
+and watch use [the shared session configuration](../../guide/sdk-incremental-generation.md);
+shared pagination, attribution, and OAuth defaults live in
+[SDK generation](../../guide/sdk-generation.md), and backend comparisons live in
+[SDK capabilities](../../reference/sdk-capabilities.md).
 
 `suspect_codegen::swift_sdk::plan_sdk(contract, selected_sources, config)` performs
 shared HTTP admission, owned validation compilation and native model planning.

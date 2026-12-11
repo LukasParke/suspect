@@ -182,7 +182,7 @@
 					bind:this={inputEl}
 					bind:value={query}
 					type="search"
-					placeholder="Search 132 docs, 237 diagnostic codes, 66 CLI commands…"
+					placeholder={`Search ${docsMeta.pages.length} docs, ${diagnostics.length} diagnostic codes, ${cliData.commands.length} CLI commands…`}
 					aria-label="Search query"
 				/>
 				<kbd>ESC</kbd>
