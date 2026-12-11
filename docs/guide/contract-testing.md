@@ -236,7 +236,20 @@ Pointer `target` of a JSON `payload`, and its `value` may be a runtime
 expression. Full exchange expressions (`$url`, `$method`, `$statusCode`,
 `$request.header.*`, `$request.query.*`, `$request.path.*`,
 `$request.body#/...`, `$response.*`, and `$sourceDescriptions.<name>#/...`)
-evaluate in criteria, actions, and outputs.
+evaluate in criteria, actions, and outputs. See the
+[Arazzo and runtime expressions reference](../reference/arazzo-and-expressions.md)
+for the complete grammar.
+
+### AsyncAPI message steps (Arazzo 1.1)
+
+Arazzo 1.1 workflows that combine HTTP calls with AsyncAPI `send`/`receive`
+steps pass `--message-broker <DIR>` (or `tests.message_broker` in
+`suspect.project.json`). `<DIR>/inbox.jsonl` supplies pre-recorded messages to
+`receive` steps and `<DIR>/outbox.jsonl` records messages published by `send`
+steps; received payloads are validated against the channel's AsyncAPI JSON
+Schema and expose `$message.payload`, `$message.headers.<name>`, and
+`$message.correlationId` (see the
+[Arazzo reference](../reference/arazzo-and-expressions.md#arazzo-11-asyncapi-message-steps)).
 
 ## Running suites
 
@@ -330,7 +343,10 @@ $ suspect test fuzz api.yaml --base-url http://localhost:8080 --runs 50 --negati
 - `test fuzz` cycles twelve deterministic schema-aware mutation kinds
   (including boundary values, invalid enums/formats, missing required fields,
   and injection probes) across path, query, header, cookie, and body inputs,
-  with optional `--credentials` and `--negative-auth` checks. A `5xx` or a
+  with optional `--credentials`, `--negative-auth` (unauthenticated requests to
+  secured operations), `--protocol-probes` (malformed JSON, wrong
+  `Content-Type`, unexpected extra properties), and `--evolved`
+  (`--rounds`, `--per-round`) coverage-guided seed evolution. A `5xx` or a
   transport failure is a **crash**; any other reply the operation does not
   declare is a contract **violation**. `--conformance schema` leaves
   undeclared statuses out.

@@ -7,6 +7,23 @@ dependency. Its native HTTP profile consumes the shared OpenAPI 3.1/3.2 protocol
 descriptors, including source-defined authentication, media, multipart and item
 streams. Models use the checked static JSON Schema 2020-12 profile.
 
+## CLI generation
+
+```sh
+suspect gen sdk examples/contract-testing/petstore.openapi.yaml \
+  --profile kotlin-http \
+  --package-name com.example:petstore-sdk \
+  --package-version 0.1.0 \
+  --import-name com.example.petstore \
+  -o generated-kotlin
+```
+
+Add `--check --format json` for read-only drift checks, or use
+[session configuration](../../guide/sdk-incremental-generation.md) for
+multi-target generation and watch. See [SDK generation](../../guide/sdk-generation.md)
+for `sdk_defaults` and [SDK capabilities](../../reference/sdk-capabilities.md)
+to compare backends.
+
 ## Compiler interface and artifacts
 
 Enable `suspect-codegen`'s `kotlin-sdk` feature and call:

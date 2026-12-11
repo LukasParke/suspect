@@ -9,7 +9,21 @@ macOS arm64.
 
 ## Generate and integrate
 
-The protocol backend uses the `php-sdk` feature:
+```sh
+suspect gen sdk examples/contract-testing/petstore.openapi.yaml \
+  --profile php-http \
+  --package-name example/petstore \
+  --package-version 0.1.0 \
+  --import-name 'Example\Petstore' \
+  -o generated-php
+```
+
+Add `--check --format json` for read-only drift checks, or use
+[session configuration](../../guide/sdk-incremental-generation.md) for
+multi-target generation. See [SDK generation](../../guide/sdk-generation.md)
+and [SDK capabilities](../../reference/sdk-capabilities.md).
+
+From Rust, the protocol backend uses the `php-sdk` feature:
 
 ```rust
 use suspect_codegen::php_sdk::{PhpConfig, plan_sdk};

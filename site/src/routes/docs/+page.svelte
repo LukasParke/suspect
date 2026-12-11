@@ -3,8 +3,14 @@
 
 	const featured = [
 		{
-			slug: 'guide/contract-testing',
+			slug: 'guide/getting-started',
 			badge: 'Start here',
+			title: 'Getting Started with suspect',
+			desc: 'Install suspect, configure .suspect.yaml, lint a spec, run the mock gateway, test workflows, and generate SDKs.'
+		},
+		{
+			slug: 'guide/contract-testing',
+			badge: 'Testing',
 			title: 'Contract Testing & Arazzo Workflows',
 			desc: 'Execute Arazzo 1.0/1.1 suites with strict schema checks, sub-workflows, coverage gates, and cassette replay.'
 		},
@@ -12,19 +18,25 @@
 			slug: 'guide/linting',
 			badge: 'Linting',
 			title: 'Validation, Rulesets & Custom Rules',
-			desc: 'Configure .suspect.yaml, baselines, inline suppressions, and Bun-powered TypeScript rules.'
+			desc: 'Configure .suspect.yaml, baselines, inline suppressions, Spectral rulesets, and Bun-powered TypeScript rules.'
 		},
 		{
-			slug: 'guide/gateway',
-			badge: 'Gateway',
-			title: 'Mock, Record, Validate & Drift Gateway',
-			desc: 'Run an enforcing stateful mock server, record redacted cassettes, and measure traffic drift.'
+			slug: 'guide/projects-and-ci',
+			badge: 'CI & Pipelines',
+			title: 'Projects, Workspaces & CI Gates',
+			desc: 'Wire overlays, publication profiles, contract packages, docs, SDKs, and GitHub Actions from one manifest.'
 		},
 		{
 			slug: 'guide/sdk-generation',
 			badge: 'Codegen',
 			title: '12-Language Native SDK Generation',
 			desc: 'Generate models, checked codecs, HTTP clients, pagination, OAuth, and docs across 12 languages.'
+		},
+		{
+			slug: 'design/architecture',
+			badge: 'Architecture',
+			title: '25-Crate System Architecture',
+			desc: 'Explore the parse-once pipeline from lossless tree-sitter CSTs through the shared contract runtime and LSP.'
 		}
 	];
 </script>

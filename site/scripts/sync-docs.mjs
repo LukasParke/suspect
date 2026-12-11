@@ -210,11 +210,14 @@ function rewriteLink(href, sourceAbsPath) {
 	if (relRepo.startsWith('docs/images/')) {
 		return `/images/${path.basename(relRepo)}`;
 	}
-	if (relRepo.startsWith('docs/') && relRepo.endsWith('.md')) {
+	if (relRepo === 'docs/README.md') {
+		return `/docs${suffix}`;
+	}
+	if (/^docs\/(?:guide|reference|sdk|design|adr)\//.test(relRepo) && relRepo.endsWith('.md')) {
 		const slug = docFileToSlug(resolved);
 		return (slug ? `/docs/${slug}` : '/docs') + suffix;
 	}
-	if (relRepo.startsWith('docs/') && !relRepo.includes('.')) {
+	if (/^docs\/(?:guide|reference|sdk|design|adr)(?:\/|$)/.test(relRepo) && !relRepo.includes('.')) {
 		const dirSlug = relRepo.slice('docs/'.length).replace(/\/$/, '');
 		return `/docs/${dirSlug}${suffix}`;
 	}
@@ -318,21 +321,28 @@ const SECTIONS = [
 		id: 'guide',
 		label: 'Guides',
 		order: [
-			'contract-testing',
+			'getting-started',
 			'linting',
+			'custom-rules',
+			'authoring-and-transforms',
+			'overlays',
+			'diff-and-evolution',
+			'projects-and-ci',
+			'editors',
+			'contract-testing',
 			'gateway',
 			'load-testing',
-			'editors',
+			'test-credentials',
+			'docs-generation',
 			'sdk-generation',
 			'sdk-incremental-generation',
 			'sdk-editor-preview',
 			'sdk-compatibility-reports',
 			'sdk-interpretation-profiles',
 			'sdk-large-contracts',
+			'releasing-sdks',
 			'sdk-release-checklist',
-			'application-targets',
-			'docs-generation',
-			'test-credentials'
+			'application-targets'
 		]
 	},
 	{
@@ -343,12 +353,16 @@ const SECTIONS = [
 			'diagnostics',
 			'config',
 			'environment',
+			'formats',
+			'arazzo-and-expressions',
+			'github-action',
 			'lsp-features',
 			'sdk-capabilities',
 			'sdk-features',
 			'openapi-matrix',
 			'credential-env',
-			'artifact-ownership'
+			'artifact-ownership',
+			'developer-tools'
 		]
 	},
 	{
@@ -373,7 +387,7 @@ const SECTIONS = [
 	{
 		id: 'design',
 		label: 'Architecture & Design',
-		order: []
+		order: ['architecture']
 	},
 	{
 		id: 'adr',

@@ -5,6 +5,22 @@ The default `csharp-sdk` backend targets **.NET 8 / C# 12**, with .NET 8.0.424 a
 directly. Only its actual JSON/text/item/header codec roots enter the existing
 owned schema compiler; bytes and multipart aggregates are not replaced by JSON.
 
+## CLI generation
+
+```sh
+suspect gen sdk examples/contract-testing/petstore.openapi.yaml \
+  --profile csharp-http \
+  --package-name Example.Petstore \
+  --package-version 0.1.0 \
+  -o generated-csharp
+```
+
+Output is rooted under `generated-csharp/csharp/`. Pass `--import-name` to
+override the root C# namespace, `--check --format json` for read-only drift
+checks, or use [session configuration](../../guide/sdk-incremental-generation.md)
+for multi-target generation. See [SDK generation](../../guide/sdk-generation.md)
+and [SDK capabilities](../../reference/sdk-capabilities.md).
+
 ## Native calls
 
 ```csharp

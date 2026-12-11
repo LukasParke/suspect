@@ -9,6 +9,22 @@ compiled JavaScript under Node, and in **Chrome 153**.
 **resource/dynamic validation v3** are admitted. Ordinary closures retain their
 v1/v2 programs ([ADR 0020](../../adr/0020-validation-programs-are-versioned-and-frozen.md)).
 
+## CLI generation
+
+```sh
+suspect gen sdk examples/contract-testing/petstore.openapi.yaml \
+  --profile dart-http \
+  --package-name example_petstore \
+  --package-version 0.1.0 \
+  -o generated-dart
+```
+
+Dart derives its import identity from `--package-name` and rejects
+`--import-name`. Add `--check --format json` for read-only drift checks, or use
+[session configuration](../../guide/sdk-incremental-generation.md) for
+multi-target generation. See [SDK generation](../../guide/sdk-generation.md)
+and [SDK capabilities](../../reference/sdk-capabilities.md).
+
 ## Package and ordinary usage
 
 Every artifact is rooted under `dart/`. A package contains:

@@ -1,5 +1,25 @@
 # Native Ruby SDK backend
 
+Emits an installable Ruby gem (`ruby-http`) rooted under **`ruby/`** with
+keyword models, exact JSON codecs, YARD docs, RBS signatures, and Steep
+type-checking support (tested on Ruby 3.3 and 4.0).
+
+## CLI generation
+
+```sh
+suspect gen sdk examples/contract-testing/petstore.openapi.yaml \
+  --profile ruby-http \
+  --package-name example-petstore \
+  --package-version 0.1.0 \
+  --import-name ExamplePetstore \
+  -o generated-ruby
+```
+
+Add `--check --format json` for read-only drift checks, or use
+[session configuration](../../guide/sdk-incremental-generation.md) for
+multi-target generation. See [SDK generation](../../guide/sdk-generation.md)
+and [SDK capabilities](../../reference/sdk-capabilities.md).
+
 ## Runtime credential environment defaults — v1
 
 Ruby implements the shared [credential-env contract](../../reference/credential-env.md).

@@ -12,8 +12,22 @@ when building without the workspace's default features.
 
 ## Generate and install
 
-Supply an owned canonical `Contract`, the exact selected operation sources, and
-`SdkConfig`. Package identity is separate from service behavior:
+```sh
+suspect gen sdk examples/contract-testing/petstore.openapi.yaml \
+  --profile cpp-http \
+  --package-name example_petstore \
+  --package-version 0.1.0 \
+  --import-name example_petstore \
+  -o generated-cpp
+```
+
+Add `--check --format json` for read-only drift checks, or use
+[session configuration](../../guide/sdk-incremental-generation.md) for
+multi-target generation. See [SDK generation](../../guide/sdk-generation.md)
+and [SDK capabilities](../../reference/sdk-capabilities.md).
+
+From Rust, supply an owned canonical `Contract`, the exact selected operation
+sources, and `SdkConfig`. Package identity is separate from service behavior:
 
 ```rust
 use suspect_codegen::cpp_sdk::{SdkConfig, plan_sdk};
