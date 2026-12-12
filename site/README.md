@@ -4,17 +4,27 @@ SvelteKit 2 + Svelte 5 documentation and project site for [suspect](../README.md
 
 ## Development
 
+Use Node 24, the repository's Rust toolchain, and [Zig 0.15.2](https://ziglang.org/download/) on your `PATH`. Zig cross-compiles the tree-sitter C sources for WebAssembly. Run these commands from a POSIX shell:
+
 ```sh
 cd site
-npm install
+rustup target add wasm32-wasip1
+npm ci
 npm run dev
 ```
 
 `npm run sync` regenerates `src/lib/generated/` and `static/sitemap.xml` from `../docs/`, `../BENCHMARKS.md`, and `../CHANGELOG.md` before `dev`, `check`, and `build`.
 
+## Response schema playground
+
+`npm run validator` builds the standalone, locked Rust crate in `validator/` before `dev` and `build`. Restart the dev server after changing Rust code. Vite bundles the resulting Wasm module with the static site. Neither Rust nor Zig is needed to serve the output.
+
+The playground runs the same `suspect_runtime::Schemas::validate_as` response check as the native tools, using JSON Schema 2020-12, response-direction requiredness, and the selected format policy. Only the module is fetched; the raw schema and body stay in a browser worker. The checker accepts up to 256 KiB of combined JSON. It reports unavailable, invalid or incomplete evaluations separately from a passing check, including unresolved external references. This is a standalone schema check, not a live HTTP exchange or an execution of the illustrated Arazzo workflow.
+
 ## Verification and Build
 
 ```sh
+npm run test:validator
 npm run check
 npm run build
 npm run preview

@@ -1,0 +1,6 @@
+[env]
+CC_wasm32_wasip1 = { value = "zig-cc", relative = true }
+AR_wasm32_wasip1 = "zig ar"
+
+[target.wasm32-wasip1]
+rustflags = ["-C", "link-arg=--max-memory=67108864"]

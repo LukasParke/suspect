@@ -99,19 +99,26 @@ export function registerServerCommands(getClient: ClientGetter): vscode.Disposab
 			void vscode.window.showTextDocument(doc, { preview: true });
 		},
 		'suspect.breakingChanges': async () => {
-			const result = await serverCommand(getClient, 'suspect.breakingChanges', []);
-			const count = result?.breaking_changes;
-			if (count === undefined) {
+			const document = activeFile();
+			const result = await serverCommand(getClient, 'suspect.breakingChanges', document ? [document.uri.toString()] : []);
+			if (!result) {
 				return;
 			}
-			// The server resolves the baseline (`suspect.diff.baseline`, `diff.baseline`,
-			// `SUSPECT_GIT_BASE` in its own environment) and reports the one it used.
-			const baseline = (result?.baseline as string | undefined) ?? 'HEAD~1';
-			const message = `Suspect: ${count} breaking change(s) vs ${baseline}. Details in the Suspect output.`;
-			if ((count as number) > 0) {
-				void vscode.window.showWarningMessage(message);
+			const count = result.breaking_changes;
+			const baseline = result.baseline ?? 'HEAD~1';
+			if (result.status === 'unknown' || typeof count !== 'number') {
+				const reason = Array.isArray(result.errors) ? result.errors[0] : undefined;
+				const message = `Suspect: compatibility vs ${baseline} is unknown. ${reason ?? 'Review the unresolved findings.'}`;
+				if (await vscode.window.showWarningMessage(message, 'Full Report') === 'Full Report') {
+					await showResultJson(result, 'Breaking changes');
+				}
+			} else if (count > 0) {
+				const message = `Suspect: ${count} compatibility finding(s) vs ${baseline}.`;
+				if (await vscode.window.showWarningMessage(message, 'Full Report') === 'Full Report') {
+					await showResultJson(result, 'Breaking changes');
+				}
 			} else {
-				void vscode.window.showInformationMessage(message);
+				void vscode.window.showInformationMessage(`Suspect: no breaking changes found vs ${baseline}.`);
 			}
 		},
 		'suspect.contractCoverage': async () => {
@@ -160,20 +167,27 @@ export function registerServerCommands(getClient: ClientGetter): vscode.Disposab
 			if (!editor) {
 				return;
 			}
-			const offset = docOffset(editor);
-			const result = await serverCommand(getClient, 'suspect.changeImpact', [
-				editor.document.uri.toString(),
-				offset,
-			]);
-			const summary = result?.summary;
-			if (typeof summary !== 'string') {
+			const { line, character } = editor.selection.active;
+			const args = [editor.document.uri.toString(), { line, character }];
+			const result = await serverCommand(getClient, 'suspect.changeImpact', args);
+			if (typeof result?.summary !== 'string') {
 				return;
 			}
-			void vscode.window.showInformationMessage(`Suspect: ${summary}`, 'Full Report').then((choice) => {
-				if (choice === 'Full Report') {
-					void showResultJson(result, 'Change impact');
+			const choice = await vscode.window.showInformationMessage(`Suspect: ${result.summary}`, 'Full Report', 'Include Recording…');
+			if (choice === 'Full Report') {
+				await showResultJson(result, 'Change impact');
+			} else if (choice === 'Include Recording…') {
+				const [recording] = await vscode.window.showOpenDialog({
+					canSelectMany: false,
+					openLabel: 'Include Traffic Counts',
+					title: 'Choose a Suspect recording in this workspace',
+					filters: { 'Suspect Cassette': ['scj'] },
+				}) ?? [];
+				if (recording) {
+					const report = await serverCommand(getClient, 'suspect.changeImpact', [...args, { cassette: recording.fsPath }]);
+					await showResultJson(report, 'Change impact');
 				}
-			});
+			}
 		},
 
 		// --- refactors: the server applies the edits ---

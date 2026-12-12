@@ -257,7 +257,7 @@ impl<'d> Model<'d> {
     pub fn ref_target(&self, offset: usize) -> Option<RefTarget> {
         let value = crate::navigation::ref_value_node(self.low, offset)?;
         let text = String::from_utf8_lossy(value.scalar_bytes()).into_owned();
-        parse_ref(&text)
+        parse_ref(self.low.uri(), &text)
     }
 
     /// The nearest enclosing object node, whatever its position: a cursor
@@ -291,21 +291,14 @@ impl<'d> Model<'d> {
 
 /// Splits a `$ref` into a document and pointer.
 #[must_use]
-pub fn parse_ref(text: &str) -> Option<RefTarget> {
-    let (document, pointer) = match text.split_once('#') {
-        Some((document, pointer)) => (document, pointer),
-        None => (text, ""),
+fn parse_ref(base: &suspect_source::Uri, text: &str) -> Option<RefTarget> {
+    use suspect_ref::ParsedRef;
+    let (document, pointer) = match suspect_ref::parse_ref(base, text).ok()? {
+        ParsedRef::Local(pointer) => (base.clone(), pointer),
+        ParsedRef::External { uri, pointer } => (uri, pointer),
+        ParsedRef::PlainName(_) | ParsedRef::ExternalAnchor { .. } => return None,
     };
-    let pointer = suspect_low::Pointer::parse(pointer).ok()?;
-    Some(RefTarget {
-        document: suspect_source::Uri::parse(if document.is_empty() {
-            "mem://self"
-        } else {
-            document
-        })
-        .ok()?,
-        pointer,
-    })
+    Some(RefTarget { document, pointer })
 }
 
 /// The deepest node containing `offset`.
@@ -402,7 +395,7 @@ const SCHEMA_KEYS: &[&str] = &[
 ];
 
 /// The HTTP methods that make a path item an operation.
-const METHODS: &[&str] = &[
+pub(crate) const METHODS: &[&str] = &[
     "get", "put", "post", "delete", "options", "head", "patch", "trace", "query",
 ];
 
@@ -542,6 +535,7 @@ pub struct Index {
     inbound: BTreeMap<String, Vec<Reference>>,
     /// Every `$ref` in the workspace, in document order.
     references: Vec<Reference>,
+    operations: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 /// One `$ref` occurrence.
@@ -560,15 +554,33 @@ pub struct Reference {
 impl Index {
     /// Indexes every `$ref` in a workspace.
     #[must_use]
+    #[cfg(test)]
     pub fn build(ws: &suspect_ref::Workspace) -> Self {
+        Self::build_live(ws, &Default::default())
+    }
+
+    pub(crate) fn build_live(
+        ws: &suspect_ref::Workspace,
+        open: &std::collections::HashMap<suspect_source::Uri, std::sync::Arc<crate::OpenDoc>>,
+    ) -> Self {
         let mut index = Index::default();
         for uri in ws.uris() {
+            if open.contains_key(&uri) {
+                continue;
+            }
             let Some(handle) = ws.get(&uri) else {
                 continue;
             };
             index.index_document(uri.as_str(), handle.doc());
         }
+        for (uri, document) in open {
+            index.index_document(uri.as_str(), &document.low);
+        }
         index
+    }
+
+    pub(crate) fn operations(&self, document: &str) -> Option<&BTreeMap<String, String>> {
+        self.operations.get(document)
     }
 
     /// Indexes one document's references.
@@ -612,6 +624,22 @@ impl Index {
             let mut children: Vec<(NodeRef<'_>, Option<Box<str>>, bool)> = Vec::new();
             if node.kind() == suspect_low::ValueKind::Object {
                 let own = node.byte_range();
+                if let [paths, path, method] = tokens.as_slice()
+                    && paths.as_ref() == "paths"
+                    && METHODS.contains(&method.as_ref())
+                {
+                    let id = node
+                        .get("operationId")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or_default();
+                    self.operations
+                        .entry(document.to_owned())
+                        .or_default()
+                        .insert(
+                            format!("{} {path}", method.to_ascii_uppercase()),
+                            id.to_owned(),
+                        );
+                }
                 for entry in node.entries() {
                     if entry.key == "$ref"
                         && let Some(value) = entry.value
@@ -627,15 +655,8 @@ impl Index {
                             },
                             text: text.clone(),
                         };
-                        if let Some(target) = parse_ref(&text) {
-                            // A local reference resolves inside the referring
-                            // document; only a relative path names another.
-                            let target_document = if text.starts_with('#') {
-                                document
-                            } else {
-                                target.document.as_str()
-                            };
-                            let key = format!("{target_document}#{}", target.pointer.to_path());
+                        if let Some(target) = parse_ref(low.uri(), &text) {
+                            let key = format!("{}#{}", target.document, target.pointer.to_path());
                             self.inbound.entry(key).or_default().push(reference.clone());
                         }
                         self.references.push(reference);

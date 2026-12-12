@@ -21,6 +21,19 @@ entry is a summary rather than a generated list.
 
 ### Features
 
+- `suspect demo` runs an offline example. `suspect init --from` previews a
+  starter project, and `suspect fix` previews source-preserving repairs.
+- `suspect review` combines direction-aware wire checks, verified offline
+  counterexamples, recorded traffic, SDK recommendations, and opt-in local
+  TypeScript and Arazzo impact analysis with reviewable migration patches.
+  Editor comparisons and release plans use the same resolved wire changes.
+- `suspect test gaps` measures behavior on changed operations and generates
+  focused tests. `test mutate` probes recorded responses offline. Import
+  recordings with `gen arazzo --cassette` or save live fuzz regression recipes.
+- Workspace CI rejects unknown stages and propagates failed builds. Git
+  comparisons isolate referenced files at the requested revision, and traffic
+  impact checks both requests and responses.
+- The playground runs the Rust response validator locally in WebAssembly.
 - Lossless tree-sitter parsing of OpenAPI 3.0, 3.1 and 3.2 (2.0 read through
   family sniffing), Arazzo 1.0 and 1.1, and Overlay 1.0 and 1.1.
 - `$ref` resolution across files with cycle classification; JSON Schema

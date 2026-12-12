@@ -60,11 +60,31 @@ use Exit::{Clean, Findings, Interrupted, Usage};
 /// where the command drains and reports first. Servers exit 0 on Ctrl-C.
 pub const DOCUMENTED: &[(&str, &[Exit], &str)] = &[
     (
+        "demo",
+        &[Clean, Usage],
+        "2: the offline example failed or could not be written",
+    ),
+    (
+        "init",
+        &[Clean, Findings, Usage],
+        "1: the input has errors; 2: invalid options or the project cannot be created",
+    ),
+    (
         "check",
         &[Clean, Findings, Usage],
         "1: an error-severity finding remains after policy and the baseline; \
          2: a configuration, ruleset or baseline error, or a TypeScript rule id \
          that reuses a built-in code",
+    ),
+    (
+        "fix",
+        &[Clean, Findings, Usage],
+        "1: pending edits or remaining errors; 2: invalid input or unsafe write",
+    ),
+    (
+        "review",
+        &[Clean, Findings, Usage],
+        "1: a breaking change or unresolved risk; 2: invalid inputs, unavailable baseline or output error",
     ),
     (
         "validate",
@@ -122,7 +142,7 @@ pub const DOCUMENTED: &[(&str, &[Exit], &str)] = &[
     (
         "diff impact",
         &[Clean, Findings, Usage],
-        "1: a recorded exchange breaks against NEW",
+        "1: a request breaks, a response no longer matches, or evidence is indeterminate or empty",
     ),
     (
         "diff sdk",
@@ -142,7 +162,7 @@ pub const DOCUMENTED: &[(&str, &[Exit], &str)] = &[
     (
         "gen arazzo",
         &[Clean, Findings, Usage],
-        "1 (`--check`): the existing suite drifts from the generated output; 2: the spec cannot be loaded",
+        "1 (`--check`): the existing suite drifts from the generated output; 2: the spec cannot be loaded or the cassette cannot be imported",
     ),
     (
         "gen sdk",
@@ -196,6 +216,16 @@ pub const DOCUMENTED: &[(&str, &[Exit], &str)] = &[
         "1: an error-severity admission finding",
     ),
     (
+        "test gaps",
+        &[Clean, Findings, Usage],
+        "1: behavior required by `--check` or `--check-changed` lacks coverage; 2: invalid input or output",
+    ),
+    (
+        "test mutate",
+        &[Clean, Findings, Usage],
+        "1: failed baseline, inconclusive mutation, or survivors or truncation with `--check`; 2: invalid input or no testable exchanges",
+    ),
+    (
         "test run",
         &[Clean, Findings, Usage],
         "1: a workflow failed; 2: nothing to run (`--filter` matched none)",
@@ -208,7 +238,7 @@ pub const DOCUMENTED: &[(&str, &[Exit], &str)] = &[
     (
         "test fuzz",
         &[Clean, Findings, Usage],
-        "1: a mutant crashed the server; 2: nothing to run (`--filter` matched none)",
+        "1: a crash or contract violation; 2: invalid options, invalid regression file or no matching operations",
     ),
     (
         "test load",
@@ -264,7 +294,7 @@ pub const DOCUMENTED: &[(&str, &[Exit], &str)] = &[
     (
         "ci",
         &[Clean, Findings, Usage],
-        "1: a stage failed; 2: no project found",
+        "1: a stage failed or its result is unknown; 2: invalid stage selection or no project found",
     ),
     (
         "why",

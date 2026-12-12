@@ -107,6 +107,28 @@ fn trailing_slash_and_templates_match() {
 }
 
 #[test]
+fn concrete_route_wins_over_earlier_template_even_when_the_method_is_missing() {
+    let spec = IrSpec {
+        operations: vec![
+            op(Method::Get, "/orders/{id}", &[]),
+            op(Method::Get, "/orders/recent", &["count"]),
+            op(Method::Post, "/orders/batch", &[]),
+        ],
+        ..Default::default()
+    };
+    let report = drift_report(
+        &spec,
+        &[
+            ex("GET", "/orders/recent?count=3"),
+            ex("GET", "/orders/batch"),
+        ],
+    );
+    assert!(report.query_param_gaps.is_empty());
+    assert_eq!(report.missing_endpoints.len(), 1);
+    assert_eq!(report.missing_endpoints[0].path, "/orders/batch");
+}
+
+#[test]
 fn off_spec_paths_and_methods_report_as_missing() {
     let exchanges = vec![
         ex("GET", "http://x/not/in/spec"),

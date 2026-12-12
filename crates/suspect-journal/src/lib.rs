@@ -366,6 +366,11 @@ impl Redactor {
             .map(|(k, v)| {
                 if self.headers.contains(&k.to_ascii_lowercase()) || self.is_secret_name(k) {
                     (k.clone(), REDACTED.to_owned())
+                } else if ["location", "content-location", "referer"]
+                    .iter()
+                    .any(|name| k.eq_ignore_ascii_case(name))
+                {
+                    (k.clone(), self.url(v))
                 } else {
                     (k.clone(), v.clone())
                 }
@@ -373,9 +378,9 @@ impl Redactor {
             .collect()
     }
 
-    /// Redacts a URL's userinfo password and the values of secret query
-    /// parameters (`?api_key=…`, `&access_token=…`). Everything else,
-    /// including the fragment, is kept byte for byte.
+    /// Redacts a URL's userinfo password and secret query or fragment
+    /// parameters (`?api_key=…`, `#access_token=…`). Ordinary anchors are
+    /// kept byte for byte.
     #[must_use]
     pub fn url(&self, url: &str) -> String {
         let (before_fragment, fragment) = match url.split_once('#') {
@@ -389,22 +394,79 @@ impl Redactor {
         let mut out = redact_userinfo(base);
         if let Some(query) = query {
             out.push('?');
-            let pairs: Vec<String> = query
-                .split('&')
-                .map(|pair| match pair.split_once('=') {
-                    Some((name, _)) if self.is_secret_name(&percent_decode_lossy(name)) => {
-                        format!("{name}={REDACTED}")
-                    }
-                    _ => pair.to_owned(),
-                })
-                .collect();
-            out.push_str(&pairs.join("&"));
+            out.push_str(&self.form(query));
         }
         if let Some(fragment) = fragment {
             out.push('#');
-            out.push_str(fragment);
+            out.push_str(&self.form(fragment));
         }
         out
+    }
+
+    fn form(&self, query: &str) -> String {
+        query
+            .split('&')
+            .map(|pair| {
+                if let Some((name, _)) = pair.split_once('=')
+                    && percent_decode_lossy(name)
+                        .split(['[', ']'])
+                        .any(|part| self.is_secret_name(part))
+                {
+                    return format!("{name}={REDACTED}");
+                }
+                pair.to_owned()
+            })
+            .collect::<Vec<_>>()
+            .join("&")
+    }
+
+    /// Scrubs JSON and URL-encoded form fields before hashing the stored body.
+    /// Malformed declared JSON and multipart form data are withheld. Other
+    /// opaque bodies are preserved for local replay and require manual review.
+    #[must_use]
+    pub fn cassette_body(&self, headers: &[(String, String)], bytes: &[u8]) -> Body {
+        if bytes.is_empty() {
+            return Body::from_bytes(bytes);
+        }
+        let media = headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+            .and_then(|(_, value)| value.split(';').next())
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+        if media == "application/x-www-form-urlencoded" {
+            return match std::str::from_utf8(bytes) {
+                Ok(text) => Body::from_bytes(self.form(text).as_bytes()),
+                Err(_) => Body::from_bytes(REDACTED.as_bytes()),
+            };
+        }
+        if let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(bytes) {
+            self.json_value(&mut value);
+            return Body::from_bytes(value.to_string().as_bytes());
+        }
+        if media == "multipart/form-data" || media.ends_with("/json") || media.ends_with("+json") {
+            return Body::from_bytes(REDACTED.as_bytes());
+        }
+        Body::from_bytes(bytes)
+    }
+
+    /// Reapplies the recording policy to an existing exchange, including
+    /// cassettes written before URL and form-field redaction.
+    #[must_use]
+    pub fn cassette_entry(&self, entry: &CassetteEntry) -> CassetteEntry {
+        CassetteEntry {
+            id: entry.id,
+            method: entry.method.clone(),
+            url: self.url(&entry.url),
+            status: entry.status,
+            request_headers: self.headers(&entry.request_headers),
+            request_body: self.cassette_body(&entry.request_headers, &entry.request_body.bytes()),
+            response_headers: self.headers(&entry.response_headers),
+            response_body: self
+                .cassette_body(&entry.response_headers, &entry.response_body.bytes()),
+            duration_ms: entry.duration_ms,
+        }
     }
 
     /// Redacts matching keys anywhere inside a JSON body. Non-JSON bodies

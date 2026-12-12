@@ -164,19 +164,10 @@ pub fn exchange_from_line(line: &serde_json::Value) -> Option<Exchange> {
 
 /// Splits a full URL into path and query parameter names.
 pub fn from_method_url(method: &str, url: &str) -> Exchange {
-    // URLs are absolute (scheme://host/path?query) or absolute-path
-    // (/path?query); both split identically on the first `?`.
-    let (before_query, query) = match url.split_once('?') {
-        Some((b, q)) => (b, Some(q)),
-        None => (url, None),
-    };
-    // Trim the scheme+authority if present.
-    let path = before_query
-        .split_once("://")
-        .map_or(before_query, |(_, rest)| match rest.find('/') {
-            Some(slash) => &rest[slash..],
-            None => "/",
-        });
+    let key = suspect_journal::request_key(url);
+    let (path, query) = key
+        .split_once('?')
+        .map_or((key.as_str(), None), |(path, query)| (path, Some(query)));
     let mut names = BTreeSet::new();
     if let Some(query) = query {
         for pair in query.split('&').filter(|p| !p.is_empty()) {
@@ -219,70 +210,6 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Whether one concrete path segment matches one template segment.
-/// `{param}` matches any non-empty segment; a segment with embedded
-/// captures (`start.{extension}`) matches when every literal lines up.
-fn segment_matches(template: &str, concrete: &str) -> bool {
-    if !template.contains('{') {
-        return template == concrete;
-    }
-    // Split the template around captures; literal gaps must match exactly
-    // and concrete must be consumed fully.
-    let mut parts = template.split('{');
-    let Some(first) = parts.next() else {
-        return false;
-    };
-    if !concrete.starts_with(first) {
-        return false;
-    }
-    let mut rest = &concrete[first.len()..];
-    for part in parts {
-        // part is `name}` or `name}.suffix` — the capture ends at `}`.
-        let Some((after_capture_prefix, literal)) = part.split_once('}') else {
-            return false;
-        };
-        let _ = after_capture_prefix; // capture name; content is arbitrary
-        // The captured segment may be empty; find the next literal.
-        if literal.is_empty() {
-            // Capture runs to the segment end (last capture).
-            return !rest.is_empty() || part.ends_with('}');
-        }
-        match rest.find(literal) {
-            Some(at) => rest = &rest[at + literal.len()..],
-            None => return false,
-        }
-    }
-    // A trailing literal means the concrete segment must end with it.
-    true
-}
-
-/// One trailing slash is dropped (`/library/sections/` →
-/// `/library/sections`), except on the root path itself — the same
-/// normalization the gateway applies on both routing and recording, so a
-/// recorded `/library/sections` meets the spec's `/library/sections/`.
-fn normalize_trailing_slash(path: &str) -> &str {
-    if path.len() > 1 {
-        path.strip_suffix('/').unwrap_or(path)
-    } else {
-        path
-    }
-}
-
-/// The spec template a concrete path matched, if any.
-#[must_use]
-fn match_template<'a>(templates: &'a [&'a str], path: &str) -> Option<&'a str> {
-    let normalized = normalize_trailing_slash(path);
-    let concrete: Vec<&str> = normalized.split('/').collect();
-    templates.iter().copied().find(|t| {
-        let segments: Vec<&str> = normalize_trailing_slash(t).split('/').collect();
-        segments.len() == concrete.len()
-            && segments
-                .iter()
-                .zip(concrete.iter())
-                .all(|(ts, cs)| segment_matches(ts, cs))
-    })
-}
-
 /// Computes the drift report for one spec and one set of exchanges, holding
 /// recorded responses (from cassettes) to strict conformance.
 #[must_use]
@@ -303,7 +230,6 @@ pub fn drift_report_checked(
     // operation snapshot for response contract checking.
     let mut declared: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
     let mut ops_by_key: BTreeMap<(String, String), &suspect_ir::IrOperation> = BTreeMap::new();
-    let mut templates: Vec<&str> = Vec::new();
     for op in &spec.operations {
         let key = (op.method.as_str().to_owned(), op.path.clone());
         let entry = declared.entry(key.clone()).or_default();
@@ -313,9 +239,6 @@ pub fn drift_report_checked(
             }
         }
         ops_by_key.insert(key, op);
-        if !templates.contains(&op.path.as_str()) {
-            templates.push(op.path.as_str());
-        }
     }
 
     let schemas = suspect_runtime::Schemas::from_spec(spec).with_format_assertion(strict_format);
@@ -325,8 +248,10 @@ pub fn drift_report_checked(
     let mut captured: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
     let mut response_violations = Vec::new();
     for exchange in exchanges {
-        let path = match_template(&templates, &exchange.path)
-            .map_or_else(|| exchange.path.clone(), |t| t.to_owned());
+        let path = spec
+            .template_for_path(&exchange.path)
+            .unwrap_or(&exchange.path)
+            .to_owned();
         let key = (exchange.method.clone(), path.clone());
         let entry = captured.entry(key.clone()).or_default();
         entry.extend(exchange.query.iter().cloned());

@@ -5,8 +5,10 @@
   "type": "module",
   "scripts": {
     "sync": "node scripts/sync-docs.mjs",
-    "dev": "npm run sync && vite dev",
-    "build": "npm run sync && vite build",
+    "validator": "cd validator && cargo build --locked --release --target wasm32-wasip1 --target-dir target",
+    "test:validator": "npm run validator && node --test validator/*.test.mjs",
+    "dev": "npm run sync && npm run validator && vite dev",
+    "build": "npm run sync && npm run validator && vite build",
     "preview": "vite preview",
     "check": "npm run sync && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
   },

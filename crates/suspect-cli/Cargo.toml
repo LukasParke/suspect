@@ -15,6 +15,8 @@ name = "suspect"
 path = "src/main.rs"
 
 [dependencies]
+suspect-artifact.workspace = true
+tempfile.workspace = true
 suspect-test.workspace = true
 suspect-runtime.workspace = true
 suspect-gen.workspace = true
@@ -59,9 +61,6 @@ suspect-gateway.workspace = true
 default = ["live-http"]
 live-http = ["dep:reqwest", "dep:axum"]
 
-
-[dev-dependencies]
-tempfile.workspace = true
 
 # Released by cargo-dist (dist-workspace.toml) although it is not on crates.io.
 [package.metadata.dist]

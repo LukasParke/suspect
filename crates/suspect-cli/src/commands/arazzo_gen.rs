@@ -4,11 +4,15 @@
 use std::path::{Path, PathBuf};
 
 use clap::Args;
+use suspect_artifact::{Artifact, ArtifactBatch};
 use suspect_ir::IrSpec;
 use suspect_source::Uri;
-use suspect_test::arazzo_gen::{ArazzoGenOpts, generate_arazzo, generate_arazzo_yaml};
+use suspect_test::arazzo_gen::{ArazzoGenOpts, generate_arazzo, render_yaml};
 
 use crate::DocFormat;
+
+mod recording;
+pub(crate) use recording::bind_recording;
 
 /// Arguments for `suspect gen arazzo`.
 #[derive(Debug, Args)]
@@ -16,6 +20,9 @@ pub struct ArazzoGenArgs {
     /// Entry OpenAPI 3.x document.
     #[arg(required = true)]
     pub spec: PathBuf,
+    /// Turn recorded exchanges into ordered steps with parameterized inputs.
+    #[arg(long, value_name = "FILE")]
+    pub cassette: Option<PathBuf>,
     /// Write the Arazzo document here instead of stdout.
     #[arg(short = 'o', long = "output", value_name = "FILE")]
     pub output: Option<PathBuf>,
@@ -81,12 +88,13 @@ pub fn arazzo_gen(args: &ArazzoGenArgs) -> anyhow::Result<i32> {
         }
     });
 
+    let document = match &args.cassette {
+        Some(path) => recording::generate(&ir, &opts, path)?,
+        None => generate_arazzo(&ir, &opts),
+    };
     let rendered = match format {
-        DocFormat::Json => format!(
-            "{}\n",
-            serde_json::to_string_pretty(&generate_arazzo(&ir, &opts))?
-        ),
-        DocFormat::Yaml => generate_arazzo_yaml(&ir, &opts),
+        DocFormat::Json => format!("{}\n", serde_json::to_string_pretty(&document)?),
+        DocFormat::Yaml => render_yaml(&document),
     };
 
     if args.check {
@@ -107,12 +115,61 @@ pub fn arazzo_gen(args: &ArazzoGenArgs) -> anyhow::Result<i32> {
 
     match &args.output {
         Some(path) => {
-            crate::args::write_report(path, &rendered)?;
+            if let Some(cassette) = &args.cassette {
+                write_recording(path, &rendered, [&args.spec, cassette])?;
+            } else {
+                crate::args::write_report(path, &rendered)?;
+            }
             eprintln!("arazzo → {} ({} bytes)", path.display(), rendered.len());
         }
         None => print!("{rendered}"),
     }
     Ok(0)
+}
+
+fn write_recording(output: &Path, text: &str, sources: [&Path; 2]) -> anyhow::Result<()> {
+    let parent = output
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let root = match parent.canonicalize() {
+        Ok(path) => path,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => parent.to_owned(),
+        Err(error) => return Err(error.into()),
+    };
+    let name = output
+        .file_name()
+        .ok_or_else(|| anyhow::anyhow!("--output must name a file"))?;
+    let batch = ArtifactBatch::prepare(
+        &root,
+        [Artifact {
+            path: Path::new(name),
+            content: text.as_bytes(),
+        }],
+    )?;
+    if output.try_exists()? {
+        for source in sources {
+            if same_file(output, source)? {
+                anyhow::bail!("--output would overwrite an input: {}", source.display());
+            }
+        }
+    }
+    batch.commit()?;
+    Ok(())
+}
+
+fn same_file(output: &Path, source: &Path) -> std::io::Result<bool> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let output = output.metadata()?;
+        let source = source.metadata()?;
+        Ok(output.dev() == source.dev() && output.ino() == source.ino())
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(output.canonicalize()? == source.canonicalize()?)
+    }
 }
 
 /// Computes a clean relative URL from `output`'s parent directory to `spec`.
@@ -121,7 +178,7 @@ pub fn arazzo_gen(args: &ArazzoGenArgs) -> anyhow::Result<i32> {
 /// `output` is given on a different root/drive so no relative path exists (for
 /// example `D:\...` vs `C:\...` on Windows), falls back to `spec_uri` so the
 /// emitted Arazzo suite remains directly runnable.
-fn relative_source_url(spec: &Path, spec_uri: &Uri, output: Option<&Path>) -> String {
+pub(super) fn relative_source_url(spec: &Path, spec_uri: &Uri, output: Option<&Path>) -> String {
     let Some(out) = output else {
         return spec
             .file_name()

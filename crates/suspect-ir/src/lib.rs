@@ -35,8 +35,10 @@ pub mod evolution;
 pub mod faker;
 pub mod fast;
 mod internalize;
+mod routes;
 
 pub use fast::ir_from_fast;
+pub use routes::{path_capture, resolve_request};
 
 /// HTTP method of an operation.
 #[derive(

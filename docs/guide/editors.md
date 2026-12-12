@@ -109,6 +109,39 @@ view, an Arazzo notebook, a Project view, and preview webviews:
 | **Analysis & refactoring** | `Breaking Changes (vs base)` (`suspect.breakingChanges`, against `diff.baseline`, default `HEAD~1`), `Change Impact at Cursor` (`suspect.changeImpact`), `Show $ref Graph` (`suspect.showRefGraph`), `Contract Coverage` (`suspect.contractCoverage`), `Generate Example at Cursor` (`suspect.generateExample`), `Extract $ref into a Component Schema` (`suspect.extractSchema`), `Inline $ref at Cursor` (`suspect.inlineSchema`) |
 | **Projects, gates & config** | `Run the Service Gate` (`suspect.runService`), `Verify Contract Package` (`suspect.verifyContract`), `Suspect: Refresh Project View` (`suspect.project.refresh`), `Suspect: Set Minimum Finding Severity` (`suspect.setSeverityFloor`), `Suspect: Open Configuration` (`suspect.openSuspectConfig`), `Suspect: Explain Configuration` (`suspect.explainConfig`), `Suspect: Locate Binary…` (`suspect.locateBinary`) |
 
+### Review an API edit
+
+Open the OpenAPI entry document and place the cursor on an operation, a
+schema, or a property inside it. **Change Impact at Cursor** follows references
+through the loaded documents, including unsaved buffers. It scans the local
+workspace on demand for Arazzo steps, configured SDK targets, TypeScript call
+sites, and declared npm dependency ranges. **Full Report** shows paths and
+locations, possible name-only matches, and scan warnings. For a matching
+release target it also shows the last published version recorded in
+`.release-state.json`. The versions are local evidence, not registry
+lookups. Reachability alone does not mean the edit is breaking.
+
+Choose **Include Recording…** to count matching exchanges from a local
+`.scj` file inside the workspace (up to 32 MiB). Select the recording on the
+API entry, not a referenced fragment. This counts requests by operation;
+it does not show recorded bodies, headers, or query values, or check a
+second revision. Use [traffic-backed impact analysis](diff-and-evolution.md#traffic-backed-impact-analysis-suspect-diff-impact)
+for that comparison. No recording is read automatically. Unscanned inputs
+are distinguished from scans that found zero matches.
+
+Hover reuses the latest evidence snapshot while the document generation is
+unchanged. Rerun **Change Impact at Cursor** after editing or saving files
+to refresh consumer evidence from disk. Other LSP clients can invoke
+`suspect.changeImpact` with arguments `[documentUri, {line, character}]`
+(zero-based UTF-16 position), optionally followed by
+`{"cassette": "recordings/sample.scj"}`.
+
+**Breaking Changes (vs base)** compares the active OpenAPI entry and its
+dependencies, including unsaved edits, against an isolated snapshot of the
+configured Git baseline. An unavailable baseline or unresolved comparison
+reports **unknown**, not a clean check. The Testing view also distinguishes
+skipped CI stages from failures and unavailable results.
+
 ## Zed
 
 The extension lives in [`editors/zed/`](../../editors/zed/README.md). It

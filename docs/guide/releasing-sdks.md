@@ -10,10 +10,12 @@ is in the [command reference](../reference/cli.md#suspect-release).
 
 ## 1. Recommend a version and changelog: `suspect release plan`
 
-`suspect release plan` combines wire breaking-change analysis with a structural
-overlay diff to recommend a SemVer bump (`major`, `minor`, or `patch`), explain
-the counts that drove it, and render both a Markdown changelog and per-SDK
-release notes:
+`suspect release plan` uses the same compatibility findings as
+[`suspect diff breaking`](diff-and-evolution.md#breaking-changes-suspect-diff-breaking).
+It compares the resolved contracts, including changes behind unchanged external
+`$ref`s. It does not infer removals from the editing steps in an Overlay:
+changing a description alone is a patch, even when an Overlay would remove the
+old string before setting the new one.
 
 ```console
 # Compare two files
@@ -24,19 +26,48 @@ $ suspect release plan --current openapi.yaml --baseline v1.4.0
 
 # Structured JSON output for release bots
 $ suspect release plan --current openapi.yaml --baseline v1.4.0 --format json
+
+# Include native package recommendations and symbol migrations
+$ suspect release plan v1/openapi.yaml v2/openapi.yaml \
+    --old-sdk v1/sdk.session.json --new-sdk v2/sdk.session.json
 ```
 
 Recommendation rules:
 
 | Signal | Recommended bump |
 |---|---|
-| Any wire-breaking error or removed member | `major` |
-| Warning-severity breaks (tightened constraints or added security) | `minor` (with explicit review note) |
-| Additions only | `minor` |
-| Clean / non-semantic diff | `patch` |
+| A known break or a verified counterexample | `major` |
+| Only potential or unknown breaks | `review` (no automatic bump) |
+| Compatible contract additions or changes | `minor` |
+| No wire change, including an operation ID rename alone | `patch` |
 
-Default baseline comes from `diff.baseline` in `.suspect.yaml` or
-`SUSPECT_GIT_BASE`.
+With `--current`, the default baseline comes from `diff.baseline` in
+`.suspect.yaml` or `SUSPECT_GIT_BASE`. The plan is advisory: exit `0` means
+the report was produced, not that the change is safe. In JSON, check
+`review_required` as well as `semver`: even a major recommendation can have
+unresolved findings. For potential OpenAPI 3.x breaks the planner tries to
+produce examples that pass one revision and fail the other. The
+`verified_breaks` list reports the route, direction, and reason, not the
+payloads. Finding no example is not a proof of compatibility. Swagger 2.0
+supports declaration checks only; upgrade to OpenAPI 3.x for a complete
+wire recommendation.
+
+### Wire releases versus native packages
+
+Pass **both** [SDK session configurations](sdk-incremental-generation.md#generate-check-or-preview)
+to compare the generated interfaces. Each must describe its corresponding
+spec revision, including referenced files; a mismatched or incomplete pair
+is an input error. The comparison neither writes SDK packages nor runs a
+native toolchain.
+
+The top-level `semver` is for HTTP clients on the wire. Each entry in
+`sdk_recommendations` has its own native `semver`, `review_required`,
+package versions, and `migrations`. Renaming `createOrder` to `placeOrder`
+without changing the route can mean a wire patch but a major TypeScript bump:
+the old method no longer exists. A target with an unavailable plan or
+uncertain native changes needs review; no automatic native bump is suggested
+unless there is also a known breaking change. Without the two session files
+`sdk_recommendations` is `null`, not evidence that SDKs are unaffected.
 
 ## 2. Declare the `release` section in `suspect.project.json`
 

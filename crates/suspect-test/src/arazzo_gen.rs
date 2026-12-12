@@ -73,7 +73,7 @@ pub fn generate_arazzo(spec: &IrSpec, opts: &ArazzoGenOpts) -> Value {
         if success.links.is_empty() {
             continue;
         }
-        let Some(producer_target) = step_target(op, &opts.source_name) else {
+        let Some(mut first) = standalone_step(spec, op, &opts.source_name) else {
             continue;
         };
         let mut steps = Vec::new();
@@ -140,30 +140,11 @@ pub fn generate_arazzo(spec: &IrSpec, opts: &ArazzoGenOpts) -> Value {
         if consumer_steps.is_empty() {
             continue;
         }
-        let mut first = Map::new();
-        first.insert("stepId".to_owned(), Value::String("start".to_owned()));
-        first.insert(
-            "description".to_owned(),
-            Value::String(
-                op.summary
-                    .clone()
-                    .unwrap_or_else(|| format!("Invoke {} {}", op.method, op.path)),
-            ),
-        );
-        insert_target(&mut first, &producer_target);
-        let mut first_params = Vec::new();
-        add_missing_required_params(spec, op, &mut first_params, None);
-        if !first_params.is_empty() {
-            first.insert("parameters".to_owned(), Value::Array(first_params));
-        }
-        if let Some(body) = request_body_object(spec, op) {
-            first.insert("requestBody".to_owned(), body);
-        }
-        first.insert("successCriteria".to_owned(), success_criteria_for(op));
+        first["stepId"] = json!("start");
         if !outputs.is_empty() {
-            first.insert("outputs".to_owned(), Value::Object(outputs));
+            first["outputs"] = Value::Object(outputs);
         }
-        steps.push(Value::Object(first));
+        steps.push(first);
         steps.extend(consumer_steps);
         covered_ops.insert((op.method, op.path.clone()));
 
@@ -452,16 +433,52 @@ pub fn generate_arazzo(spec: &IrSpec, opts: &ArazzoGenOpts) -> Value {
     })
 }
 
+/// Builds a step target and description without generating sample inputs.
+#[must_use]
+pub fn operation_step(op: &IrOperation, source_name: &str) -> Option<Map<String, Value>> {
+    let target = step_target(op, source_name)?;
+    let mut step = Map::new();
+    step.insert("stepId".to_owned(), json!("invoke"));
+    step.insert(
+        "description".to_owned(),
+        Value::String(
+            op.summary
+                .clone()
+                .unwrap_or_else(|| format!("Invoke {} {}", op.method, op.path)),
+        ),
+    );
+    insert_target(&mut step, &target);
+    Some(step)
+}
+
+/// Builds an independent step with the same target, required inputs and
+/// success criteria used by the workflow generator.
+#[must_use]
+pub fn standalone_step(spec: &IrSpec, op: &IrOperation, source_name: &str) -> Option<Value> {
+    let mut step = operation_step(op, source_name)?;
+    let mut params = Vec::new();
+    add_missing_required_params(spec, op, &mut params, None);
+    if !params.is_empty() {
+        step.insert("parameters".to_owned(), Value::Array(params));
+    }
+    if let Some(body) = request_body_object(spec, op) {
+        step.insert("requestBody".to_owned(), body);
+    }
+    step.insert("successCriteria".to_owned(), success_criteria_for(op));
+    Some(Value::Object(step))
+}
+
 /// Renders [`generate_arazzo`] as clean YAML.
 #[must_use]
 pub fn generate_arazzo_yaml(spec: &IrSpec, opts: &ArazzoGenOpts) -> String {
     let json = generate_arazzo(spec, opts);
-    json_to_yaml(&json)
+    render_yaml(&json)
 }
 
 /// Converts a `serde_json::Value` to deterministic block-style YAML via
 /// `suspect_overlay::Value` (which handles quoting and escaping cleanly).
-fn json_to_yaml(value: &Value) -> String {
+#[must_use]
+pub fn render_yaml(value: &Value) -> String {
     to_overlay_value(value).to_yaml()
 }
 
@@ -752,7 +769,8 @@ fn resolve_inline_refs(spec: &IrSpec, schema: &Value, depth: usize) -> Value {
 
 /// Finds the JSON pointer of the primary identifier field in an operation's
 /// primary 2xx response schema (preferring `/id`, then `/<x>Id`, then `/uuid`).
-fn id_pointer_for_response(spec: &IrSpec, op: &IrOperation) -> Option<String> {
+#[must_use]
+pub fn id_pointer_for_response(spec: &IrSpec, op: &IrOperation) -> Option<String> {
     let resp = primary_success_response(op)?;
     let schema_name = resp.schema.as_deref()?;
     let schema = spec.schema(schema_name)?;

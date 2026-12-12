@@ -8,13 +8,60 @@ and recorded traffic history.
 
 Every flag is in the [command reference](../reference/cli.md#suspect-diff).
 
+## Review an API change
+
+Start with two OpenAPI 3.x documents. The review compares their resolved
+contracts and searches for a small [executable example](compatibility-proofs.md)
+that demonstrates a break. It runs locally and never calls the API.
+
+```console
+$ suspect review v1/orders.yaml v2/orders.yaml
+$ suspect review --base origin/main --current orders.yaml --format json
+$ suspect review --base origin/main                   # inside a Suspect project
+```
+
+In Git mode, `--base` overrides `diff.baseline` and `SUSPECT_GIT_BASE`.
+Omit `--current` to discover the project's entry and compare the SDK targets
+in both project manifests by name, including added and removed packages.
+This compares **source** revisions. A changed project entry or an overlay
+pipeline requires separate review: compare the published artifacts explicitly.
+Missing Git inputs are errors; ensure the base ref is available locally.
+
+Add evidence independently. Without it, the report marks those checks as
+not performed, rather than claiming no consumers were affected:
+
+```console
+$ suspect review old/api.yaml api.yaml --cassette sample.scj --regressions-out cases.json
+$ suspect review old/api.yaml api.yaml --check-regressions cases.json
+$ suspect review old/api.yaml api.yaml --old-sdk old/sdk.json --new-sdk sdk.json
+$ suspect review old/api.yaml api.yaml --consumers . --patch-out migration.patch
+```
+
+- A recorded request rejected by the candidate demonstrates a break. An old
+  response that no longer matches the candidate is drift, not proof of an
+  incompatible new response. The review reports both separately.
+- `--check-regressions` replays the saved cases instead of searching for new
+  ones. The other checks still run. No regression file is created when the
+  search finds no verified examples.
+- Paired [SDK sessions](sdk-incremental-generation.md) override project targets.
+  Each must describe the corresponding input, including referenced documents.
+  The SDK recommendation concerns the native package, not the API version.
+- The [consumer scan](consumer-impact.md) is opt-in. A bound stale usage
+  requires review even if there is no safe automatic patch. Neither output
+  flag replaces an existing file or edits application code.
+
+`--format json` returns `suspect.review.v1`. Exit 0 (`passed`) means no
+blocking evidence within the checked scope; it does not guarantee every caller
+works. Both a demonstrated break (`breaking`) and unresolved risk
+(`review-required`) exit 1. Input, baseline and output errors exit 2.
+
 ## Overview
 
 | Command | Question it answers | Fails (exit `1`) when |
 |---|---|---|
 | `suspect diff structural` | What paths were added, removed, or changed? | Any difference exists (with `--check`) |
 | `suspect diff breaking` | Does this OpenAPI or Arazzo revision break consumers? | Any breaking error or warning exists |
-| `suspect diff impact` | Which recorded production exchanges break under the candidate spec? | Any previously-passing exchange fails the new contract |
+| `suspect diff impact` | Which recorded requests or replies no longer conform? | A new rejection, indeterminate evidence, or no recordings |
 | `suspect diff sdk` | Are generated native SDK interfaces compatible across two sessions? | Compatibility cannot be proven |
 | `suspect diff routes` | Do server framework routes match the OpenAPI description? | Undocumented or spec-only routes exist (with `--check`) |
 | `suspect why` | Where did a failing constraint come from, and did traffic ever pass it? | Never (investigative report; exit `2` on IO/git error) |
@@ -55,14 +102,27 @@ Supported output formats: `text` (default), `json`, `sarif`, and `junit`.
 
 ### What OpenAPI breaking detection checks
 
-- **Errors** (hard breaks): removed paths, operations, responses, components,
-  media types, or webhooks; newly required request properties or parameters;
-  narrowed/changed types; `additionalProperties: false` tightening.
-- **Warnings** (review-required breaks): tightened schema constraints and new
-  security requirements.
+Each OpenAPI 3.x revision is loaded independently, including the documents its
+references reach. A Git baseline stages only reachable regular files from one
+Git tree in a temporary directory removed after comparison. Missing files and
+references outside the repository fail rather than reading the working tree.
+The CLI, editor, CI gate and release planner all use the
+[SDK wire comparison](sdk-compatibility-reports.md#wire-variance-and-proof-boundaries):
 
-Both errors and warnings exit `1` so CI gates surface every potential consumer
-break.
+- **Requests:** every old request must still fit the new contract. Requiring
+  a previously optional field can break callers.
+- **Responses:** every new reply must fit the old contract. Adding an enum
+  value can break an existing decoder; removing a possible value narrows
+  the output and is safe on the wire.
+
+Public declaration checks also flag removals of response statuses, media types,
+component schemas and webhooks. Swagger 2.0 has declaration checks only.
+Use `diff sdk` for changes to generated package symbols.
+
+JSON findings separate the gate's `severity` from the evidence (`impact`:
+`breaking`, `potentially-breaking`, or `unknown`). `file`, `line` and `col`
+locate the candidate change, including an external schema when available.
+Both errors and warnings exit `1`: an inconclusive comparison is not a pass.
 
 ### What Arazzo breaking detection checks
 
@@ -73,28 +133,42 @@ operation changed (which breaks downstream references and replay cassettes).
 ### Defaults and editor integration
 
 Configure a default git ref in `.suspect.yaml` (`diff.baseline`) or via
-`SUSPECT_GIT_BASE`. `suspect ci --stage breaking` and VS Code's
-**Suspect: Breaking Changes (vs base)** command both read the same setting
+`SUSPECT_GIT_BASE`. `suspect diff breaking --current api.yaml`,
+`suspect ci --stage breaking` and VS Code's
+**Suspect: Breaking Changes (vs base)** command read the same setting
 (VS Code falls back to `HEAD~1` when unset).
 
 ## Traffic-backed impact analysis: `suspect diff impact`
 
-Static breaking-change checks tell you what *could* break. `suspect diff impact`
-replays a recorded [Suspect Cassette](gateway.md#cassette-format) (`.scj`)
-against both `OLD` and `NEW` through the shared contract runtime (at `strict`
-conformance) and tells you which **actual recorded exchanges** pass `OLD` but
-fail `NEW`:
+Static checks tell you what *could* break. `suspect diff impact` evaluates a
+[Suspect Cassette](gateway.md#cassette-format) (`.scj`) offline against both
+`OLD` and `NEW`. The shared contract runtime checks request parameters,
+headers and bodies separately from the recorded replies (at `strict`
+conformance). A request rejected by `NEW` may affect a caller. A historical
+reply outside the new response contract is drift, not proof that a new
+server will send a reply an existing client cannot read.
 
 ```console
 $ suspect diff impact old.yaml new.yaml prod-sample.scj
 $ suspect diff impact old.yaml new.yaml prod-sample.scj --format json
 ```
 
-Exchanges are classified into three buckets:
+Exchanges are counted once in four buckets:
 
 - `unaffected` — passed `OLD` and pass `NEW`
-- `broken` — passed `OLD` and fail `NEW` (causes exit `1`)
-- `already_failing` — failed `OLD` already (pre-existing drift, not new impact)
+- `broken` — at least one side passed `OLD` but fails `NEW`, even if the
+  other side was already failing
+- `unknown` — no proven regression, but an ambiguous route, redaction,
+  missing reference or incomplete validation prevents a verdict
+- `already_failing` — failed `OLD` already and no new failure was found
+
+JSON reports include `request_breaks` and `response_mismatches` (one exchange
+can contribute to both), plus each entry's cassette `id`, `request` and
+`response` results. Their `old` and `new` checks include `outcome`
+(`passed`, `failed`, `unknown`, or `skipped` when the operation is absent)
+and `reasons`. The command exits `1` for a broken or unknown exchange or a
+cassette with no exchanges. No recorded failures does not prove compatibility
+for unobserved traffic.
 
 Broken exchanges are grouped by consumer fingerprint extracted from request
 headers (`User-Agent` → `user-agent:<value>`, else `X-Consumer-Id` →

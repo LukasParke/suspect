@@ -23,6 +23,7 @@ updates:
     directories:
       - /
       - /editors/zed
+      - /site/validator
     schedule:
       interval: weekly
     groups:

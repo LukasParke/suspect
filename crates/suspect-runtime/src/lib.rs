@@ -83,6 +83,8 @@ pub struct Violation {
     pub pointer: String,
     /// What part of the exchange is wrong.
     pub kind: ViolationKind,
+    #[serde(skip)]
+    indeterminate: bool,
 }
 
 impl Violation {
@@ -93,7 +95,22 @@ impl Violation {
             message: message.into(),
             pointer: pointer.into(),
             kind: ViolationKind::Schema,
+            indeterminate: false,
         }
+    }
+
+    fn indeterminate(message: impl Into<String>, pointer: impl Into<String>) -> Self {
+        Self {
+            indeterminate: true,
+            ..Self::new(message, pointer)
+        }
+    }
+
+    /// Whether the check could not decide validity, rather than establishing
+    /// that the recorded value violated an assertion.
+    #[must_use]
+    pub fn is_indeterminate(&self) -> bool {
+        self.indeterminate
     }
 
     /// The same violation, about a different part of the exchange.
@@ -260,7 +277,7 @@ impl Schemas {
             "instance": instance,
         });
         let Some(uri) = suspect_source::Uri::parse("mem://contract-runtime.json").ok() else {
-            return vec![Violation::new(
+            return vec![Violation::indeterminate(
                 "could not prepare the validation wrapper",
                 "",
             )];
@@ -270,7 +287,7 @@ impl Schemas {
         config.format_assertion = self.format_assertion;
         let document = suspect_low::LowDoc::parse(uri, suspect_source::Source::from_vec(wrapper));
         if !document.syntax_errors().is_empty() {
-            return vec![Violation::new(
+            return vec![Violation::indeterminate(
                 "the schema or instance is not valid JSON",
                 "",
             )];
@@ -279,7 +296,10 @@ impl Schemas {
             document.root().get("schema"),
             document.root().get("instance"),
         ) else {
-            return vec![Violation::new("the validation wrapper is incomplete", "")];
+            return vec![Violation::indeterminate(
+                "the validation wrapper is incomplete",
+                "",
+            )];
         };
         let refs = suspect_schema::DocumentRefs::scan(document.root(), config.max_depth).ok();
         match suspect_schema::Compiler::new(config)
@@ -289,13 +309,18 @@ impl Schemas {
                 .validate(instance_node)
                 .iter()
                 .map(|error| {
-                    Violation::new(
-                        error.message.clone(),
-                        instance_pointer(&error.instance_path),
-                    )
+                    let pointer = instance_pointer(&error.instance_path);
+                    match error.kind {
+                        suspect_schema::SchemaErrorKind::Invalid => {
+                            Violation::new(error.message.clone(), pointer)
+                        }
+                        suspect_schema::SchemaErrorKind::Evaluation => {
+                            Violation::indeterminate(error.message.clone(), pointer)
+                        }
+                    }
                 })
                 .collect(),
-            Err(error) => vec![Violation::new(
+            Err(error) => vec![Violation::indeterminate(
                 format!("the schema could not be compiled: {error}"),
                 "",
             )],

@@ -29,6 +29,8 @@ pub struct ProjectManifest {
     pub overlays: Vec<PathBuf>,
     /// Where the published (post-overlay) spec is written.
     pub publish_output: PathBuf,
+    /// Whether the gate requires a published spec even without a build.
+    pub publish_declared: bool,
     /// Named publication profiles: each is an extra overlay list applied
     /// on top of the published spec (e.g. `public` strips internals).
     pub profiles: BTreeMap<String, Vec<PathBuf>>,
@@ -112,9 +114,11 @@ pub fn generation_options_from(
 }
 
 /// Contract-test target configuration.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ProjectTests {
     /// Arazzo documents to compile and run.
+    #[serde(default)]
     pub arazzo: Vec<PathBuf>,
     /// Base URL prepended to operation paths, when the manifest sets one.
     /// `SUSPECT_BASE_URL` beats it; it beats `test.base_url`.
@@ -127,7 +131,36 @@ pub struct ProjectTests {
     /// (default: discovered `.suspect/credentials.json`).
     pub credentials: Option<PathBuf>,
     /// Workflow inputs supplied to every declared suite: name → value.
+    #[serde(default)]
     pub inputs: serde_json::Map<String, serde_json::Value>,
+}
+
+impl ProjectTests {
+    pub(super) fn run_suite(
+        &self,
+        arazzo: &Path,
+        config: &suspect_config::Resolved,
+    ) -> anyhow::Result<i32> {
+        let settings = &config.settings.test;
+        let base_url = match (&self.base_url, config.origin("test.base_url")) {
+            (_, suspect_config::Origin::Env { .. }) | (None, _) => &settings.base_url,
+            (Some(declared), _) => declared,
+        };
+        crate::commands::test::test_with_messages(
+            arazzo,
+            base_url,
+            None,
+            &self.inputs,
+            self.cassette.as_deref(),
+            false,
+            self.message_broker.as_deref(),
+            self.credentials
+                .as_deref()
+                .or(settings.credentials.as_deref()),
+            None,
+            super::conformance(&settings.conformance),
+        )
+    }
 }
 
 /// `suspect project` subcommands.
@@ -163,7 +196,11 @@ pub enum ProjectCmd {
 /// IO or schema failures with stable field names in the message.
 pub fn parse_manifest(path: &Path) -> anyhow::Result<ProjectManifest> {
     let text = std::fs::read_to_string(path)?;
-    let value: serde_json::Value = serde_json::from_str(&text)
+    parse_manifest_text(path, &text)
+}
+
+pub(super) fn parse_manifest_text(path: &Path, text: &str) -> anyhow::Result<ProjectManifest> {
+    let value: serde_json::Value = serde_json::from_str(text)
         .map_err(|e| anyhow::anyhow!("{}: invalid JSON: {e}", path.display()))?;
     let dir = path
         .parent()
@@ -194,8 +231,7 @@ pub fn parse_manifest(path: &Path) -> anyhow::Result<ProjectManifest> {
         .get("publish")
         .and_then(|p| p.get("output"))
         .and_then(|v| v.as_str())
-        .map(resolve)
-        .unwrap_or_else(|| dir.join("build/spec.yaml"));
+        .map(resolve);
     let mut profiles = BTreeMap::new();
     if let Some(list) = object.get("publish").and_then(|p| p.get("profiles"))
         && let Some(map) = list.as_object()
@@ -220,7 +256,12 @@ pub fn parse_manifest(path: &Path) -> anyhow::Result<ProjectManifest> {
     });
     let codegen = object
         .get("codegen")
-        .and_then(|v| v.as_array())
+        .map(|targets| {
+            targets
+                .as_array()
+                .ok_or_else(|| anyhow::anyhow!("manifest `codegen` must be an array"))
+        })
+        .transpose()?
         .map(|targets| {
             targets
                 .iter()
@@ -301,33 +342,24 @@ pub fn parse_manifest(path: &Path) -> anyhow::Result<ProjectManifest> {
                 .collect::<anyhow::Result<Vec<_>>>()
         })
         .transpose()?;
-    let tests = object.get("tests").and_then(|t| {
-        let arazzo: Vec<PathBuf> = t
-            .get("arazzo")?
-            .as_array()?
-            .iter()
-            .filter_map(|v| v.as_str())
-            .map(resolve)
-            .collect();
-        Some(ProjectTests {
-            arazzo,
-            base_url: t
-                .get("base_url")
-                .and_then(|v| v.as_str())
-                .map(str::to_owned),
-            cassette: t.get("cassette").and_then(|v| v.as_str()).map(resolve),
-            message_broker: t
-                .get("message_broker")
-                .and_then(|v| v.as_str())
-                .map(resolve),
-            credentials: t.get("credentials").and_then(|v| v.as_str()).map(resolve),
-            inputs: t
-                .get("inputs")
-                .and_then(|v| v.as_object())
-                .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
-                .unwrap_or_default(),
+    let tests = object
+        .get("tests")
+        .map(|value| -> anyhow::Result<ProjectTests> {
+            anyhow::ensure!(value.is_object(), "manifest `tests` must be an object");
+            let mut tests: ProjectTests = serde::Deserialize::deserialize(value)
+                .map_err(|error| anyhow::anyhow!("manifest `tests`: {error}"))?;
+            for path in tests
+                .arazzo
+                .iter_mut()
+                .chain(&mut tests.cassette)
+                .chain(&mut tests.message_broker)
+                .chain(&mut tests.credentials)
+            {
+                *path = dir.join(&*path);
+            }
+            Ok(tests)
         })
-    });
+        .transpose()?;
 
     Ok(ProjectManifest {
         root: dir.clone(),
@@ -343,7 +375,8 @@ pub fn parse_manifest(path: &Path) -> anyhow::Result<ProjectManifest> {
             }),
         entry: resolve(entry),
         overlays,
-        publish_output,
+        publish_declared: publish_output.is_some(),
+        publish_output: publish_output.unwrap_or_else(|| dir.join("build/spec.yaml")),
         profiles,
         docs,
         codegen: codegen.unwrap_or_default(),
@@ -435,7 +468,7 @@ pub const SETTINGS_FILE: &str = ".suspect.yaml";
 
 /// Today's defaults, written out so a project sees what it can change.
 /// Projects documenting an API they do not own add `design: off`.
-const SETTINGS_TEMPLATE: &str = "\
+pub(super) const SETTINGS_TEMPLATE: &str = "\
 # suspect settings: read by every suspect command, CI and the editor.
 lint:
   min_severity: hint
@@ -608,13 +641,85 @@ impl WorkspaceLoader {
                 .root(absolute.parent().unwrap_or(Path::new(".")))
                 .build()?,
         );
-        ws.load_all(&absolute.display().to_string())?;
+        ws.open(&absolute.display().to_string())?;
         self.cache.insert(absolute, std::sync::Arc::clone(&ws));
         Ok(ws)
     }
 }
 
-fn build(project: &ProjectManifest, skip_tests: bool) -> anyhow::Result<i32> {
+fn published_yaml(
+    tree: &suspect_overlay::Value,
+    entry: &Path,
+    output: &Path,
+) -> anyhow::Result<String> {
+    use std::sync::Arc;
+    use suspect_ref::{DocumentProvider, ProvidedDocument, WorkspaceBuilder, resource_uri};
+    use suspect_source::Uri;
+
+    let yaml = tree.to_yaml();
+    if entry.parent() == output.parent()
+        || !["$ref", "$id", "$self", "$dynamicRef"]
+            .iter()
+            .any(|key| yaml.contains(key))
+    {
+        return Ok(yaml);
+    }
+    let origin = Uri::from_path(entry)?;
+    let destination = Uri::from_path(output)?;
+    let mut source_dir: Vec<_> = origin.as_str().split('/').collect();
+    let mut target_dir: Vec<_> = destination.as_str().split('/').collect();
+    source_dir.pop();
+    target_dir.pop();
+    let common = source_dir
+        .iter()
+        .zip(&target_dir)
+        .take_while(|(left, right)| left == right)
+        .count();
+    let mut prefix = "../".repeat(target_dir.len() - common);
+    for segment in &source_dir[common..] {
+        prefix.push_str(segment);
+        prefix.push('/');
+    }
+    if prefix.is_empty() {
+        return Ok(yaml);
+    }
+    let document = ProvidedDocument::new(origin.clone(), origin.clone(), yaml.as_bytes())?;
+    let provider = DocumentProvider::new([document])?;
+    let workspace = WorkspaceBuilder::new()
+        .document_provider(Arc::new(provider))
+        .build()?;
+    let session = suspect_oas::Session::new(Arc::new(workspace));
+    let api = session.open(origin.as_str())?;
+    let mut rendered = String::new();
+    let mut offset = 0;
+    for field in api.document_reference_fields() {
+        let Some(raw) = field.as_str() else { continue };
+        if raw.is_empty() || raw.starts_with(['#', '/', '?']) {
+            continue;
+        }
+        let original = resource_uri::resolve_document(origin.as_str(), raw)?;
+        if resource_uri::resolve_document(destination.as_str(), raw)? == original {
+            continue;
+        }
+        let moved = format!("{prefix}{}", raw.strip_prefix("./").unwrap_or(raw));
+        anyhow::ensure!(
+            resource_uri::resolve_document(destination.as_str(), &moved)? == original,
+            "cannot preserve reference `{raw}` when publishing to {}",
+            output.display()
+        );
+        let range = field.byte_range();
+        rendered.push_str(&yaml[offset..range.start]);
+        rendered.push_str(&serde_json::to_string(&moved)?);
+        offset = range.end;
+    }
+    if offset == 0 {
+        return Ok(yaml);
+    }
+    rendered.push_str(&yaml[offset..]);
+    Ok(rendered)
+}
+
+pub(super) fn build(project: &ProjectManifest, skip_tests: bool) -> anyhow::Result<i32> {
     let mut loader = WorkspaceLoader::new();
     let profile = std::env::var_os("SUSPECT_BUILD_PROFILE").is_some();
     let mut stage_clock = std::time::Instant::now();
@@ -645,7 +750,10 @@ fn build(project: &ProjectManifest, skip_tests: bool) -> anyhow::Result<i32> {
     if let Some(parent) = project.publish_output.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(&project.publish_output, tree.to_yaml())?;
+    std::fs::write(
+        &project.publish_output,
+        published_yaml(&tree, &project.entry, &project.publish_output)?,
+    )?;
     eprintln!("published {}", project.publish_output.display());
 
     mark(profile, "publish", &mut stage_clock);
@@ -662,7 +770,7 @@ fn build(project: &ProjectManifest, skip_tests: bool) -> anyhow::Result<i32> {
         let out = project
             .publish_output
             .with_file_name(format!("spec.{name}.yaml"));
-        std::fs::write(&out, profile_tree.to_yaml())?;
+        std::fs::write(&out, published_yaml(&profile_tree, &project.entry, &out)?)?;
         eprintln!("profile {name}: {}", out.display());
     }
 
@@ -775,34 +883,8 @@ fn build(project: &ProjectManifest, skip_tests: bool) -> anyhow::Result<i32> {
         && let Some(tests) = &project.tests
         && !tests.arazzo.is_empty()
     {
-        // flag (none here) > env > manifest `tests.base_url` >
-        // `.suspect.yaml` `test.base_url` > default: one variable points
-        // every project at a preview deployment.
-        let from_env = matches!(
-            config.origin("test.base_url"),
-            suspect_config::Origin::Env { .. }
-        );
-        let base_url = match &tests.base_url {
-            Some(declared) if !from_env => declared.clone(),
-            _ => config.settings.test.base_url.clone(),
-        };
-        let credentials = tests
-            .credentials
-            .clone()
-            .or_else(|| config.settings.test.credentials.clone());
         for arazzo in &tests.arazzo {
-            let exit = crate::commands::test::test_with_messages(
-                arazzo,
-                &base_url,
-                None,
-                &tests.inputs,
-                tests.cassette.as_deref(),
-                false,
-                tests.message_broker.as_deref(),
-                credentials.as_deref(),
-                None,
-                super::conformance(&config.settings.test.conformance),
-            )?;
+            let exit = tests.run_suite(arazzo, &config)?;
             if exit != 0 {
                 failures += 1;
             }

@@ -15,9 +15,11 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 
-use suspect_journal::{CassetteEntry, key_path, request_key};
+use suspect_journal::{CassetteEntry, REDACTED, Redactor, key_path, request_key};
 
 use crate::exec::{HttpClient, HttpRequest, HttpResponse, TransportError};
+
+pub mod mutation;
 
 /// Decorator adding a deterministic sleep before delegating to `inner`.
 ///
@@ -151,9 +153,9 @@ impl HttpClient for CannedTransport {
 /// 3. else the latest one already served — a re-sent request gets the
 ///    answer that stood last.
 ///
-/// Only a request with no recording of its own is answered by one of the
-/// same path and another query: the earliest not yet served, else the
-/// latest served.
+/// Without an exact match, compare the non-credential parts of the query
+/// before falling back to another query on the same path. Use
+/// [`ReplayTransport::with_strict_query`] to disable that final fallback.
 ///
 /// A request with no recording at all is a transport error naming it.
 /// The gateway's `ReplayIndex` serves a long-lived process and is
@@ -161,6 +163,8 @@ impl HttpClient for CannedTransport {
 /// wins.
 pub struct ReplayTransport {
     entries: Vec<Recording>,
+    redactor: Redactor,
+    strict_query: bool,
     /// `served[i]` once `entries[i]` has answered a request.
     served: Mutex<Vec<bool>>,
 }
@@ -169,7 +173,27 @@ pub struct ReplayTransport {
 struct Recording {
     method: String,
     key: String,
+    public_key: Option<String>,
     entry: CassetteEntry,
+}
+
+fn public_key(key: &str, redactor: &Redactor) -> Option<String> {
+    key.split_once('?')?;
+    let sanitized = redactor.url(key);
+    let (path, query) = sanitized.split_once('?')?;
+    let fields = query
+        .split('&')
+        .filter(|pair| {
+            !pair
+                .split_once('=')
+                .is_some_and(|(_, value)| value == REDACTED)
+        })
+        .collect::<Vec<_>>();
+    if fields.is_empty() {
+        return Some(path.to_owned());
+    }
+    let filtered = fields.join("&");
+    (filtered != query).then(|| format!("{path}?{filtered}"))
 }
 
 impl ReplayTransport {
@@ -177,17 +201,32 @@ impl ReplayTransport {
     #[must_use]
     pub fn new(entries: Vec<CassetteEntry>) -> Self {
         let served = Mutex::new(vec![false; entries.len()]);
+        let redactor = Redactor::default();
         Self {
             entries: entries
                 .into_iter()
-                .map(|entry| Recording {
-                    method: entry.method.to_ascii_uppercase(),
-                    key: request_key(&entry.url),
-                    entry,
+                .map(|entry| {
+                    let key = request_key(&entry.url);
+                    Recording {
+                        method: entry.method.to_ascii_uppercase(),
+                        public_key: public_key(&key, &redactor),
+                        key,
+                        entry,
+                    }
                 })
                 .collect(),
+            redactor,
+            strict_query: false,
             served,
         }
+    }
+
+    /// Only accept exact request keys or keys that match after credential
+    /// redaction. Do not answer a different query on the same path.
+    #[must_use]
+    pub fn with_strict_query(mut self) -> Self {
+        self.strict_query = true;
+        self
     }
 
     /// The recording that answers `req`, marked served.
@@ -200,8 +239,16 @@ impl ReplayTransport {
             .served
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let same_request =
-            |recording: &Recording| recording.method == method && recording.key == key;
+        let exact = |recording: &Recording| recording.method == method && recording.key == key;
+        let fallback = (!self.entries.iter().any(exact))
+            .then(|| public_key(&key, &self.redactor).unwrap_or_else(|| key.clone()));
+        let same_request = |recording: &Recording| {
+            exact(recording)
+                || fallback.as_ref().is_some_and(|wanted| {
+                    recording.method == method
+                        && recording.public_key.as_ref().unwrap_or(&recording.key) == wanted
+                })
+        };
         let same_path =
             |recording: &Recording| recording.method == method && key_path(&recording.key) == path;
         let fresh = |index: &usize| !served[*index];
@@ -223,14 +270,17 @@ impl ReplayTransport {
                     .find(|index| same_request(&self.entries[*index]))
             })
             .or_else(|| {
+                if self.strict_query {
+                    return None;
+                }
                 indices()
                     .filter(fresh)
                     .find(|index| same_path(&self.entries[*index]))
-            })
-            .or_else(|| {
-                indices()
-                    .rev()
-                    .find(|index| same_path(&self.entries[*index]))
+                    .or_else(|| {
+                        indices()
+                            .rev()
+                            .find(|index| same_path(&self.entries[*index]))
+                    })
             })?;
         served[chosen] = true;
         Some(&self.entries[chosen].entry)
@@ -245,7 +295,7 @@ impl HttpClient for ReplayTransport {
             return Err(TransportError(format!(
                 "no recorded exchange for {} {} (the cassette holds {count} recorded exchange{})",
                 req.method,
-                req.url,
+                self.redactor.url(&req.url),
                 if count == 1 { "" } else { "s" }
             )));
         };
@@ -419,6 +469,50 @@ mod tests {
             send(&transport, "GET", "http://live/pets?page=2", "").await,
             Ok((200, "two".to_owned()))
         );
+    }
+
+    #[tokio::test]
+    async fn redacted_query_credentials_do_not_hide_the_matching_page() {
+        let transport = ReplayTransport::new(vec![
+            recorded(1, "GET", "/pets?page=1&token=[redacted]", "", 200, "one"),
+            recorded(2, "GET", "/pets?page=2&token=[redacted]", "", 200, "two"),
+        ]);
+        for url in ["/pets?page=2", "/pets?page=2&token=secret"] {
+            assert_eq!(
+                send(&transport, "GET", url, "").await,
+                Ok((200, "two".to_owned()))
+            );
+        }
+        let error = send(&transport, "POST", "/pets?token=secret", "")
+            .await
+            .unwrap_err();
+        assert!(!error.contains("secret"));
+    }
+
+    #[tokio::test]
+    async fn strict_queries_require_the_same_public_key_even_after_reuse() {
+        let transport = ReplayTransport::new(vec![
+            recorded(1, "GET", "/pets?page=1&token=[redacted]", "", 200, "one"),
+            recorded(2, "GET", "/pets?page=2", "", 200, "two"),
+        ])
+        .with_strict_query();
+        assert!(send(&transport, "GET", "/pets?page=3", "").await.is_err());
+        for _ in 0..2 {
+            for (url, expected) in [
+                ("/pets?page=1", "one"),
+                ("/pets?token=fresh&page=1", "one"),
+                ("/pets?page=2", "two"),
+            ] {
+                assert_eq!(
+                    send(&transport, "GET", url, "").await,
+                    Ok((200, expected.into()))
+                );
+            }
+            for url in ["/pets", "/pets?page=3&token=fresh"] {
+                let error = send(&transport, "GET", url, "").await.unwrap_err();
+                assert!(!error.contains("fresh"));
+            }
+        }
     }
 
     #[tokio::test]

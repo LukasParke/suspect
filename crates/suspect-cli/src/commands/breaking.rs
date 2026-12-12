@@ -1,15 +1,14 @@
 //! Breaking-change detection between two spec revisions, for CI.
 //!
-//! Runs the workspace-backed break differ (path/operation/response/
-//! component removals, newly-required members, security additions,
-//! media-type removal, `additionalProperties: false`, parameter
-//! requiredness, webhook removal) between `OLD` and `NEW`, printing
-//! located findings. Arazzo revisions go to the Arazzo differ instead.
-//! Exit code is non-zero when any break exists.
+//! Compares independent OpenAPI revisions using the editor's compatibility
+//! gate. Arazzo revisions go to the Arazzo differ instead.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use suspect_codegen::compatibility::{Change, Impact};
 use suspect_ref::WorkspaceBuilder;
+use suspect_source::Uri;
 
 use crate::FindingsFormat;
 
@@ -33,97 +32,65 @@ pub struct BreakingArgs {
     pub findings: crate::Findings,
 }
 
-/// One rendered break: severity plus located message.
+/// One compatibility finding in the candidate's source coordinates.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct BreakFinding {
-    /// `error` (removals, newly-required) or `warning` (constraint
-    /// tightening, security additions).
+    /// Gate policy: `error` or `warning`.
     pub severity: String,
+    /// Evidence classification, including cases where no proof was possible.
+    pub impact: Impact,
     /// Human-readable break description.
     pub message: String,
-    /// Zero-based line in the NEW revision, when the break is locatable
-    /// there (removals anchor at line 0).
+    /// Candidate document containing the change, including external schemas.
+    pub file: String,
+    /// One-based line within the candidate document.
     pub line: u32,
+    /// One-based UTF-16 column within the candidate line.
+    pub col: u32,
 }
 
-/// Reviews OLD against NEW. The NEW document is loaded into a workspace so
-/// the differ resolves cross-file refs through the live copies; the old
-/// revision is fed as text.
+/// Reviews two independent source closures using the same rules as the editor.
 ///
 /// # Errors
 /// Propagates file IO and contract compilation failures.
-pub fn break_findings(
-    old_path: &std::path::Path,
-    new_path: &std::path::Path,
-) -> anyhow::Result<Vec<BreakFinding>> {
-    let old_absolute = old_path.canonicalize()?;
-    let new_absolute = new_path.canonicalize()?;
-    let old_text = std::fs::read_to_string(&old_absolute)?;
+pub fn break_findings(old: &Path, new: &Path) -> anyhow::Result<Vec<BreakFinding>> {
+    compare_revisions(old, new).map(|(findings, _)| findings)
+}
 
-    let dir = new_absolute
-        .parent()
-        .ok_or_else(|| anyhow::anyhow!("new path has no parent"))?;
-    let ws = WorkspaceBuilder::new()
-        .root(dir)
-        .build()
-        .map_err(anyhow::Error::msg)?;
-    ws.load_all(
-        new_absolute
-            .to_str()
-            .ok_or_else(|| anyhow::anyhow!("new path is not UTF-8"))?,
-    )
-    .map_err(anyhow::Error::msg)?;
-    let uri = ws
-        .uris()
+/// Returns both gate findings and the complete wire evidence, including
+/// compatible additions needed for release planning.
+///
+/// # Errors
+/// As for [`break_findings`].
+pub fn compare_revisions(
+    old: &Path,
+    new: &Path,
+) -> anyhow::Result<(Vec<BreakFinding>, Vec<Change>)> {
+    let workspace = Arc::new(WorkspaceBuilder::new().build()?);
+    let entry = Uri::from_path(new)?;
+    let (changes, wire) =
+        suspect_lsp::commands::compare_revisions_with_wire(old, &workspace, &entry)
+            .map_err(anyhow::Error::msg)?;
+    let findings = changes
         .into_iter()
-        .find(|u| {
-            u.as_str().ends_with(
-                &new_absolute
-                    .file_name()
-                    .map(|n| n.to_string_lossy())
-                    .unwrap_or_default()
-                    .to_string(),
-            )
-        })
-        .ok_or_else(|| anyhow::anyhow!("new document not loaded into the workspace"))?;
-
-    let mut old_map = std::collections::HashMap::new();
-    old_map.insert(uri.as_str().to_owned(), old_text);
-
-    let changes = suspect_lsp::commands::breaking_changes(&ws, &old_map);
-    let new_low = ws
-        .get(&uri)
-        .ok_or_else(|| anyhow::anyhow!("new document not loaded"))?
-        .doc();
-    let inner = new_low.inner();
-    let (bytes, li) = (inner.bytes(), inner.line_index());
-
-    Ok(changes
-        .iter()
-        .map(|change| {
-            let line = suspect_lsp::state::offset_of_utf16(
-                bytes,
-                li,
-                change.range.start.line,
-                change.range.start.character,
-            )
-            .map(|offset| {
-                u32::try_from(bytes[..offset].iter().filter(|&&b| b == b'\n').count() + 1)
-                    .unwrap_or(1)
-            })
-            .unwrap_or(1);
-            BreakFinding {
-                severity: if change.severity == tower_lsp::lsp_types::DiagnosticSeverity::ERROR {
-                    "error"
-                } else {
-                    "warning"
-                }
-                .to_owned(),
-                message: change.message.clone(),
-                line,
+        .map(|change| BreakFinding {
+            severity: if change.severity == tower_lsp::lsp_types::DiagnosticSeverity::ERROR {
+                "error"
+            } else {
+                "warning"
             }
+            .to_owned(),
+            impact: change.impact,
+            file: Uri::parse(&change.uri)
+                .ok()
+                .and_then(|uri| uri.as_path())
+                .map_or(change.uri, |path| path.display().to_string()),
+            message: change.message,
+            line: change.range.start.line + 1,
+            col: change.range.start.character + 1,
         })
-        .collect())
+        .collect();
+    Ok((findings, wire))
 }
 
 /// Runs the review and prints the report; exits non-zero when any break
@@ -132,16 +99,10 @@ pub fn break_findings(
 /// # Errors
 /// Propagates output serialization failures.
 pub fn breaking(args: &BreakingArgs) -> anyhow::Result<i32> {
-    if let Some(git_ref) = &args.baseline {
-        let new = args
-            .current
-            .as_deref()
-            .ok_or_else(|| anyhow::anyhow!("--baseline requires --current <NEW>"))?;
-        let staged =
-            crate::baseline::materialize(git_ref, new).map_err(|e| anyhow::anyhow!("{e}"))?;
-        let outcome = by_family(&staged, new, args.findings.format);
-        crate::baseline::cleanup(&staged);
-        return outcome;
+    if let Some(new) = args.current.as_deref() {
+        let git_ref = crate::baseline::resolve_ref(new, args.baseline.clone(), "--baseline")?;
+        let staged = crate::baseline::materialize(&git_ref, new)?;
+        return by_family(&staged, new, args.findings.format);
     }
     let (Some(old), Some(new)) = (args.old.as_deref(), args.new.as_deref()) else {
         anyhow::bail!(
@@ -181,7 +142,7 @@ pub fn breaking_between(
     let rendered: Vec<output::Finding> = findings
         .iter()
         .map(|f| output::Finding {
-            file: "old → new".to_owned(),
+            file: f.file.clone(),
             severity: if f.severity == "error" {
                 output::Severity::Error
             } else if f.severity == "warning" {
@@ -192,7 +153,7 @@ pub fn breaking_between(
             code: "breaking-change".into(),
             message: f.message.clone(),
             line: f.line,
-            col: 1,
+            col: f.col,
             range: None,
         })
         .collect();

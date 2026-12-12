@@ -1,5 +1,5 @@
 //! `bump` and `check-versions`: one lockstep version for the workspace
-//! crates, both lockfiles, the editor extensions and the rules SDK.
+//! crates, lockfiles, the editor extensions, playground and rules SDK.
 //!
 //! Edits are targeted byte-range replacements, so file formatting is kept.
 //! The source of truth is `[workspace.package] version` in `Cargo.toml`.
@@ -38,6 +38,8 @@ const FILES: &[(&str, Kind)] = &[
     ("editors/zed/Cargo.toml", Kind::TomlKey(Some("package"))),
     ("editors/zed/Cargo.lock", Kind::CargoLock),
     ("editors/zed/extension.toml", Kind::TomlKey(None)),
+    ("site/validator/Cargo.toml", Kind::TomlKey(Some("package"))),
+    ("site/validator/Cargo.lock", Kind::CargoLock),
     ("editors/vscode/package.json", Kind::Json(&[&["version"]])),
     (
         "editors/vscode/package-lock.json",

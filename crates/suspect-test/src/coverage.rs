@@ -19,6 +19,9 @@ use crate::plan::{OpKey, Plan};
 /// One operation's coverage record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperationCoverage {
+    /// URI of the OpenAPI document in workflow runs, omitted for standalone IR.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
     /// `operationId` when declared.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operation_id: Option<String>,
@@ -110,8 +113,8 @@ struct OpState {
 /// [`crate::exec::EventObserver`] via [`TeeObserver`].
 #[derive(Debug, Default)]
 pub struct CoverageTracker {
-    /// Keyed by `(path, method)` for stable reporting order.
-    ops: Mutex<BTreeMap<(String, String), OpState>>,
+    sources: Vec<String>,
+    ops: Mutex<BTreeMap<(String, String, String), OpState>>,
 }
 
 impl CoverageTracker {
@@ -119,9 +122,10 @@ impl CoverageTracker {
     /// source description compiled into `plan`.
     #[must_use]
     pub fn from_plan(plan: &Plan) -> Self {
-        let tracker = Self::default();
-        for (_, operations) in &plan.spec_operations {
-            tracker.register_operations(operations);
+        let mut tracker = Self::default();
+        for (source, operations) in &plan.spec_operations {
+            tracker.sources.push(source.clone());
+            tracker.register_source(source, operations);
         }
         tracker
     }
@@ -136,10 +140,14 @@ impl CoverageTracker {
 
     /// Registers additional operations (idempotent by `(method, path)`).
     pub fn register_operations(&self, operations: &[IrOperation]) {
+        self.register_source("", operations);
+    }
+
+    fn register_source(&self, source: &str, operations: &[IrOperation]) {
         let mut ops = self.ops.lock().expect("coverage lock");
         for op in operations {
             let method = op.method.as_str().to_owned();
-            let key = (op.path.clone(), method.clone());
+            let key = (op.path.clone(), method.clone(), source.to_owned());
             ops.entry(key).or_insert_with(|| OpState {
                 operation_id: op.id.clone(),
                 method,
@@ -183,9 +191,25 @@ impl CoverageTracker {
 
     /// Records one HTTP exchange against `(method, path)`.
     pub fn record(&self, method: &str, path: &str, status: u16, schema_validated: bool) {
+        let source = match self.sources.as_slice() {
+            [] => "",
+            [source] => source,
+            _ => return,
+        };
+        self.record_source(source, method, path, status, schema_validated);
+    }
+
+    fn record_source(
+        &self,
+        source: &str,
+        method: &str,
+        path: &str,
+        status: u16,
+        schema_validated: bool,
+    ) {
         let method = method.to_ascii_uppercase();
         let mut ops = self.ops.lock().expect("coverage lock");
-        if let Some(state) = ops.get_mut(&(path.to_owned(), method)) {
+        if let Some(state) = ops.get_mut(&(path.to_owned(), method, source.to_owned())) {
             state.hits += 1;
             if schema_validated {
                 state.schema_validated_hits += 1;
@@ -202,7 +226,7 @@ impl CoverageTracker {
     pub fn report(&self) -> CoverageReport {
         let ops = self.ops.lock().expect("coverage lock");
         let mut report = CoverageReport::default();
-        for state in ops.values() {
+        for ((_, _, source), state) in ops.iter() {
             let declared_statuses: Vec<String> =
                 state.responses.iter().map(IrResponse::key).collect();
             let covered_statuses: Vec<String> = declared_statuses
@@ -220,10 +244,13 @@ impl CoverageTracker {
             if state.hits > 0 {
                 report.operations_covered += 1;
             } else {
-                let label = match &state.operation_id {
+                let mut label = match &state.operation_id {
                     Some(id) => format!("{} {} ({id})", state.method, state.path),
                     None => format!("{} {}", state.method, state.path),
                 };
+                if !source.is_empty() {
+                    label.push_str(&format!(" [{source}]"));
+                }
                 report.uncovered_operations.push(label);
             }
             report.statuses_total += declared_statuses.len();
@@ -232,6 +259,7 @@ impl CoverageTracker {
             report.schema_validated_exchanges += state.schema_validated_hits;
 
             report.operations.push(OperationCoverage {
+                source: (!source.is_empty()).then(|| source.clone()),
                 operation_id: state.operation_id.clone(),
                 method: state.method.clone(),
                 path: state.path.clone(),
@@ -260,6 +288,31 @@ fn percentage(covered: usize, total: usize) -> f64 {
 
 #[async_trait]
 impl ExecObserver for CoverageTracker {
+    async fn on_contract_hit(
+        &self,
+        contract: Option<usize>,
+        operation: &OpKey,
+        status: u16,
+        schema_validated: bool,
+    ) {
+        if self.sources.is_empty() {
+            self.record(
+                operation.method.as_str(),
+                &operation.path,
+                status,
+                schema_validated,
+            );
+        } else if let Some(source) = contract.and_then(|index| self.sources.get(index)) {
+            self.record_source(
+                source,
+                operation.method.as_str(),
+                &operation.path,
+                status,
+                schema_validated,
+            );
+        }
+    }
+
     async fn on_operation_hit(&self, op: &OpKey, status: u16, schema_validated: bool) {
         self.record(op.method.as_str(), &op.path, status, schema_validated);
     }
@@ -275,6 +328,21 @@ pub struct TeeObserver<'a> {
 
 #[async_trait]
 impl ExecObserver for TeeObserver<'_> {
+    async fn on_contract_hit(
+        &self,
+        contract: Option<usize>,
+        operation: &OpKey,
+        status: u16,
+        schema_validated: bool,
+    ) {
+        self.first
+            .on_contract_hit(contract, operation, status, schema_validated)
+            .await;
+        self.second
+            .on_contract_hit(contract, operation, status, schema_validated)
+            .await;
+    }
+
     async fn on_workflow_started(&self, wf: &crate::plan::WfPlan, vu: crate::exec::VuId) {
         self.first.on_workflow_started(wf, vu).await;
         self.second.on_workflow_started(wf, vu).await;

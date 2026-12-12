@@ -520,11 +520,20 @@ fn response_description_fix(doc: &OpenDoc, br: std::ops::Range<usize>) -> Option
         Anchor::Pair { key } => scalar_text(&key),
         Anchor::Item { .. } => return None,
     };
-    let lines = [format!("description: {status} response")];
+    let lines = [format!(
+        "description: {}",
+        derive_response_description(&status)
+    )];
     let line_refs: Vec<&str> = lines.iter().map(String::as_str).collect();
     let mut fix = pair_insert_fix(doc, br, &[], &line_refs, "add response description")?;
     fix.title = format!("Add description for `{status}` response");
     Some(fix)
+}
+
+/// The same neutral description for a missing response in the editor and CLI.
+#[must_use]
+pub fn derive_response_description(status: &str) -> String {
+    format!("{status} response")
 }
 
 /// Rewrites a plain-text path key without its trailing slash.
@@ -584,7 +593,8 @@ fn operation_id_fix(doc: &OpenDoc, br: std::ops::Range<usize>) -> Option<Fix> {
 /// Derives an operationId: lowercase HTTP method followed by each path
 /// segment in PascalCase; `{var}` template segments contribute `By` +
 /// PascalCase variable name. Example: `/pets/{id}` + GET → `getPetsById`.
-fn derive_operation_id(method: &str, path: &str) -> String {
+#[must_use]
+pub fn derive_operation_id(method: &str, path: &str) -> String {
     let mut out = method.to_ascii_lowercase();
     for seg in path.split('/').filter(|s| !s.is_empty()) {
         if let Some(var) = seg.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {

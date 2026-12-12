@@ -393,6 +393,7 @@ pub struct State {
     /// per cursor move. The generation is bumped whenever any open
     /// document changes, which is exactly when the index goes stale.
     pub index_cache: Option<(u64, std::sync::Arc<crate::meaning::Index>)>,
+    pub(crate) impact_cache: Option<(u64, Arc<crate::impact::Evidence>)>,
     /// The fragment index, keyed on the workspace it was built from (its
     /// pointer) and that workspace's document count, which grows as
     /// documents load.
@@ -474,6 +475,7 @@ impl State {
         self.ws_identity = self.ws_identity.wrapping_add(1);
         self.workspace = None;
         self.index_cache = None;
+        self.impact_cache = None;
         self.fragment_cache = None;
         self.ws_diag_cache = None;
         self.content_epoch = self.content_epoch.wrapping_add(1);

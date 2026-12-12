@@ -217,6 +217,45 @@ fn oai_official_examples_validate_without_errors() {
     }
 }
 
+#[test]
+fn published_petstore_deletions_agree_across_editor_cli_and_release_plan() {
+    let Some(dir) = corpus_dir() else { return };
+    assert_petstore_deletions(&dir.join("petstore-expanded.yaml"), "3.0.0");
+}
+
+#[test]
+fn bundled_petstore_deletions_agree_across_editor_cli_and_release_plan() {
+    let old = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/contract-testing/petstore.openapi.yaml");
+    assert_petstore_deletions(&old, "3.1.0");
+}
+
+fn assert_petstore_deletions(old: &Path, version: &str) {
+    let root = tempfile::tempdir().unwrap();
+    let new = root.path().join("empty.yaml");
+    std::fs::write(
+        &new,
+        format!("openapi: {version}\ninfo: {{title: Petstore, version: '2'}}\npaths: {{}}\n"),
+    )
+    .unwrap();
+    let workspace = Arc::new(WorkspaceBuilder::new().build().unwrap());
+    let entry = suspect_source::Uri::from_path(&new).unwrap();
+    let editor = suspect_lsp::commands::compare_revisions(old, &workspace, &entry).unwrap();
+    let cli = suspect_cli::commands::breaking::break_findings(old, &new).unwrap();
+    let release = suspect_cli::commands::release::plan(old, &new).unwrap();
+    assert_eq!(release.semver, "major");
+    assert!(cli.iter().any(|finding| {
+        finding.severity == "error" && finding.message.contains("path '/pets' removed")
+    }));
+    assert_eq!(editor.len(), cli.len());
+    assert_eq!(release.breaks.len(), cli.len());
+    for ((change, finding), note) in editor.iter().zip(cli).zip(release.breaks) {
+        assert_eq!(change.message, finding.message);
+        assert_eq!(finding.message, note.message);
+        assert_eq!(change.impact, note.impact);
+    }
+}
+
 /// Tier 3: the committed snapshot covers exactly the current corpus file set.
 /// Diagnostic-count drift prints a regeneration hint instead of failing, so
 /// new rules stay visible without churning the suite.

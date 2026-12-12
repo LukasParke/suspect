@@ -34,7 +34,7 @@ pub fn validate_request(
     // A parameter or body declared by a reference nothing could follow
     // cannot be checked: say so, instead of passing what was not read.
     for reference in &operation.unresolved {
-        out.push(Violation::new(
+        out.push(Violation::indeterminate(
             format!(
                 "the operation declares `{reference}`, a reference that could not be \
                  followed, so the request cannot be checked against it"
@@ -173,6 +173,15 @@ pub fn validate_request(
             None => suspect_ir::json_media(&operation.request_content)
                 .map(|media| (media, "application/json")),
         };
+        if let Some((media, _)) = &media
+            && let Some(reference) = &media.unresolved
+            && !operation.unresolved.contains(reference)
+        {
+            out.push(Violation::indeterminate(
+                format!("the request body schema `{reference}` could not be resolved"),
+                "/",
+            ));
+        }
         if let Some((media, essence)) = media
             && let Some(schema_name) = &media.schema
         {
@@ -211,7 +220,7 @@ fn validate_json_body(schema_name: &str, schemas: &Schemas, body: &[u8], out: &m
             Some(schema) => {
                 out.extend(schemas.validate_as(schema, &value, Direction::Request));
             }
-            None => out.push(Violation::new(
+            None => out.push(Violation::indeterminate(
                 format!("request body schema `{schema_name}` is not in the component map"),
                 "/",
             )),
@@ -233,7 +242,7 @@ pub(crate) fn validate_form_body(
     out: &mut Vec<Violation>,
 ) {
     let Some(schema) = schemas.get(schema_name) else {
-        out.push(Violation::new(
+        out.push(Violation::indeterminate(
             format!("body schema `{schema_name}` is not in the component map"),
             "/",
         ));
@@ -246,7 +255,8 @@ pub(crate) fn validate_form_body(
 }
 
 /// The declared media type matching `essence` (exact, `type/*`, or `*/*`).
-fn declared_media<'c>(content: &'c [IrMedia], essence: &str) -> Option<&'c IrMedia> {
+#[must_use]
+pub fn declared_media<'c>(content: &'c [IrMedia], essence: &str) -> Option<&'c IrMedia> {
     let range = essence.split_once('/').map(|(kind, _)| format!("{kind}/*"));
     let find = |wanted: &str| {
         content
@@ -726,8 +736,8 @@ pub fn segment_for(template: &str, path: &str, name: &str) -> Option<String> {
     template
         .iter()
         .zip(&actual)
-        .find(|(expected, _)| **expected == format!("{{{name}}}"))
-        .map(|(_, got)| percent_decode(got))
+        .filter_map(|(expected, got)| suspect_ir::path_capture(expected, got))
+        .find_map(|(parameter, value)| (parameter == name).then(|| percent_decode(value)))
 }
 
 /// Checks the text of a parameter or header against its schema.

@@ -1,0 +1,19 @@
+[package]
+name = "suspect-playground"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+suspect-runtime = { path = "../../crates/suspect-runtime" }
+serde_json = { version = "1", features = ["arbitrary_precision"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

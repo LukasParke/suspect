@@ -80,15 +80,15 @@ $ suspect project build --skip-tests   # build everything without running live c
 
 ### Build pipeline order (`suspect project build`)
 
-Stages execute in fixed order and stop on the first failing stage:
+Stages execute in fixed order:
 
 1. **overlays** — apply `overlays[]` in order to `entry`.
 2. **publish** — write the post-overlay spec to `publish.output` (default
    `build/spec.yaml`).
 3. **profiles** — apply each `publish.profiles.<name>` overlay list on top of
    the published spec.
-4. **check** — run the shared `suspect check` pass under the resolved
-   `.suspect.yaml` policy.
+4. **validate** — validate the published spec and each profile under the
+   resolved `.suspect.yaml` policy.
 5. **contract** — emit the machine-readable contract package to
    `contract.output` (when declared).
 6. **docs** — render reference documentation (`html`, `markdown`, or
@@ -97,6 +97,11 @@ Stages execute in fixed order and stop on the first failing stage:
    target from the published spec.
 8. **tests** — run every declared `tests.arazzo` suite against `tests.base_url`
    or offline `tests.cassette` (skipped with `--skip-tests`).
+
+When publication moves a spec to another directory, Suspect adjusts relative
+`$ref` paths in the published spec and its profiles to keep pointing at the same
+source files. Local fragments and literal example data stay unchanged. To
+distribute a self-contained copy, emit a contract package instead.
 
 ## Workspace CI gate: `suspect ci`
 
@@ -118,19 +123,33 @@ $ suspect ci --stage check --stage breaking --baseline v1.0.0
 $ suspect ci --format json
 ```
 
-Every stage runs for every discovered project — one failing service never hides
-the status of other services in a monorepo. Available stage names for
-`--stage`:
+One failing service never hides the status of other services in a monorepo.
+`--build` reports a separate build result. If it fails, Suspect skips the
+remaining stages for that project rather than checking stale artifacts. The
+build leaves live suites to the test stage, so a suite runs once, and only
+when selected. Available stage names for `--stage`:
 
 - `check` — full `suspect check` pass (respecting `check.baseline`)
 - `validate` / `lint` — filtered check stages matching `suspect validate` / `suspect lint`
 - `contract` — verifies `contract.output` matches the source closure
-- `breaking` — compares against `--baseline`, `diff.baseline`, or `SUSPECT_GIT_BASE`
+- `breaking` — compares against `--baseline`, `diff.baseline`, or `SUSPECT_GIT_BASE`;
+  warnings block the gate, just as they do for `suspect diff breaking`
 - `codegen` — checks generated SDK targets for drift and ownership conflicts
-- `test` — runs declared Arazzo suites (omitted with `--skip-tests`)
+- `test` — runs declared Arazzo suites (skipped with `--skip-tests`)
 
-Exit codes: `0` every project passed every stage, `1` at least one stage
-failed, `2` no project found or configuration error.
+Without `--stage`, checks with no configured target (for example, no baseline
+for `breaking`) are skipped. Naming a stage explicitly requires it in every
+project: `suspect ci --stage breaking` with no baseline blocks the gate.
+Repeated stages run once in pipeline order. An unknown name or a conflicting
+`--stage test --skip-tests` is rejected before any build runs.
+
+In the JSON scorecard, each stage's `status` is `passed`, `failed`, `skipped`
+or `unknown`. Only a successful check sets `passed: true`. A skipped optional
+stage is neutral. An unknown result (such as an unavailable Git baseline or
+missing required input) blocks the gate. A project cannot pass with no checks.
+
+Exit codes: `0` every project passed, `1` a stage failed or its result is
+unknown, `2` no project found or invalid stage selection.
 
 ## Contract packages: `suspect gen contract`
 

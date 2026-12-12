@@ -8,6 +8,7 @@ pub fn render_html(model: &DocModel) -> String {
     let mut html = String::with_capacity(64 * 1024);
     html.push_str(&format!(
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
          <title>{}</title>\n<style>\n{CSS}\n</style>\n</head>\n<body>\n",
         escape_html(&model.title)
     ));
@@ -23,6 +24,9 @@ pub fn render_html(model: &DocModel) -> String {
         escape_html(&model.version)
     ));
 
+    if !model.schemas.is_empty() {
+        html.push_str("<nav><a href=\"#operations\">Operations</a> · <a href=\"#schemas\">Schemas</a></nav>\n");
+    }
     html.push_str("<h2 id=\"operations\">Operations</h2>\n");
     for group in &model.groups {
         html.push_str(&format!(
@@ -37,12 +41,43 @@ pub fn render_html(model: &DocModel) -> String {
             let class = op.method.to_ascii_lowercase();
             html.push_str(&format!(
                 "<tr><td><span class=\"method {class}\">{}</span></td>\
-                 <td><code>{}</code></td><td><code>{}</code></td><td>{}</td></tr>\n",
+                 <td><code>{}</code></td><td><code>{}</code></td><td><details><summary>{}</summary>",
                 escape_html(&op.method),
                 escape_html(&op.path),
                 escape_html(&op.operation_id),
-                escape_html(&op.summary),
+                if op.summary.is_empty() { "Details".to_owned() } else { escape_html(&op.summary) },
             ));
+            if !op.description.is_empty() {
+                html.push_str(&format!("<p>{}</p>", escape_html(&op.description)));
+            }
+            for param in &op.parameters {
+                html.push_str(&format!(
+                    "<p><code>{}</code> ({}, {}{}) {}</p>",
+                    escape_html(&param.name),
+                    escape_html(&param.location),
+                    escape_html(&param.type_desc),
+                    if param.required { ", required" } else { "" },
+                    escape_html(&param.description),
+                ));
+            }
+            if let Some(body) = &op.request_body {
+                html.push_str(&format!(
+                    "<p>Request: <code>{}</code> {}{}</p>",
+                    escape_html(&body.content_type),
+                    escape_html(&body.type_desc),
+                    if body.required { " (required)" } else { "" },
+                ));
+            }
+            for response in &op.responses {
+                html.push_str(&format!(
+                    "<p><strong>{}</strong> {} {} {}</p>",
+                    escape_html(&response.status),
+                    escape_html(&response.description),
+                    escape_html(response.content_type.as_deref().unwrap_or_default()),
+                    escape_html(response.type_desc.as_deref().unwrap_or_default()),
+                ));
+            }
+            html.push_str("</details></td></tr>\n");
         }
         html.push_str("</table>\n");
     }
@@ -103,6 +138,10 @@ code { background: #f0f0f0; padding: .1rem .3rem; border-radius: 3px; font-size:
 .method.options, .method.head, .method.trace { background: #616161; }
 .desc { color: #444; }
 .meta { color: #666; }
+summary { cursor: pointer; color: #164f95; }
+td { overflow-wrap: anywhere; }
+details p { margin: .6rem 0 0; }
+@media (max-width: 42rem) { table { display: block; overflow-x: auto; } }
 ";
 
 #[cfg(test)]
@@ -123,6 +162,9 @@ mod tests {
         assert!(html.contains("listPets"));
         assert!(html.contains("class=\"method get\""));
         assert!(html.contains("class=\"method post\""));
+        assert!(html.contains("<details><summary>"));
+        assert!(html.contains("<strong>200</strong>"));
+        assert!(html.contains("<a href=\"#schemas\">"));
         // Schema section with the property table.
         assert!(html.contains("<h3 class=\"schema-name\">Pet</h3>"));
         assert!(html.contains("A pet"));

@@ -21,7 +21,7 @@ use suspect_check::{CheckSet, Context, Policy, Registry};
 use suspect_config::{Layer, Raw, Resolved};
 use suspect_diag::render::{self, Sources};
 use suspect_diag::{CheckId, Finding, Severity};
-use suspect_ref::{Workspace, WorkspaceBuilder};
+use suspect_ref::{DocumentProvider, Workspace, WorkspaceBuilder};
 use suspect_source::Uri;
 
 use crate::{Findings, FindingsFormat};
@@ -287,6 +287,15 @@ impl Outcome {
 /// read, TypeScript rule ids that collide with builtin codes, and a rule
 /// runtime that fails to start.
 pub fn run(paths: &[PathBuf], resolved: &Resolved, options: &Options) -> anyhow::Result<Outcome> {
+    run_with_provider(paths, resolved, options, None)
+}
+
+pub(super) fn run_with_provider(
+    paths: &[PathBuf],
+    resolved: &Resolved,
+    options: &Options,
+    provider: Option<Arc<DocumentProvider>>,
+) -> anyhow::Result<Outcome> {
     let mut policy = Policy::from_resolved(resolved);
     policy.checks = options.checks.clone();
     if let Some(sdk) = options.sdk {
@@ -315,6 +324,7 @@ pub fn run(paths: &[PathBuf], resolved: &Resolved, options: &Options) -> anyhow:
                 &resolved.root,
                 settings.refs.max_docs,
                 allowed.as_deref(),
+                provider.as_ref(),
             )
         })
         .collect();
@@ -416,6 +426,7 @@ impl Input {
         root: &Path,
         max_docs: usize,
         allowed: Option<&[Uri]>,
+        provider: Option<&Arc<DocumentProvider>>,
     ) -> Result<Self, Box<Finding>> {
         let shown = path.display().to_string();
         let fail = |message: String| {
@@ -434,6 +445,9 @@ impl Input {
             .to_str()
             .ok_or_else(|| fail(format!("{shown}: path is not UTF-8")))?;
         let mut builder = WorkspaceBuilder::new().root(root).max_docs(max_docs);
+        if let Some(provider) = provider {
+            builder = builder.document_provider(Arc::clone(provider));
+        }
         if let Some(documents) = allowed {
             builder = builder.allowed_documents(documents.iter().cloned());
         }
@@ -580,6 +594,12 @@ pub struct Documents {
 }
 
 impl Documents {
+    pub(super) fn workspace(&self, uri: &Uri) -> anyhow::Result<&Arc<Workspace>> {
+        self.owner
+            .get(uri)
+            .ok_or_else(|| anyhow::anyhow!("the check could not load {uri}"))
+    }
+
     fn add(&mut self, input: &Input) {
         self.shown.insert(input.uri.clone(), input.shown.clone());
         for uri in input.ws.uris() {
