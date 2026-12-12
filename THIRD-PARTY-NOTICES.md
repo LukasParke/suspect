@@ -14,7 +14,7 @@ The binary also compiles two vendored tree-sitter grammars, both MIT:
 
 ## Overview
 
-- MIT License (214)
+- MIT License (216)
 - ISC License (25)
 - Unicode License v3 (19)
 - Apache License 2.0 (9)
@@ -2216,7 +2216,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- [form_urlencoded 1.2.2](https://github.com/servo/rust-url)
+- [form_urlencoded 1.2.3](https://github.com/servo/rust-url)
 
 ```text
 Copyright (c) 2013-2016 The rust-url developers
@@ -2253,7 +2253,7 @@ Used by:
 
 - [idna 1.1.0](https://github.com/servo/rust-url/)
 - [percent-encoding 2.3.2](https://github.com/servo/rust-url/)
-- [url 2.5.8](https://github.com/servo/rust-url)
+- [url 2.5.9](https://github.com/servo/rust-url)
 
 ```text
 Copyright (c) 2013-2025 The rust-url developers
@@ -2422,7 +2422,7 @@ Used by:
 - [bitflags 2.13.1](https://github.com/bitflags/bitflags)
 - [getopts 0.2.24](https://github.com/rust-lang/getopts)
 - [log 0.4.33](https://github.com/rust-lang/log)
-- [num-bigint 0.4.8](https://github.com/rust-num/num-bigint)
+- [num-bigint 0.5.1](https://github.com/rust-num/num-bigint)
 - [num-integer 0.1.47](https://github.com/rust-num/num-integer)
 - [num-traits 0.2.19](https://github.com/rust-num/num-traits)
 - [regex-automata 0.4.18](https://github.com/rust-lang/regex)
@@ -3212,7 +3212,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- [cookie 0.18.2](https://github.com/SergioBenitez/cookie-rs)
+- [cookie 0.18.4](https://github.com/SergioBenitez/cookie-rs)
 
 ```text
 Copyright (c) 2017 Sergio Benitez
@@ -4949,6 +4949,7 @@ Used by:
 - [suspect-ref 0.1.0](https://github.com/LukasParke/suspect)
 - [suspect-source 0.1.0](https://github.com/LukasParke/suspect)
 - [tower-lsp-macros 0.9.0](https://github.com/ebkalderon/tower-lsp)
+- [tree-sitter-typescript 0.23.2](https://github.com/tree-sitter/tree-sitter-typescript)
 - [windows-link 0.2.1](https://github.com/microsoft/windows-rs)
 - [windows-sys 0.52.0](https://github.com/microsoft/windows-rs)
 - [windows-sys 0.60.2](https://github.com/microsoft/windows-rs)
@@ -5096,17 +5097,17 @@ Used by:
 - [linux-raw-sys 0.12.1](https://github.com/sunfishcode/linux-raw-sys)
 - [once_cell 1.21.4](https://github.com/matklad/once_cell)
 - [pin-project-internal 1.1.13](https://github.com/taiki-e/pin-project)
-- [pin-project-lite 0.2.17](https://github.com/taiki-e/pin-project-lite)
+- [pin-project-lite 0.2.19](https://github.com/taiki-e/pin-project-lite)
 - [pin-project 1.1.13](https://github.com/taiki-e/pin-project)
 - [proc-macro2 1.0.107](https://github.com/dtolnay/proc-macro2)
 - [quote 1.0.47](https://github.com/dtolnay/quote)
 - [rustix-linux-procfs 0.1.1](https://github.com/sunfishcode/rustix-linux-procfs)
 - [rustix 1.1.4](https://github.com/bytecodealliance/rustix)
 - [semver 1.0.28](https://github.com/dtolnay/semver)
-- [serde 1.0.229](https://github.com/serde-rs/serde)
-- [serde_core 1.0.229](https://github.com/serde-rs/serde)
-- [serde_derive 1.0.229](https://github.com/serde-rs/serde)
-- [serde_json 1.0.151](https://github.com/serde-rs/json)
+- [serde 1.0.230](https://github.com/serde-rs/serde)
+- [serde_core 1.0.230](https://github.com/serde-rs/serde)
+- [serde_derive 1.0.230](https://github.com/serde-rs/serde)
+- [serde_json 1.0.157](https://github.com/serde-rs/json)
 - [serde_path_to_error 0.1.20](https://github.com/dtolnay/path-to-error)
 - [serde_repr 0.1.21](https://github.com/dtolnay/serde-repr)
 - [syn 2.0.119](https://github.com/dtolnay/syn)
@@ -5163,7 +5164,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 Used by:
 
 - [pulldown-cmark-escape 0.11.0](https://github.com/raphlinus/pulldown-cmark)
-- [pulldown-cmark 0.13.5](https://github.com/raphlinus/pulldown-cmark)
+- [pulldown-cmark 0.13.6](https://github.com/raphlinus/pulldown-cmark)
 
 ```text
 The MIT License
@@ -5546,6 +5547,37 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+```
+
+### MIT License
+
+Used by:
+
+- [base64 0.23.1](https://github.com/marshallpierce/rust-base64)
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2025 Alice Maz, Marshall Pierce
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 ```
 

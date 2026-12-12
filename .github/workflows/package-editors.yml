@@ -98,17 +98,8 @@ jobs:
           ASSET: suspect-cli-${{ matrix.triple }}.${{ matrix.ext }}
         run: |
           set -euo pipefail
-          want=$(awk '{print $1; exit}' "dist/$ASSET.sha256")
-          got=$(sha256sum "dist/$ASSET" | awk '{print $1}')
-          [ "$want" = "$got" ] || { echo "checksum mismatch: $want != $got" >&2; exit 1; }
-          mkdir unpacked
-          case "$ASSET" in
-            *.zip) unzip -q "dist/$ASSET" -d unpacked ;;
-            *) tar -xzf "dist/$ASSET" -C unpacked ;;
-          esac
-          bin=$(find unpacked -maxdepth 2 -type f \( -name suspect -o -name suspect.exe \) | head -n1)
-          [ -n "$bin" ] || { echo "no suspect binary at depth 1 or 2" >&2; find unpacked >&2; exit 1; }
-          echo "BINARY=$PWD/$bin" >> "$GITHUB_ENV"
+          bin=$(bash .github/scripts/unpack-release.sh "dist/$ASSET" "$PWD/unpacked")
+          echo "BINARY=$bin" >> "$GITHUB_ENV"
       - name: Package
         working-directory: editors/vscode
         env:
@@ -154,23 +145,11 @@ jobs:
         env:
           PLAN_VERSION: ${{ fromJson(inputs.plan).releases[0].app_version }}
 
-  # Each archive a client downloads works on a clean runner: checksum,
-  # binary at depth 1 or 2, `suspect --version`, and `suspect check` on the
-  # demo spec exiting 0 or 1. Linux uses the static musl build, as editors do.
   smoke:
+    name: Test release (${{ join(matrix.targets, ', ') }})
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-22.04
-            triple: x86_64-unknown-linux-musl
-            ext: tar.gz
-          - runner: macos-15
-            triple: aarch64-apple-darwin
-            ext: tar.gz
-          - runner: windows-2022
-            triple: x86_64-pc-windows-msvc
-            ext: zip
+      matrix: ${{ fromJson(inputs.plan).ci.github.artifacts_matrix }}
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -184,30 +163,31 @@ jobs:
           pattern: artifacts-build-local-*
           path: dist
           merge-multiple: true
-      - name: Verify, extract, run
+      - name: Verify and run each installed binary outside the checkout
         env:
-          ASSET: suspect-cli-${{ matrix.triple }}.${{ matrix.ext }}
+          TARGETS: ${{ join(matrix.targets, ' ') }}
           VERSION: ${{ fromJson(inputs.plan).releases[0].app_version }}
         run: |
           set -euo pipefail
-          sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi; }
-          want=$(awk '{print $1; exit}' "dist/$ASSET.sha256")
-          got=$(sha "dist/$ASSET" | awk '{print $1}')
-          [ "$want" = "$got" ] || { echo "checksum mismatch: $want != $got" >&2; exit 1; }
-          mkdir unpacked
-          # Git Bash's tar cannot read zip; the Windows runners ship 7-Zip.
-          case "$ASSET" in
-            *.zip) 7z x -y -ounpacked "dist/$ASSET" >/dev/null ;;
-            *) tar -xzf "dist/$ASSET" -C unpacked ;;
-          esac
-          bin=$(find unpacked -maxdepth 2 -type f \( -name suspect -o -name suspect.exe \) | head -n1)
-          [ -n "$bin" ] || { echo "no suspect binary at depth 1 or 2" >&2; find unpacked >&2; exit 1; }
-          "$bin" --version | tee version.txt
-          grep -qx "suspect $VERSION" version.txt
-          rc=0
-          "$bin" check docs/demo/petstore.yaml || rc=$?
-          echo "suspect check exited $rc"
-          [ "$rc" -le 1 ]
+          read -r -a targets <<< "${TARGETS:?missing release targets}"
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          for triple in "${targets[@]}"; do
+            case "$triple" in
+              *-windows-*) ext=zip ;;
+              *) ext=tar.gz ;;
+            esac
+            archive="dist/suspect-cli-$triple.$ext"
+            bin=$(bash .github/scripts/unpack-release.sh "$archive" "$work/$triple")
+            installed="$work/bin-$triple/$(basename "$bin")"
+            mkdir "$(dirname "$installed")" "$work/demo-$triple"
+            cp "$bin" "$installed"
+            version=$("$installed" --version)
+            echo "$archive: $version"
+            [ "$version" = "suspect $VERSION" ]
+            (cd "$work/demo-$triple" && "$installed" demo)
+            "$installed" check examples/contract-testing/petstore.openapi.yaml
+          done
 
   # Every name in the asset contract exists (P5 "Asset contract"). The
   # installers, formula and source tarball come from dist's global job.

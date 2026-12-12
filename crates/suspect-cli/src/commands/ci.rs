@@ -1,20 +1,30 @@
 //! `suspect ci`: one gate across a whole workspace.
 //!
-//! Discovers every `suspect.project.json` (or, absent any, every
-//! `suspect.project.json` parent spec) beneath a root and runs the stages
+//! Discovers every `suspect.project.json` beneath a root and runs the stages
 //! that are configured: the check pass (`suspect check`), contract drift,
 //! breaking against a baseline, generated-artifact drift, and contract
-//! tests. Every stage
-//! runs for every project — one failing service does not hide the state of
+//! tests. One failing service does not hide the state of
 //! the other nine — and the aggregate is reported per project so a CI log
 //! reads as a service-by-service scorecard.
 
 use std::path::{Path, PathBuf};
 
-use clap::Args;
+use clap::{Args, ValueEnum};
 use serde::Serialize;
 
+use super::project::{self, ProjectManifest};
 use crate::ReportFormat;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
+enum Stage {
+    Check,
+    Validate,
+    Lint,
+    Contract,
+    Breaking,
+    Codegen,
+    Test,
+}
 
 /// One CI run.
 #[derive(Debug, Args)]
@@ -26,11 +36,9 @@ pub struct CiArgs {
     /// (default: `diff.baseline` from `.suspect.yaml`, or `SUSPECT_GIT_BASE`).
     #[arg(long, value_name = "REF")]
     baseline: Option<String>,
-    /// Only run these stages (repeatable): check, contract, breaking,
-    /// codegen, test. `validate` and `lint` run the check stage with the
-    /// `suspect validate` or `suspect lint` filter, under that name.
-    #[arg(long = "stage", value_name = "NAME")]
-    stages: Vec<String>,
+    /// Require these stages (repeatable). Missing inputs block the gate.
+    #[arg(long = "stage", value_name = "NAME", value_enum)]
+    stages: Vec<Stage>,
     /// Skip contract tests (they may need a live server).
     #[arg(long)]
     skip_tests: bool,
@@ -44,12 +52,28 @@ pub struct CiArgs {
     pub report: crate::Report,
 }
 
+/// Whether a stage ran and what it established.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StageStatus {
+    /// Ran successfully.
+    Passed,
+    /// Ran and failed.
+    Failed,
+    /// Not configured, disabled or blocked by a previous build failure.
+    Skipped,
+    /// Insufficient evidence to clear a required check.
+    Unknown,
+}
+
 /// One stage's outcome for one project.
 #[derive(Debug, Clone, Serialize)]
 pub struct StageResult {
     /// Stage name.
     pub stage: String,
-    /// Whether it passed.
+    /// The stage's verdict, including checks that did not run.
+    pub status: StageStatus,
+    /// True only for an executed, passing check.
     pub passed: bool,
     /// Findings at Error or above.
     pub errors: usize,
@@ -71,10 +95,14 @@ pub struct ProjectResult {
 }
 
 impl ProjectResult {
-    /// Whether every stage passed.
+    /// At least one stage passed and no required result failed or is unknown.
     #[must_use]
     pub fn passed(&self) -> bool {
-        self.stages.iter().all(|s| s.passed)
+        self.stages.iter().any(|stage| stage.passed)
+            && self
+                .stages
+                .iter()
+                .all(|stage| matches!(stage.status, StageStatus::Passed | StageStatus::Skipped))
     }
 
     /// Total errors across stages.
@@ -142,6 +170,10 @@ fn collect(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
 /// # Errors
 /// Manifest or IO failures; a failing stage is reported, not raised.
 pub fn ci(args: &CiArgs) -> anyhow::Result<i32> {
+    anyhow::ensure!(
+        !(args.skip_tests && args.stages.contains(&Stage::Test)),
+        "ci: --stage test conflicts with --skip-tests"
+    );
     // Lexical, like `project build` and SDK generation (which keep an
     // entry's spelling so relative references resolve from it): a
     // canonicalized root would spell the same spec differently (`\\?\`, 8.3
@@ -156,60 +188,27 @@ pub fn ci(args: &CiArgs) -> anyhow::Result<i32> {
         );
         return Ok(2);
     }
-    let wanted: Vec<&str> = if args.stages.is_empty() {
-        ["check", "contract", "breaking", "codegen", "test"]
-            .into_iter()
-            .collect()
-    } else {
-        args.stages.iter().map(String::as_str).collect()
-    };
+    let wanted: Vec<_> = Stage::value_variants()
+        .iter()
+        .copied()
+        .filter(|stage| {
+            if args.stages.is_empty() {
+                !matches!(stage, Stage::Validate | Stage::Lint)
+            } else {
+                args.stages.contains(stage)
+            }
+        })
+        .collect();
 
     // A machine-readable run emits exactly one document: stage chatter is
     // redirected away so a CI consumer can parse stdout directly.
     let machine_readable = !matches!(args.report.format, ReportFormat::Text);
     let _silence = machine_readable.then(crate::silence::Silenced::start);
 
-    let mut results = Vec::new();
-    for manifest in &projects {
-        // Building first is what makes this one command rather than two:
-        // the gate then checks artifacts that were just produced.
-        if args.build {
-            build_project(manifest, args.skip_tests);
-        }
-        let mut stages = Vec::new();
-        // One resolution per project, from the manifest's directory: the
-        // same layers and precedence `suspect lint` and the editor use.
-        let config = project_config(manifest);
-        for name in ["check", "validate", "lint"] {
-            if wanted.contains(&name) {
-                stages.push(check_stage(name, manifest, &config));
-            }
-        }
-        if wanted.contains(&"contract") {
-            stages.push(contract_stage(manifest));
-        }
-        if wanted.contains(&"breaking") {
-            // `--baseline`, else the project's `diff.baseline` (or
-            // `SUSPECT_GIT_BASE`).
-            let baseline =
-                args.baseline
-                    .as_deref()
-                    .or(config.resolved.settings.diff.baseline.as_deref());
-            stages.push(breaking_stage(manifest, baseline));
-        }
-        if wanted.contains(&"codegen") {
-            stages.push(codegen_stage(manifest));
-        }
-        if wanted.contains(&"test") && !args.skip_tests {
-            stages.push(test_stage(manifest));
-        }
-        let name = project_name(manifest);
-        results.push(ProjectResult {
-            name,
-            manifest: manifest.display().to_string(),
-            stages,
-        });
-    }
+    let results: Vec<_> = projects
+        .iter()
+        .map(|manifest| gate_project(manifest, args, &wanted))
+        .collect();
 
     let report = CiReport {
         format: FORMAT.to_owned(),
@@ -221,7 +220,6 @@ pub fn ci(args: &CiArgs) -> anyhow::Result<i32> {
 
     // Print after the silencing guard is dropped so the report itself is
     // never redirected.
-    let _ = &report;
     drop(_silence);
     match args.report.format {
         ReportFormat::Json => {
@@ -232,7 +230,12 @@ pub fn ci(args: &CiArgs) -> anyhow::Result<i32> {
                 let verdict = if project.passed() { "PASS" } else { "FAIL" };
                 println!("{verdict}  {}", project.name);
                 for stage in &project.stages {
-                    let mark = if stage.passed { "ok  " } else { "FAIL" };
+                    let mark = match stage.status {
+                        StageStatus::Passed => "ok  ",
+                        StageStatus::Failed => "FAIL",
+                        StageStatus::Skipped => "SKIP",
+                        StageStatus::Unknown => "UNKNOWN",
+                    };
                     println!(
                         "        [{mark}] {:<9} {} error(s), {} warning(s) — {}",
                         stage.stage, stage.errors, stage.warnings, stage.summary
@@ -251,75 +254,109 @@ pub fn ci(args: &CiArgs) -> anyhow::Result<i32> {
     Ok(i32::from(report.failed > 0))
 }
 
-/// The entry spec a manifest declares.
-fn entry_spec(manifest: &Path) -> Option<PathBuf> {
-    let text = std::fs::read_to_string(manifest).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    let entry = value.get("entry")?.as_str()?;
-    Some(manifest.parent()?.join(entry))
+fn gate_project(manifest: &Path, args: &CiArgs, wanted: &[Stage]) -> ProjectResult {
+    let project = match project::parse_manifest(manifest) {
+        Ok(project) => project,
+        Err(error) => {
+            return ProjectResult {
+                name: manifest.parent().and_then(Path::file_name).map_or_else(
+                    || "project".to_owned(),
+                    |name| name.to_string_lossy().into_owned(),
+                ),
+                manifest: manifest.display().to_string(),
+                stages: vec![unknown("manifest", error.to_string())],
+            };
+        }
+    };
+    let mut stages = Vec::new();
+    let ready = if args.build {
+        let build = build_stage(&project);
+        let ready = build.passed;
+        stages.push(build);
+        ready
+    } else {
+        true
+    };
+    let config = project_config(manifest);
+    let published = args.build || project.publish_declared;
+    let current = if published {
+        &project.publish_output
+    } else {
+        &project.entry
+    };
+    for check in wanted {
+        let label = check.to_possible_value().expect("all CI stages are named");
+        let name = label.get_name();
+        if !ready {
+            stages.push(skipped(name, "build failed"));
+            continue;
+        }
+        let result = match check {
+            Stage::Check | Stage::Validate | Stage::Lint => {
+                let spec = if *check == Stage::Lint && !current.exists() {
+                    &project.entry
+                } else {
+                    current
+                };
+                check_stage(name, spec, published && spec == current, &config)
+            }
+            Stage::Contract => contract_stage(&project),
+            Stage::Breaking => {
+                let baseline =
+                    args.baseline
+                        .as_deref()
+                        .or(config.resolved.settings.diff.baseline.as_deref());
+                breaking_stage(&project.entry, current, baseline, &config)
+            }
+            Stage::Codegen => codegen_stage(&project),
+            Stage::Test if args.skip_tests => skipped(name, "--skip-tests"),
+            Stage::Test => test_stage(&project, &config),
+        };
+        if result.status == StageStatus::Skipped && !args.stages.is_empty() {
+            stages.push(unknown(name, result.summary));
+        } else {
+            stages.push(result);
+        }
+    }
+    ProjectResult {
+        name: project.name,
+        manifest: manifest.display().to_string(),
+        stages,
+    }
 }
 
-/// The contract package output a manifest declares.
-fn contract_output(manifest: &Path) -> Option<PathBuf> {
-    let text = std::fs::read_to_string(manifest).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    let out = value
-        .get("contract")
-        .and_then(|c| c.get("output"))
-        .and_then(|v| v.as_str())?;
-    Some(manifest.parent()?.join(out))
-}
-
-/// The project name from a manifest, falling back to its directory.
-fn project_name(manifest: &Path) -> String {
-    std::fs::read_to_string(manifest)
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|value| {
-            value
-                .get("name")
-                .and_then(|v| v.as_str())
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| {
-            manifest
-                .parent()
-                .and_then(|dir| dir.file_name())
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "project".to_owned())
-        })
-}
-
-/// The document a stage should check: the published spec once it exists
-/// (that is the artifact consumers actually see), otherwise the entry
-/// spec. Without this fallback, `suspect ci --stage lint` on a clean
-/// checkout could only ever report "never published", which is noise
-/// rather than a finding.
-fn spec_to_check(manifest: &Path) -> Option<PathBuf> {
-    let published = published_spec(manifest).filter(|path| path.exists());
-    published.or_else(|| entry_spec(manifest).filter(|path| path.exists()))
-}
-
-/// The published spec path a manifest declares.
-fn published_spec(manifest: &Path) -> Option<PathBuf> {
-    let dir = manifest.parent()?;
-    let text = std::fs::read_to_string(manifest).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    value
-        .get("publish")
-        .and_then(|p| p.get("output"))
-        .and_then(|v| v.as_str())
-        .map(|out| dir.join(out))
-}
-
-fn stage(name: &str, exit: i32, errors: usize, warnings: usize, summary: String) -> StageResult {
+fn stage(
+    name: &str,
+    status: StageStatus,
+    errors: usize,
+    warnings: usize,
+    summary: String,
+) -> StageResult {
     StageResult {
         stage: name.to_owned(),
-        passed: exit == 0,
+        status,
+        passed: status == StageStatus::Passed,
         errors,
         warnings,
         summary,
     }
+}
+
+fn checked(name: &str, errors: usize, warnings: usize, summary: String) -> StageResult {
+    let status = if errors == 0 {
+        StageStatus::Passed
+    } else {
+        StageStatus::Failed
+    };
+    stage(name, status, errors, warnings, summary)
+}
+
+fn skipped(name: &str, reason: &str) -> StageResult {
+    stage(name, StageStatus::Skipped, 0, 0, reason.to_owned())
+}
+
+fn unknown(name: &str, reason: String) -> StageResult {
+    stage(name, StageStatus::Unknown, 1, 0, reason)
 }
 
 /// A project's configuration, resolved from its manifest's directory.
@@ -383,25 +420,16 @@ fn resolve_project(dir: &Path) -> ProjectConfig {
 /// check --no-sdk` reports for it by hand. `validate` and `lint` are the same
 /// stage with the `suspect validate` / `suspect lint` filter. A rejected
 /// value in a section the stage reads fails it and names the value.
-fn check_stage(name: &str, manifest: &Path, config: &ProjectConfig) -> StageResult {
+fn check_stage(name: &str, spec: &Path, published: bool, config: &ProjectConfig) -> StageResult {
     use crate::commands::check;
-    let declared = published_spec(manifest);
-    // `check` and `validate` gate on the published artifact once one is
-    // declared; `lint` falls back to the entry spec.
-    if name != "lint"
-        && let Some(spec) = declared.as_ref().filter(|spec| !spec.exists())
-    {
-        return stage(
-            name,
-            1,
-            1,
-            0,
-            format!("{} was never published", spec.display()),
-        );
+    if !spec.is_file() {
+        let reason = if published {
+            "was never published"
+        } else {
+            "is not a readable spec file"
+        };
+        return unknown(name, format!("{} {reason}", spec.display()));
     }
-    let Some(spec) = spec_to_check(manifest) else {
-        return stage(name, 0, 0, 0, "no entry or published spec".to_owned());
-    };
     let sections: &[&str] = match name {
         "validate" => &["validate", "check"],
         "lint" => &["lint", "rules", "check"],
@@ -416,7 +444,13 @@ fn check_stage(name: &str, manifest: &Path, config: &ProjectConfig) -> StageResu
         }
     }
     if !problems.is_empty() {
-        return stage(name, 1, problems.len(), 0, problems.join("; "));
+        return stage(
+            name,
+            StageStatus::Unknown,
+            problems.len(),
+            0,
+            problems.join("; "),
+        );
     }
     let resolved = &config.resolved;
     let checks = match name {
@@ -427,9 +461,9 @@ fn check_stage(name: &str, manifest: &Path, config: &ProjectConfig) -> StageResu
     // SDK readiness is the codegen stage's gate, which runs the generator
     // itself; the check stage reports the document.
     let options = check::Options::new(resolved, checks, None, Some(false));
-    let outcome = match check::run(std::slice::from_ref(&spec), resolved, &options) {
+    let outcome = match check::run(&[spec.to_path_buf()], resolved, &options) {
         Ok(outcome) => outcome,
-        Err(error) => return stage(name, 1, 1, 0, error.to_string()),
+        Err(error) => return unknown(name, error.to_string()),
     };
     let baseline = match resolved
         .settings
@@ -440,7 +474,7 @@ fn check_stage(name: &str, manifest: &Path, config: &ProjectConfig) -> StageResu
         .transpose()
     {
         Ok(baseline) => baseline,
-        Err(error) => return stage(name, 1, 1, 0, error.to_string()),
+        Err(error) => return unknown(name, error.to_string()),
     };
     let shown = check::Shown::new(&outcome, baseline.as_ref());
     let (errors, warnings) = shown.counts();
@@ -457,272 +491,145 @@ fn check_stage(name: &str, manifest: &Path, config: &ProjectConfig) -> StageResu
     if shown.baselined() > 0 {
         summary.push_str(&format!(", {} baselined", shown.baselined()));
     }
-    stage(name, i32::from(errors > 0), errors, warnings, summary)
+    checked(name, errors, warnings, summary)
 }
 
-/// Builds one project through the full pipeline, reporting as it goes.
-///
-/// Failures surface through the gate stages that follow, so a build that
-/// fails is visible as a failing project rather than aborting the
-/// workspace.
-fn build_project(manifest: &Path, skip_tests: bool) {
-    eprintln!("ci: building {}", manifest.display());
-    match crate::commands::project::build_manifest(manifest, skip_tests) {
-        Ok(_) => {}
-        Err(error) => eprintln!("ci: build failed: {error}"),
+fn build_stage(project: &ProjectManifest) -> StageResult {
+    eprintln!("ci: building {}", project.name);
+    match project::build(project, true) {
+        Ok(0) => checked("build", 0, 0, "artifacts built".to_owned()),
+        Ok(exit) => checked("build", 1, 0, format!("project build failed (exit {exit})")),
+        Err(error) => checked("build", 1, 0, format!("project build failed: {error:#}")),
     }
 }
 
-fn contract_stage(manifest: &Path) -> StageResult {
-    if contract_output(manifest).is_none() {
-        return stage(
-            "contract",
-            0,
-            0,
-            0,
-            "no contract package declared".to_owned(),
-        );
-    }
-    let Some(spec) = published_spec(manifest) else {
-        return stage("contract", 0, 0, 0, "no published spec declared".to_owned());
+fn contract_stage(project: &ProjectManifest) -> StageResult {
+    let Some(output) = &project.contract else {
+        return skipped("contract", "no contract package declared");
     };
-    if !spec.exists() {
-        return stage(
+    let spec = &project.publish_output;
+    if !spec.is_file() {
+        return unknown(
             "contract",
-            1,
-            1,
-            0,
             format!("{} was never published", spec.display()),
         );
     }
-    let out = contract_output(manifest).unwrap_or_else(|| {
-        spec.parent()
-            .map(|d| d.join("contract"))
-            .unwrap_or_default()
-    });
-    let check = crate::commands::contract::contract(&crate::commands::contract::ContractArgs {
-        input: spec,
-        out,
+    let check = super::contract::contract(&super::contract::ContractArgs {
+        input: spec.clone(),
+        out: output.clone(),
         to: None,
         overlays: Vec::new(),
         check: true,
     });
     match check {
-        Ok(0) => stage("contract", 0, 0, 0, "package up to date".to_owned()),
-        Ok(_) => stage("contract", 1, 1, 0, "contract package is stale".to_owned()),
-        Err(error) => stage("contract", 1, 1, 0, error.to_string()),
+        Ok(0) => checked("contract", 0, 0, "package up to date".to_owned()),
+        Ok(_) => checked("contract", 1, 0, "contract package is stale".to_owned()),
+        Err(error) => unknown("contract", error.to_string()),
     }
 }
 
-fn breaking_stage(manifest: &Path, baseline: Option<&str>) -> StageResult {
-    // The baseline is the committed *source* spec at the ref, compared
-    // against the spec the project publishes: build artifacts are not in
-    // git, and the source is what a reviewer actually changed.
-    let Some(source) = entry_spec(manifest) else {
-        return stage("breaking", 0, 0, 0, "no entry spec declared".to_owned());
-    };
-    let Some(current) = published_spec(manifest).or_else(|| Some(source.clone())) else {
-        return stage("breaking", 0, 0, 0, "no published spec".to_owned());
-    };
+fn breaking_stage(
+    source: &Path,
+    current: &Path,
+    baseline: Option<&str>,
+    config: &ProjectConfig,
+) -> StageResult {
+    use suspect_codegen::compatibility::Impact;
+    let problems = config.problems_for("diff");
+    if !problems.is_empty() {
+        return unknown("breaking", problems.join("; "));
+    }
     let Some(git_ref) = baseline else {
-        return stage(
-            "breaking",
-            0,
-            0,
-            0,
-            "no --baseline: pass a git ref to gate on".to_owned(),
-        );
+        return skipped("breaking", "no baseline: pass --baseline <REF>");
     };
-    let staged = match crate::baseline::materialize(git_ref, &source) {
+    let staged = match crate::baseline::materialize(git_ref, source) {
         Ok(staged) => staged,
-        Err(error) => return stage("breaking", 1, 1, 0, error.to_string()),
+        Err(error) => return unknown("breaking", error.to_string()),
     };
-    let findings = crate::commands::breaking::break_findings(&staged, &current);
-    crate::baseline::cleanup(&staged);
-    match findings {
-        Ok(findings) => {
-            let errors = findings.iter().filter(|f| f.severity == "error").count();
-            let warnings = findings.len() - errors;
-            stage(
-                "breaking",
-                i32::from(errors > 0),
-                errors,
-                warnings,
-                format!("against {git_ref}"),
-            )
-        }
-        Err(error) => stage("breaking", 1, 1, 0, error.to_string()),
+    let findings = match super::breaking::break_findings(&staged, current) {
+        Ok(findings) => findings,
+        Err(error) => return unknown("breaking", error.to_string()),
+    };
+    let errors = findings
+        .iter()
+        .filter(|finding| finding.severity == "error")
+        .count();
+    let warnings = findings.len() - errors;
+    let status = if findings.is_empty() {
+        StageStatus::Passed
+    } else if findings
+        .iter()
+        .all(|finding| finding.impact == Impact::Unknown)
+    {
+        StageStatus::Unknown
+    } else {
+        StageStatus::Failed
+    };
+    let mut summary = format!("against {git_ref}");
+    if let Some(first) = findings.first() {
+        summary.push_str(&format!(": {}", first.message));
     }
+    stage("breaking", status, errors, warnings, summary)
 }
 
-fn codegen_stage(manifest: &Path) -> StageResult {
-    let text = match std::fs::read_to_string(manifest) {
-        Ok(text) => text,
-        Err(error) => return stage("codegen", 1, 1, 0, error.to_string()),
+fn codegen_stage(project: &ProjectManifest) -> StageResult {
+    let targets = &project.codegen;
+    if targets.is_empty() {
+        return skipped("codegen", "no codegen targets");
+    }
+    let shared = match super::sdk::SharedSpec::compile_scoped(&project.publish_output, targets) {
+        Ok(compiled) => std::sync::Arc::new(compiled),
+        Err(error) => return unknown("codegen", error.to_string()),
     };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return stage("codegen", 1, 1, 0, "manifest is not JSON".to_owned());
-    };
-    let Some(targets) = value.get("codegen").and_then(|v| v.as_array()) else {
-        return stage("codegen", 0, 0, 0, "no codegen targets".to_owned());
-    };
-    let dir = manifest.parent().unwrap_or(Path::new("."));
-    let mut drifted = 0usize;
-    // Compiled once, shared by every target: N targets no longer pay N
-    // loads and N contract compiles of the same spec.
-    let mut shared: Option<std::sync::Arc<crate::commands::sdk::SharedSpec>> = None;
-    for (index, entry) in targets.iter().enumerate() {
-        let field = |name: &str| entry.get(name).and_then(|v| v.as_str()).map(str::to_owned);
-        let (Some(profile), Some(package_name), Some(package_version)) = (
-            field("profile"),
-            field("package_name"),
-            field("package_version"),
-        ) else {
-            drifted += 1;
-            eprintln!("ci: codegen target #{index} is missing required fields");
-            continue;
-        };
-        let Some(spec) = published_spec(manifest) else {
-            drifted += 1;
-            continue;
-        };
-        if shared.is_none() {
-            match crate::commands::sdk::SharedSpec::compile(&spec) {
-                Ok(compiled) => shared = Some(std::sync::Arc::new(compiled)),
-                Err(error) => {
-                    eprintln!("ci: {error}");
-                    drifted += 1;
-                    continue;
-                }
-            }
-        }
-        let Some(shared) = shared.as_ref() else {
-            drifted += 1;
-            continue;
-        };
-        let out = field("out")
-            .map(|out| dir.join(out))
-            .unwrap_or_else(|| dir.join("sdk"));
-        // Drift check: regenerate into a read-only comparison.
-        let target = crate::commands::project::CodegenTarget {
-            name: field("name").unwrap_or_else(|| profile.clone()),
-            profile,
-            package_name,
-            package_version,
-            out,
-            operation_id: entry
-                .get("operation_id")
-                .and_then(|v| v.as_array())
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|v| v.as_str())
-                        .map(str::to_owned)
-                        .collect()
-                })
-                .unwrap_or_default(),
-            import_name: field("import_name"),
-            check: true,
-            generation: match crate::commands::project::generation_options_from(entry, index) {
-                Ok(options) => options,
-                Err(error) => {
-                    drifted += 1;
-                    eprintln!("ci: {error}");
-                    continue;
-                }
-            },
-        };
-        if crate::commands::sdk::generate_codegen_target_shared(shared, &target).unwrap_or(1) != 0 {
+    let mut drifted = 0;
+    for mut target in targets.iter().cloned() {
+        target.check = true;
+        if super::sdk::generate_codegen_target_shared(&shared, &target).unwrap_or(1) != 0 {
             drifted += 1;
         }
     }
-    stage(
+    checked(
         "codegen",
-        i32::from(drifted > 0),
         drifted,
         0,
         format!(
             "{}/{} target(s) current",
-            targets.len() - drifted.min(targets.len()),
+            targets.len() - drifted,
             targets.len()
         ),
     )
 }
 
-fn test_stage(manifest: &Path) -> StageResult {
-    let text = match std::fs::read_to_string(manifest) {
-        Ok(text) => text,
-        Err(error) => return stage("test", 1, 1, 0, error.to_string()),
+fn test_stage(project: &ProjectManifest, config: &ProjectConfig) -> StageResult {
+    let Some(tests) = project
+        .tests
+        .as_ref()
+        .filter(|tests| !tests.arazzo.is_empty())
+    else {
+        return skipped("test", "no contract tests declared");
     };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return stage("test", 1, 1, 0, "manifest is not JSON".to_owned());
-    };
-    let Some(tests) = value.get("tests") else {
-        return stage("test", 0, 0, 0, "no contract tests declared".to_owned());
-    };
-    let Some(arazzo) = tests.get("arazzo").and_then(|v| v.as_array()) else {
-        return stage("test", 0, 0, 0, "no contract tests declared".to_owned());
-    };
-    let dir = manifest.parent().unwrap_or(Path::new("."));
-    let base_url = tests
-        .get("base_url")
-        .and_then(|v| v.as_str())
-        .unwrap_or("http://127.0.0.1:8080");
-    // `test.conformance` of the project's `.suspect.yaml`, as `suspect
-    // test run` reads it; a settings file with problems still yields its
-    // readable values, and those problems are reported by the check stage.
-    let conformance = match suspect_config::resolve(dir) {
-        Ok(resolved) => resolved,
-        Err(error) => *error.resolved,
+    let problems = config.problems_for("test");
+    if !problems.is_empty() {
+        return unknown("test", problems.join("; "));
     }
-    .settings
-    .test
-    .conformance;
-    // Declared workflow inputs: name → value, supplied to every suite.
-    let inputs: serde_json::Map<String, serde_json::Value> = tests
-        .get("inputs")
-        .and_then(|v| v.as_object())
-        .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
-        .unwrap_or_default();
-    let mut failed = 0usize;
-    for entry in arazzo {
-        let Some(path) = entry.as_str() else {
-            failed += 1;
-            continue;
-        };
-        let cassette = tests
-            .get("cassette")
-            .and_then(|v| v.as_str())
-            .map(|c| dir.join(c));
-        let broker = tests
-            .get("message_broker")
-            .and_then(|v| v.as_str())
-            .map(|b| dir.join(b));
-        let credentials = tests
-            .get("credentials")
-            .and_then(|v| v.as_str())
-            .map(|c| dir.join(c));
-        let exit = crate::commands::test::test_with_messages(
-            &dir.join(path),
-            base_url,
-            None,
-            &inputs,
-            cassette.as_deref(),
-            false,
-            broker.as_deref(),
-            credentials.as_deref(),
-            None,
-            super::conformance(&conformance),
-        )
-        .unwrap_or(1);
-        if exit != 0 {
-            failed += 1;
+    let mut failed = 0;
+    let mut errors = Vec::new();
+    for suite in &tests.arazzo {
+        match tests.run_suite(suite, &config.resolved) {
+            Ok(0) => {}
+            Ok(1) => failed += 1,
+            Ok(exit) => errors.push(format!("{}: exit {exit}", suite.display())),
+            Err(error) => errors.push(format!("{}: {error:#}", suite.display())),
         }
     }
-    stage(
-        "test",
-        i32::from(failed > 0),
-        failed,
-        0,
-        format!("{}/{} suite(s) green", arazzo.len() - failed, arazzo.len()),
-    )
+    let total = tests.arazzo.len();
+    let passed = total - failed - errors.len();
+    let mut summary = format!("{passed}/{total} suite(s) green");
+    if !errors.is_empty() {
+        summary.push_str(&format!(": {}", errors.join("; ")));
+    }
+    if failed == 0 && !errors.is_empty() {
+        return stage("test", StageStatus::Unknown, errors.len(), 0, summary);
+    }
+    checked("test", failed + errors.len(), 0, summary)
 }

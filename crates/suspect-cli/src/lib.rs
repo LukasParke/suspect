@@ -59,8 +59,16 @@ pub enum Strategy {
 /// `release`, `dev`).
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    #[doc = "Try a complete contract test offline, without a project or running API."]
+    Demo(commands::onboarding::DemoArgs),
+    #[doc = "Preview a project for an existing OpenAPI document; --yes to create it."]
+    Init(commands::onboarding::InitArgs),
     /// Run every check the editor runs; exit 1 when an error-severity finding remains.
     Check(commands::check::CheckArgs),
+    #[doc = "Preview source-preserving fixes; --write to apply verified edits."]
+    Fix(commands::fix::FixArgs),
+    #[doc = "Review API changes with verified examples, traffic and SDK migration guidance."]
+    Review(commands::review::ReviewArgs),
     /// Validate document structure and semantics: `check` with the validation checks.
     Validate {
         /// OpenAPI documents to validate.
@@ -254,8 +262,7 @@ pub enum DiffCmd {
 pub enum GenCmd {
     /// Generate API reference docs (HTML, Markdown, or a SvelteKit site).
     Docs(commands::docs_gen_cmd::DocsGenArgs),
-    /// Generate an executable Arazzo 1.0.1 contract test suite from an OpenAPI
-    /// description (using OpenAPI Links and CRUD resource lifecycles).
+    #[doc = "Generate an Arazzo suite from OpenAPI Links and CRUD lifecycles or a recorded cassette."]
     Arazzo(commands::arazzo_gen::ArazzoGenArgs),
     /// Generate a native SDK package from an OpenAPI document.
     Sdk(commands::codegen_cmd::CodegenArgs),
@@ -336,6 +343,10 @@ pub enum GenCmd {
 /// `suspect test`: exercise a live (or recorded) server.
 #[derive(Debug, Subcommand)]
 pub enum TestCmd {
+    #[doc = "Find untested contract behavior and generate targeted Arazzo checks."]
+    Gaps(commands::gaps::GapsArgs),
+    #[doc = "Measure how well an offline suite detects changed responses."]
+    Mutate(commands::mutate::MutateArgs),
     /// Compile Arazzo documents into executable suites and run them,
     /// holding every reply to the contract its operation declares.
     Run {
@@ -491,6 +502,9 @@ pub enum TestCmd {
         /// Write the machine-readable JSON contract coverage report here.
         #[arg(long, value_name = "FILE")]
         coverage_file: Option<PathBuf>,
+        #[doc = "Save, reduce or replay failing requests."]
+        #[command(flatten)]
+        regressions: commands::fuzz::RegressionArgs,
         /// JSON and JUnit report files.
         #[command(flatten)]
         report_files: ReportFiles,
@@ -685,6 +699,10 @@ pub fn execute(cli: Cli) -> anyhow::Result<Exit> {
 
 fn dispatch(cli: Cli) -> anyhow::Result<i32> {
     match cli.command {
+        Command::Demo(args) => commands::onboarding::demo(&args),
+        Command::Init(args) => commands::onboarding::init(&args),
+        Command::Fix(args) => commands::fix::fix(&args),
+        Command::Review(args) => commands::review::review(&args),
         Command::Check(args) => commands::check::check(args),
         Command::Validate {
             paths,
@@ -927,6 +945,8 @@ fn gen_cmd(cmd: GenCmd) -> anyhow::Result<i32> {
 
 fn test_cmd(cmd: TestCmd) -> anyhow::Result<i32> {
     match cmd {
+        TestCmd::Gaps(args) => commands::gaps::gaps(&args),
+        TestCmd::Mutate(args) => commands::mutate::mutate(&args),
         TestCmd::Run {
             arazzo,
             base_url,
@@ -1009,6 +1029,7 @@ fn test_cmd(cmd: TestCmd) -> anyhow::Result<i32> {
             protocol_probes,
             coverage,
             coverage_file,
+            regressions,
             report_files,
         } => {
             let test = test_settings(&spec, base_url, credentials, None, conformance)?;
@@ -1029,6 +1050,7 @@ fn test_cmd(cmd: TestCmd) -> anyhow::Result<i32> {
                 coverage,
                 coverage_file.as_deref(),
                 &report_files,
+                &regressions,
             )
         }
         TestCmd::Load(args) => commands::load::load(*args),

@@ -316,6 +316,17 @@ fn run_document(
         return Ok(None);
     }
 
+    let recording = suite
+        .cassette
+        .map(|path| -> anyhow::Result<_> {
+            let file = std::fs::File::open(path).map_err(|error| {
+                anyhow::anyhow!("cannot open cassette {}: {error}", path.display())
+            })?;
+            Ok(suspect_journal::read_cassette(file)?.1)
+        })
+        .transpose()?;
+    let strict_query =
+        super::arazzo_gen::bind_recording(doc, &mut plan, suite.inputs, recording.as_deref())?;
     let opts = RunOpts {
         inputs: suite.inputs.clone(),
         auth: Arc::new(RunAuth::new(auth)),
@@ -328,13 +339,11 @@ fn run_document(
     let ndjson = suite.ndjson;
     let rt = tokio::runtime::Runtime::new()?;
     let (summary, events) = rt.block_on(async {
-        let http: Arc<dyn HttpClient> = match suite.cassette {
-            Some(path) => {
-                let file = std::fs::File::open(path)
-                    .map_err(|e| anyhow::anyhow!("cannot open cassette {}: {e}", path.display()))?;
-                let (_, entries) = suspect_journal::read_cassette(file)?;
-                Arc::new(ReplayTransport::new(entries))
+        let http: Arc<dyn HttpClient> = match recording {
+            Some(entries) if strict_query => {
+                Arc::new(ReplayTransport::new(entries).with_strict_query())
             }
+            Some(entries) => Arc::new(ReplayTransport::new(entries)),
             None => Arc::new(LiveTransport::new(std::time::Duration::from_secs(30))?),
         };
         let broker: Option<Arc<dyn suspect_test::messaging::MessageTransport>> =

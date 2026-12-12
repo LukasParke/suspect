@@ -1,4 +1,4 @@
-//! Findings baselines: `check --write-baseline`, `--baseline` and
+//! Git comparison snapshots and findings baselines: `check --write-baseline`, `--baseline` and
 //! `check.baseline`. A baselined finding is keyed by code, document and
 //! JSON pointer, so moving it keeps it baselined and renaming its path
 //! does not.
@@ -24,6 +24,7 @@ fn suspect(cwd: &Path, args: &[&str]) -> Output {
         .current_dir(cwd)
         .args(args)
         .env_remove("SUSPECT_LINT_MIN_SEVERITY")
+        .env_remove("SUSPECT_GIT_BASE")
         .output()
         .expect("run suspect")
 }
@@ -34,6 +35,226 @@ fn stdout(out: &Output) -> String {
 
 fn stderr(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+fn git(root: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .current_dir(root)
+        .args(["-c", "core.autocrlf=false"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", stderr(&output));
+    stdout(&output).trim().to_owned()
+}
+
+fn git_tree(root: &Path) -> String {
+    git(root, &["init", "-q"]);
+    git(root, &["add", "--force", "."]);
+    git(root, &["write-tree"])
+}
+
+const ORDERS: &str = r#"openapi: 3.1.0
+info: {title: Orders, version: '1'}
+paths:
+  /orders:
+    post:
+      operationId: createOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '../models/order.yaml'}
+            example: {$ref: 'not-a-dependency.yaml'}
+      responses:
+        '201': {description: Created}
+"#;
+
+#[test]
+fn git_baselines_are_isolated_recursive_and_cleaned_on_drop() {
+    use suspect_cli::baseline::materialize;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir(root.join("api")).unwrap();
+    std::fs::create_dir(root.join("models")).unwrap();
+    let entry = root.join("api/openapi.yaml");
+    let flow = root.join("flows.yaml");
+    let model = root.join("models/order.yaml");
+    let fields = root.join("models/order fields.json");
+    let original = r#"{"type":"object","properties":{"amount":{"type":"integer"},"currency":{"type":"string"},"previous":{"$ref":"order.yaml"}},"required":["amount"]}"#;
+    std::fs::write(&entry, ORDERS).unwrap();
+    std::fs::write(&flow, "arazzo: 1.1.0\ninfo: {title: T, version: '1'}\nsourceDescriptions: [{name: orders, url: api/openapi.yaml, type: openapi}]\nworkflows: []\n").unwrap();
+    std::fs::write(&model, "$ref: 'order%20fields.json'\n").unwrap();
+    std::fs::write(&fields, original).unwrap();
+    std::fs::write(root.join("unrelated.yaml"), "unrelated").unwrap();
+    let tree = git_tree(root);
+    let sentinel = entry.with_extension("yaml.suspect-baseline");
+    std::fs::write(&sentinel, "do not overwrite").unwrap();
+    std::fs::write(
+        &fields,
+        original.replace("[\"amount\"]", "[\"amount\",\"currency\"]"),
+    )
+    .unwrap();
+
+    let first = materialize(&tree, &flow).unwrap();
+    let snapshot = first.root().to_owned();
+    let second = materialize(&tree, &entry).unwrap();
+    assert_ne!(second.root(), first.root());
+    assert_eq!(
+        second.strip_prefix(second.root()).unwrap(),
+        Path::new("api/openapi.yaml")
+    );
+    assert_eq!(
+        std::fs::read_to_string(snapshot.join("models/order fields.json")).unwrap(),
+        original
+    );
+    assert!(!snapshot.join("unrelated.yaml").exists());
+    drop(first);
+    assert!(!snapshot.exists());
+    assert!(second.exists());
+    let output = suspect(
+        root,
+        &[
+            "diff",
+            "breaking",
+            "--current",
+            "api/openapi.yaml",
+            "--baseline",
+            &tree,
+        ],
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "{} {}",
+        stdout(&output),
+        stderr(&output)
+    );
+    assert!(stdout(&output).contains("currency"), "{}", stdout(&output));
+    std::fs::write(
+        root.join(".suspect.yaml"),
+        format!("diff:\n  baseline: '{tree}'\n"),
+    )
+    .unwrap();
+    let configured = suspect(root, &["diff", "breaking", "--current", "api/openapi.yaml"]);
+    assert_eq!(configured.status.code(), Some(1), "{}", stderr(&configured));
+    assert_eq!(stdout(&configured), stdout(&output));
+    assert_eq!(
+        std::fs::read_to_string(&sentinel).unwrap(),
+        "do not overwrite"
+    );
+}
+
+#[test]
+fn related_files_use_the_pinned_tree_without_staging_or_compiling_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let entry = root.join("api.yaml");
+    let manifest = root.join("suspect.project.json");
+    let old = br#"{"$ref":"missing.json","version":1}"#;
+    std::fs::write(&entry, SPEC).unwrap();
+    std::fs::write(&manifest, old).unwrap();
+    std::fs::create_dir(root.join("removed")).unwrap();
+    std::fs::write(root.join("removed/bytes"), [0xff, 0, 1]).unwrap();
+    let tree = git_tree(root);
+    let reference = "refs/tags/previous";
+    git(root, &["update-ref", reference, &tree]);
+    let snapshot = suspect_cli::baseline::materialize(reference, &entry).unwrap();
+    std::fs::write(&manifest, "changed").unwrap();
+    std::fs::remove_dir_all(root.join("removed")).unwrap();
+    let added = root.join("new.json");
+    std::fs::write(&added, "new").unwrap();
+    let changed = git_tree(root);
+    git(root, &["update-ref", reference, &changed]);
+    assert_eq!(snapshot.related(&manifest).unwrap().unwrap(), old);
+    assert_eq!(snapshot.related(&added).unwrap(), None);
+    assert_eq!(
+        snapshot
+            .related(&root.join("removed/bytes"))
+            .unwrap()
+            .unwrap(),
+        [0xff, 0, 1]
+    );
+    assert!(snapshot.related(&root.join("removed")).is_err());
+    assert!(snapshot.related(&root.join("../outside.json")).is_err());
+    assert!(!snapshot.root().join("suspect.project.json").exists());
+    assert!(!snapshot.root().join("removed").exists());
+}
+
+#[test]
+fn git_snapshots_resolve_schema_resource_names_without_requiring_physical_files() {
+    for (first, second) in [("actual.yaml", "alias.yaml"), ("alias.yaml", "actual.yaml")] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let entry = root.join("api.yaml");
+        let mut spec = ORDERS.replace("../models/order.yaml", first);
+        spec.push_str(&format!(
+            "components:\n  schemas:\n    Order: {{$ref: '{second}'}}\n"
+        ));
+        std::fs::write(&entry, spec).unwrap();
+        std::fs::write(root.join("actual.yaml"), "$id: alias.yaml\ntype: string\n").unwrap();
+        let tree = git_tree(root);
+        let baseline = suspect_cli::baseline::materialize(&tree, &entry).unwrap();
+        assert!(baseline.root().join("actual.yaml").is_file());
+        assert!(!baseline.root().join("alias.yaml").exists());
+    }
+}
+
+#[test]
+fn missing_or_escaping_baseline_references_never_read_current_files() {
+    use suspect_cli::baseline::{BaselineError, materialize};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let entry = root.join("api.yaml");
+    std::fs::write(
+        &entry,
+        ORDERS.replace("../models/order.yaml", "current.yaml"),
+    )
+    .unwrap();
+    let tree = git_tree(root);
+    let current = root.join("current.yaml");
+    std::fs::write(&current, "type: object\n").unwrap();
+    assert!(matches!(
+        materialize(&tree, &current),
+        Err(BaselineError::MissingAtRef { .. })
+    ));
+    let error = materialize(&tree, &entry).unwrap_err();
+    assert!(matches!(error, BaselineError::Invalid(_)), "{error}");
+    assert!(error.to_string().contains("current.yaml"), "{error}");
+
+    std::fs::write(&entry, ORDERS).unwrap();
+    let tree = git_tree(root);
+    let error = materialize(&tree, &entry).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("outside the baseline repository"),
+        "{error}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinks_are_not_followed_in_the_baseline_tree() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let entry = root.join("api.yaml");
+    std::fs::write(&entry, ORDERS.replace("../models/order.yaml", "link.yaml")).unwrap();
+    std::fs::write(root.join("target.yaml"), "type: object\n").unwrap();
+    std::fs::write(root.join("other.yaml"), SPEC).unwrap();
+    std::fs::create_dir(root.join("configs")).unwrap();
+    std::fs::write(root.join("configs/sdk.json"), "{}").unwrap();
+    std::os::unix::fs::symlink("target.yaml", root.join("link.yaml")).unwrap();
+    let tree = git_tree(root);
+    let error = suspect_cli::baseline::materialize(&tree, &entry).unwrap_err();
+    assert!(error.to_string().contains("not a regular file"), "{error}");
+    let snapshot = suspect_cli::baseline::materialize(&tree, &root.join("other.yaml")).unwrap();
+    assert!(snapshot.related(&root.join("link.yaml")).is_err());
+    std::os::unix::fs::symlink("configs", root.join("alias")).unwrap();
+    assert_eq!(
+        snapshot.related(&root.join("alias/sdk.json")).unwrap(),
+        None
+    );
 }
 
 /// A project with the spec and a baseline written from it.

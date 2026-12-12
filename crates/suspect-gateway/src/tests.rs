@@ -679,7 +679,7 @@ async fn record_mode_redacts_credentials_in_cassette() {
     let reply = crate::proxy::fetch_upstream(
         &base,
         "GET",
-        "/pets/42",
+        "/pets/42?api%5Fkey=private&label=kept",
         &[
             ("authorization".to_owned(), "Bearer topsecret".to_owned()),
             ("cookie".to_owned(), "k=v".to_owned()),
@@ -694,6 +694,13 @@ async fn record_mode_redacts_credentials_in_cassette() {
         read_cassette(std::fs::File::open(&cassette).expect("cassette exists")).expect("readable");
     assert_eq!(entries.len(), 1);
     let entry = &entries[0];
+    assert!(
+        entry
+            .url
+            .ends_with("/pets/42?api%5Fkey=[redacted]&label=kept"),
+        "{}",
+        entry.url
+    );
     let find_header = |name: &str| {
         entry
             .request_headers

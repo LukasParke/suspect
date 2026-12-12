@@ -58,7 +58,7 @@ pub struct Plan {
     /// `$sourceDescriptions.<name>#/pointer` runtime expressions.
     pub source_descriptions: std::collections::HashMap<String, String>,
     /// Every operation declared by each OpenAPI source description, for
-    /// contract coverage tracking (`(source_name, operations)`).
+    /// contract coverage tracking (`(source_uri, operations)`), in contract order.
     pub spec_operations: Vec<(String, Vec<suspect_ir::IrOperation>)>,
 }
 
@@ -735,7 +735,7 @@ pub fn compile_plan(arazzo: &LowDoc, ws: &Arc<Workspace>) -> Result<Plan, Compil
     let spec_operations = sources
         .specs
         .iter()
-        .map(|(name, ir, _)| (name.clone(), ir.operations.clone()))
+        .map(|(_, ir, uri)| (uri.to_string(), ir.operations.clone()))
         .collect();
     Ok(Plan {
         workflows,

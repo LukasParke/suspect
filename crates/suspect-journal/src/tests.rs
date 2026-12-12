@@ -70,6 +70,68 @@ fn redactor_scrubs_headers_and_json_keys() {
 }
 
 #[test]
+fn recorded_secrets_are_removed_before_hashing_and_on_reexport() {
+    let mut entry = valid_entry(1);
+    entry.url = "https://example.test/?access%5Ftoken=private&sort=id".into();
+    entry.request_headers = vec![
+        (
+            "Content-Type".into(),
+            "application/x-www-form-urlencoded; charset=utf-8".into(),
+        ),
+        ("Authorization".into(), "Bearer private".into()),
+    ];
+    entry.request_body = Body::from_bytes(b"user%5Bpassword%5D=private&nickname=private&id=1");
+    entry.response_headers = vec![(
+        "Location".into(),
+        "http://example.test/?token=private".into(),
+    )];
+    entry.response_body = Body::from_bytes(br#"{"list":[{"api_key":"private"}]}"#);
+    let mut redactor = Redactor::default();
+    redactor.deny_json_key("nickname");
+    let scrubbed = redactor.cassette_entry(&entry);
+    let stored = serde_json::to_string(&scrubbed).unwrap();
+    assert!(!stored.contains("private"), "{stored}");
+    assert_eq!(
+        scrubbed.request_body.text(),
+        Some("user%5Bpassword%5D=[redacted]&nickname=[redacted]&id=1")
+    );
+    assert_eq!(
+        scrubbed.request_body.sha256,
+        sha256_hex(&scrubbed.request_body.bytes())
+    );
+    assert_eq!(
+        scrubbed.response_body.sha256,
+        sha256_hex(&scrubbed.response_body.bytes())
+    );
+    assert_eq!(
+        stored,
+        serde_json::to_string(&redactor.cassette_entry(&scrubbed)).unwrap()
+    );
+    let json = [(
+        "content-type".to_owned(),
+        "application/problem+json".to_owned(),
+    )];
+    assert_eq!(
+        redactor
+            .cassette_body(&json, br#"{"token":"private""#)
+            .text(),
+        Some(REDACTED)
+    );
+}
+
+#[test]
+fn keys_preserve_queries_on_root_and_embedded_urls() {
+    assert_eq!(
+        crate::request_key("https://host?first=2#fragment"),
+        "/?first=2"
+    );
+    assert_eq!(
+        crate::request_key("/?next=https://other/path"),
+        "/?next=https://other/path"
+    );
+}
+
+#[test]
 fn traffic_through_journal_is_redacted() {
     let sink = VecSink::default();
     let mut journal = Journal::new(Box::new(sink.clone()));
@@ -421,6 +483,23 @@ fn urls_lose_query_secrets_and_userinfo_passwords() {
         r.url("https://api.example.com/v1?api%5Fkey=s"),
         "https://api.example.com/v1?api%5Fkey=[redacted]"
     );
+}
+
+#[test]
+fn redirect_fragments_hide_credentials_and_preserve_ordinary_anchors() {
+    let redactor = Redactor::default();
+    let headers = redactor.headers(&[
+        (
+            "Location".into(),
+            "/cb#access_token=secret&token_type=bearer&id%5Ftoken=private".into(),
+        ),
+        ("Location".into(), "/docs#part-2%20&more".into()),
+    ]);
+    assert_eq!(
+        headers[0].1,
+        "/cb#access_token=[redacted]&token_type=bearer&id%5Ftoken=[redacted]"
+    );
+    assert_eq!(headers[1].1, "/docs#part-2%20&more");
 }
 
 #[test]

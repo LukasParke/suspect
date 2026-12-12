@@ -305,20 +305,56 @@ Offline, each request is answered by the recording of that request: the
 method, path and query are matched, the scheme and host are not, so a
 cassette recorded against one host replays against any base URL. A request
 sent twice walks its recordings in order (read, delete, read again), and a
-recording with the same request body is preferred. A request recorded
-only with another query string is answered by that recording. A request
-the cassette does not hold at all fails its step with a `transport`
-failure that names it.
+recording with the same request body is preferred. If there is no exact
+query match, replay compares the non-credential fields before falling
+back to the same path with a different query. A request the cassette does
+not hold at all fails its step with a `transport` failure that names it.
 
-Credentials are redacted from cassettes when they are recorded, so a
-cassette can be committed. The replies in it are still held to the
-contract: after the description changes, an offline run shows which
-recorded replies no longer conform, and
-`suspect diff impact old.yaml new.yaml rec.scj` says the same without
-running the suite.
+The recorder redacts common credentials. Review each cassette for sensitive
+data before sharing or committing it. The replies in it are still held to
+the contract: after the description changes, an offline run shows which
+recorded replies no longer conform. Without running the suite,
+`suspect diff impact old.yaml new.yaml rec.scj` checks recorded requests
+and replies independently against both revisions.
 
 More on recording, redaction and the cassette format is in the
 [gateway guide](gateway.md).
+
+### Turn a recording into a workflow
+
+Import a reviewed cassette to get an editable test without copying its
+request or response values into the suite:
+
+```console
+$ suspect gen arazzo api.yaml --cassette rec.scj -o tests/recorded.arazzo.yaml
+$ suspect test run tests/recorded.arazzo.yaml --cassette rec.scj --check-requests
+$ suspect gen arazzo api.yaml --cassette rec.scj -o tests/recorded.arazzo.yaml --check
+```
+
+The `recorded` workflow keeps exchange order, including repeated operations
+and expected errors. Each step targets an OpenAPI operation and asserts its
+recorded status. Normal response contract checks still apply. A successful
+`POST` that returned an `id` can supply the last path parameter of a later
+request for that item via `$steps.<stepId>.outputs.id`.
+
+Path values, declared query and header parameters, and JSON object or array
+bodies become named `$inputs`, not embedded defaults. The step extension
+`x-suspect-cassette-v1` points to the exchange number that supplies those
+inputs during offline runs. Use the same cassette: a missing exchange or
+changed operation is an error. Replay still selects the response by request.
+For documents with recorded steps it requires the same query (excluding
+redacted credentials); it never substitutes a different page or search.
+The generator does not import cookies, authentication headers, secret query
+parameters or undeclared headers. Use [test credentials](test-credentials.md)
+for authentication. An empty recording, an unrecognized route, an undeclared
+non-credential query parameter or an unsupported request body stops generation
+instead of silently changing a request or dropping a step.
+
+Review the operations before running live: the sequence may create, modify
+or delete resources. Supply test data for the required inputs with
+`--inputs-file` or `--input`, or edit the input defaults in the suite.
+Without a cassette, `test run` checks for missing bindings before it sends
+requests. These are ordinary Arazzo inputs for other runners too.
 
 ## Tests generated from the description
 

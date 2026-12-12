@@ -1349,6 +1349,64 @@ workflows:
 }
 
 #[test]
+fn coverage_distinguishes_sources_but_merges_repeated_runs() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = WorkspaceBuilder::new()
+        .root(directory.path())
+        .build()
+        .unwrap();
+    for filename in ["scheduler.yaml", "queue.yaml"] {
+        std::fs::write(directory.path().join(filename), API).unwrap();
+        workspace.load_all(filename).unwrap();
+    }
+    let suite = r#"
+arazzo: 1.0.1
+info: { title: jobs, version: '1' }
+sourceDescriptions:
+  - { name: scheduler, url: scheduler.yaml, type: openapi }
+  - { name: queue, url: queue.yaml, type: openapi }
+workflows:
+  - workflowId: read
+    steps:
+      - stepId: list
+        operationId: $sourceDescriptions.queue.listJobs
+"#;
+    let document = LowDoc::parse(
+        "mem://flows.arazzo.yaml".into(),
+        Source::from_vec(suite.as_bytes().to_vec()),
+    );
+    let plan = compile_plan(&document, &Arc::new(workspace)).unwrap();
+    let server = Script::default().on("GET /jobs", vec![reply(200, "{}")]);
+    let tracker = crate::CoverageTracker::from_plan(&plan);
+    let observer = crate::TeeObserver {
+        first: &crate::NullObserver,
+        second: &tracker,
+    };
+    let summary = tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(crate::run_plan_observed(
+            &plan,
+            &RunOpts::new("http://api.test"),
+            &server,
+            &observer,
+        ));
+    assert_eq!(summary.passed, 1);
+    let aggregate = crate::CoverageTracker::default();
+    aggregate.merge_from(&tracker);
+    aggregate.merge_from(&tracker);
+    let report = aggregate.report();
+    assert_eq!(report.operations_total, 8);
+    assert_eq!(report.operations_covered, 1);
+    let hit = report
+        .operations
+        .iter()
+        .find(|operation| operation.hits > 0)
+        .unwrap();
+    assert_eq!(hit.hits, 2);
+    assert!(hit.source.as_deref().unwrap().ends_with("queue.yaml"));
+}
+
+#[test]
 fn check_requests_and_coverage_tracker_observe_runs() {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(

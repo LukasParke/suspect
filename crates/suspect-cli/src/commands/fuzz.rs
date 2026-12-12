@@ -20,12 +20,15 @@ use serde_json::Value;
 use suspect_ir::{IrOperation, IrSpec, ParamIn};
 use suspect_journal::Journal;
 use suspect_source::Uri;
+use suspect_test::auth::{Credential, Injected};
 use suspect_test::fuzz::{self, Mutant, ScalarField};
 use suspect_test::reporters::{Case, Failure, Outcome};
 use suspect_test::{Conformance, HttpClient, HttpRequest, HttpResponse, Schemas, TransportError};
-use tokio::task::JoinSet;
 
 use super::http::LiveTransport;
+mod regressions;
+pub use regressions::RegressionArgs;
+use regressions::{Campaign, Seed};
 
 /// Maximum concurrent mutant requests.
 const IN_FLIGHT: usize = 16;
@@ -100,11 +103,19 @@ struct Tally {
     violations: u32,
     first_crash: Option<String>,
     first_violation: Option<String>,
+    capture: bool,
+    examples: Vec<(Verdict, Seed, Vec<AuthBinding>)>,
 }
 
 impl Tally {
-    fn record(&mut self, verdict: Verdict) {
+    fn record(&mut self, verdict: Verdict, auth: &[AuthBinding], seed: impl FnOnce() -> Seed) {
         self.sent += 1;
+        if self.capture
+            && (matches!(verdict, Verdict::Crash(_)) && self.first_crash.is_none()
+                || matches!(verdict, Verdict::Violation(_)) && self.first_violation.is_none())
+        {
+            self.examples.push((verdict.clone(), seed(), auth.to_vec()));
+        }
         match verdict {
             Verdict::Survived => {}
             Verdict::Crash(line) => {
@@ -175,7 +186,14 @@ pub fn fuzz(
     coverage: bool,
     coverage_file: Option<&Path>,
     report_files: &crate::ReportFiles,
+    regressions: &RegressionArgs,
 ) -> anyhow::Result<i32> {
+    regressions.validate([
+        journal,
+        coverage_file,
+        report_files.report_file.as_deref(),
+        report_files.junit.as_deref(),
+    ])?;
     let auth_config = super::test::load_credentials(spec, credentials)?;
     let auth_state = suspect_test::auth::AuthState::default();
     let ws = super::workspace_for_entry(spec)?;
@@ -210,6 +228,28 @@ pub fn fuzz(
     };
     let cov = suspect_test::coverage::CoverageTracker::from_spec(&ir);
     let mut tallies: Vec<(String, Tally)> = Vec::with_capacity(plans.len());
+    let campaign = Campaign {
+        http: http.as_ref(),
+        auth_state: &auth_state,
+        auth_config: &auth_config,
+        judge,
+        strict_format,
+        base_url,
+    };
+    if let Some(file) = &regressions.check_regressions {
+        let results = rt.block_on(campaign.check(file, &plans, &cov))?;
+        emit_coverage(&cov, coverage, coverage_file)?;
+        return finish(
+            "fuzz",
+            "fuzz regression check complete",
+            "requests",
+            spec,
+            &results,
+            journal,
+            report_files,
+            started,
+        );
+    }
 
     // Grammar-evolved, coverage-guided fuzzing: payloads that produce
     // novel response shapes become seeds; the campaign exploits them.
@@ -218,14 +258,17 @@ pub fn fuzz(
         for plan in &plans {
             let fields: Vec<ScalarField> = plan.targets.iter().map(|t| t.field.clone()).collect();
             let http = Arc::clone(&http);
-            let mut tally = Tally::default();
+            let mut tally = Tally {
+                capture: regressions.capturing(),
+                ..Tally::default()
+            };
             let stats = suspect_test::evolved_fuzz::run_campaign(
                 fields,
                 rounds,
                 per_round,
                 &mut |payload| {
                     let mut request = build_evolved_request(base_url, plan, payload);
-                    handle.block_on(inject_auth(
+                    let auth = handle.block_on(inject_auth(
                         http.as_ref(),
                         &auth_state,
                         &auth_config,
@@ -242,7 +285,7 @@ pub fn fuzz(
                     };
                     let verdict = classify(outcome, plan, judge);
                     let crash = matches!(verdict, Verdict::Crash(_));
-                    tally.record(verdict);
+                    tally.record(verdict, &auth, || Seed::evolved(plan, payload));
                     suspect_test::evolved_fuzz::RequestOutcome {
                         status,
                         body,
@@ -257,157 +300,106 @@ pub fn fuzz(
             print_examples(&tally);
             tallies.push((plan.label.clone(), tally));
         }
-        emit_coverage(&cov, coverage, coverage_file)?;
-        return finish(
-            "evolved-fuzz",
-            "evolved fuzz complete",
-            "requests",
-            spec,
-            &tallies,
-            journal,
-            report_files,
-            started,
-        );
-    }
-
-    rt.block_on(async {
-        for plan in &plans {
-            let fields: Vec<ScalarField> = plan.targets.iter().map(|t| t.field.clone()).collect();
-            let mutants = fuzz::generate_mutants(&fields, runs);
-            let mut requests: Vec<HttpRequest> = Vec::with_capacity(mutants.len());
-            for (i, m) in mutants.iter().enumerate() {
-                let place = plan.targets[i % plan.targets.len()].place;
-                if leaves_the_route(m, place) {
-                    continue;
-                }
-                let mut req = build_request(base_url, plan, m, place);
-                inject_auth(
-                    http.as_ref(),
-                    &auth_state,
-                    &auth_config,
-                    &plan.security,
-                    &mut req,
-                )
-                .await;
-                requests.push(req);
-            }
-
-            let mut tally = Tally::default();
-            for chunk in requests.chunks(IN_FLIGHT) {
-                let mut set = JoinSet::new();
-                for req in chunk {
-                    let http = Arc::clone(&http);
-                    let req = req.clone();
-                    set.spawn(async move { http.execute(req).await });
-                }
-                while let Some(joined) = set.join_next().await {
-                    let outcome = joined
-                        .unwrap_or_else(|e| Err(TransportError(format!("task panicked: {e}"))));
-                    if let Ok(resp) = &outcome {
-                        cov.record(&plan.method, &plan.path, resp.status, false);
+    } else {
+        rt.block_on(async {
+            for plan in &plans {
+                let fields: Vec<ScalarField> =
+                    plan.targets.iter().map(|t| t.field.clone()).collect();
+                let mutants = fuzz::generate_mutants(&fields, runs);
+                let mut requests = Vec::with_capacity(mutants.len());
+                for (i, m) in mutants.iter().enumerate() {
+                    let target = i % plan.targets.len();
+                    let place = plan.targets[target].place;
+                    if leaves_the_route(m, place) {
+                        continue;
                     }
-                    tally.record(classify(outcome, plan, judge));
-                }
-            }
-
-            // Optional negative-auth check: verify secured operations reject
-            // unauthenticated requests instead of succeeding with 2xx/5xx.
-            if negative_auth && !plan.security.is_empty() {
-                let benign = Mutant {
-                    field: String::new(),
-                    kind: fuzz::MUTANT_KINDS[0],
-                    value: Value::Null,
-                };
-                let unauth_req = build_request(base_url, plan, &benign, Place::Body);
-                match http.execute(unauth_req).await {
-                    Ok(resp) if resp.status >= 500 => {
-                        cov.record(&plan.method, &plan.path, resp.status, false);
-                        tally.record(Verdict::Crash(format!(
-                            "unauthenticated request returned status {}",
-                            resp.status
-                        )));
-                    }
-                    Ok(resp) if (200..300).contains(&resp.status) => {
-                        cov.record(&plan.method, &plan.path, resp.status, false);
-                        tally.record(Verdict::Violation(format!(
-                            "unauthenticated request to secured operation succeeded with status {} (expected 401/403)",
-                            resp.status
-                        )));
-                    }
-                    Ok(resp) => {
-                        cov.record(&plan.method, &plan.path, resp.status, false);
-                        tally.record(Verdict::Survived);
-                    }
-                    Err(e) => tally.record(Verdict::Crash(e.to_string())),
-                }
-            }
-
-            // Optional protocol-level negative probes for operations that take
-            // a JSON request body: malformed JSON, wrong Content-Type, and an
-            // undeclared extra property (additionalProperties: false).
-            if protocol_probes && !plan.body_fields.is_empty() {
-                let benign = Mutant {
-                    field: String::new(),
-                    kind: fuzz::MUTANT_KINDS[0],
-                    value: Value::Null,
-                };
-                let base_req = build_request(base_url, plan, &benign, Place::Body);
-                let mut probes = Vec::new();
-                // 1. Malformed JSON syntax
-                let mut malformed = base_req.clone();
-                malformed.body = bytes::Bytes::from_static(b"{\"broken\": [1, 2, ");
-                probes.push(malformed);
-                // 2. Wrong Content-Type
-                let mut wrong_ct = base_req.clone();
-                wrong_ct
-                    .headers
-                    .retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
-                wrong_ct
-                    .headers
-                    .push(("content-type".into(), "text/plain".into()));
-                probes.push(wrong_ct);
-                // 3. Unexpected extra property
-                if let Ok(mut obj) =
-                    serde_json::from_slice::<serde_json::Map<String, Value>>(&base_req.body)
-                {
-                    obj.insert("__suspect_unexpected_field__".into(), Value::Bool(true));
-                    let mut extra = base_req;
-                    extra.body = serde_json::to_vec(&Value::Object(obj))
-                        .unwrap_or_default()
-                        .into();
-                    probes.push(extra);
-                }
-                for mut probe in probes {
-                    inject_auth(
+                    let mut req = build_request(base_url, plan, m, place);
+                    let auth = inject_auth(
                         http.as_ref(),
                         &auth_state,
                         &auth_config,
                         &plan.security,
-                        &mut probe,
+                        &mut req,
                     )
                     .await;
-                    let outcome = http.execute(probe).await;
-                    if let Ok(resp) = &outcome {
-                        cov.record(&plan.method, &plan.path, resp.status, false);
-                    }
-                    tally.record(classify(outcome, plan, judge));
+                    requests.push((
+                        req,
+                        auth,
+                        Seed::Mutant {
+                            target,
+                            kind: m.kind,
+                        },
+                    ));
                 }
+
+                let mut tally = Tally {
+                    capture: regressions.capturing(),
+                    ..Tally::default()
+                };
+                for chunk in requests.chunks(IN_FLIGHT) {
+                    let mut tasks = Vec::with_capacity(chunk.len());
+                    for (req, auth, seed) in chunk {
+                        let http = Arc::clone(&http);
+                        let req = req.clone();
+                        tasks.push((
+                            tokio::spawn(async move { http.execute(req).await }),
+                            auth,
+                            seed,
+                        ));
+                    }
+                    for (task, auth, seed) in tasks {
+                        let outcome = task
+                            .await
+                            .unwrap_or_else(|e| Err(TransportError(format!("task panicked: {e}"))));
+                        if let Ok(resp) = &outcome {
+                            cov.record(&plan.method, &plan.path, resp.status, false);
+                        }
+                        tally.record(classify(outcome, plan, judge), auth, || seed.clone());
+                    }
+                }
+
+                // Optional negative-auth check: verify secured operations reject
+                // unauthenticated requests instead of succeeding with 2xx/5xx.
+                let mut probes = Vec::new();
+                if negative_auth && !plan.security.is_empty() {
+                    probes.push(Seed::NegativeAuth);
+                }
+                if protocol_probes && !plan.body_fields.is_empty() {
+                    probes.extend([
+                        Seed::MalformedJson,
+                        Seed::WrongContentType,
+                        Seed::ExtraField,
+                    ]);
+                }
+                for seed in probes {
+                    let mut request = seed.request(plan)?;
+                    let auth = campaign.prepare(plan, &seed, &mut request).await;
+                    let verdict = campaign.run(plan, &seed, request, Some(&cov), false).await;
+                    tally.record(verdict, &auth, || seed);
+                }
+
+                println!(
+                    "{:<44} mutants: {:<5} crashes: {:<4} violations: {}",
+                    plan.label, tally.sent, tally.crashes, tally.violations
+                );
+                print_examples(&tally);
+                tallies.push((plan.label.clone(), tally));
             }
+            Ok::<(), anyhow::Error>(())
+        })?;
+    }
 
-            println!(
-                "{:<44} mutants: {:<5} crashes: {:<4} violations: {}",
-                plan.label, tally.sent, tally.crashes, tally.violations
-            );
-            print_examples(&tally);
-            tallies.push((plan.label.clone(), tally));
-        }
-    });
-
+    rt.block_on(campaign.export(regressions, &plans, &tallies))?;
     emit_coverage(&cov, coverage, coverage_file)?;
+    let (kind, headline, unit) = if evolved {
+        ("evolved-fuzz", "evolved fuzz complete", "requests")
+    } else {
+        ("fuzz", "fuzz complete", "mutants")
+    };
     finish(
-        "fuzz",
-        "fuzz complete",
-        "mutants",
+        kind,
+        headline,
+        unit,
         spec,
         &tallies,
         journal,
@@ -416,29 +408,56 @@ pub fn fuzz(
     )
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuthBinding {
+    scheme: String,
+    placement: String,
+}
+
 async fn inject_auth(
     http: &dyn HttpClient,
     auth_state: &suspect_test::auth::AuthState,
     auth_config: &suspect_test::auth::AuthConfig,
     security: &[Vec<String>],
     request: &mut HttpRequest,
-) {
-    let mut injected = Vec::new();
+) -> Vec<AuthBinding> {
+    let mut bindings = Vec::new();
     for alternative in security {
+        let mut resolved = false;
         for scheme in alternative {
             if let Some(credential) = auth_config.schemes.get(scheme)
                 && let Ok(Some(placement)) = auth_state.resolve(http, scheme, credential).await
             {
-                injected.push(placement);
+                resolved = true;
+                let kind = match credential {
+                    Credential::ApiKey { .. } => "api-key",
+                    _ => "bearer",
+                };
+                let (destination, value) = match &placement {
+                    Injected::Header(name, value) => {
+                        (format!("header:{}", name.to_ascii_lowercase()), value)
+                    }
+                    Injected::Query(name, value) => (format!("query:{name}"), value),
+                };
+                if value.trim().is_empty() || (kind == "bearer" && value.trim() == "Bearer") {
+                    continue;
+                }
+                let before = request.clone();
+                suspect_test::auth::inject(request, std::slice::from_ref(&placement));
+                if *request != before {
+                    bindings.push(AuthBinding {
+                        scheme: scheme.clone(),
+                        placement: format!("{kind}:{destination}"),
+                    });
+                }
             }
         }
-        if !injected.is_empty() {
+        if resolved {
             break;
         }
     }
-    if !injected.is_empty() {
-        suspect_test::auth::inject(request, &injected);
-    }
+    bindings
 }
 
 fn emit_coverage(
@@ -785,7 +804,9 @@ fn classify(
             return Verdict::Crash(format!("status {}", response.status));
         }
         Ok(response) => response,
-        Err(e) => return Verdict::Crash(e.to_string()),
+        Err(error) => {
+            return Verdict::Crash(format!("transport failure: {}", error.class().as_str()));
+        }
     };
     let check = suspect_runtime::check_response(
         &plan.responses,

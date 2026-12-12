@@ -41,6 +41,35 @@ Exit status: `0` when no error-severity finding remains, `1` when one does,
 `2` for a usage or environment error (an unreadable ruleset, a rejected
 setting).
 
+## Preview and apply safe fixes
+
+Run `suspect fix` on one OpenAPI 3.x document to see the exact additions,
+their line numbers and JSON pointers. No files change without `--write`:
+
+```console
+$ suspect fix api.yaml
+$ suspect fix api.yaml --write
+$ suspect check api.yaml
+```
+
+For example, a `GET /pets/{id}` operation with no identifier gets
+`operationId: getPetsById`, and a `200` response with no description gets
+`description: 200 response`. These are the editor's naming rules. The
+command never guesses a license, security scheme, server URL or parameter
+location. It inserts missing fields in UTF-8 YAML or JSON without
+reformatting existing text, and never edits referenced files.
+
+Fixes respect the check configuration, suppressions and findings baseline.
+Suspect rechecks the candidate in memory against the same referenced
+documents before offering it. A conflicting operation ID, new finding,
+syntax error or concurrent edit stops the write. To choose a different
+name, add it by hand and preview again.
+
+The preview exits `1` if there are edits to review. Both modes exit `1`
+when error-severity findings remain, `0` otherwise, or `2` if the input
+cannot be safely processed. Use `suspect check` for issues that need a
+human decision.
+
 ## SDK findings
 
 The `sdk-*` readiness codes and SDK admission run only when the project

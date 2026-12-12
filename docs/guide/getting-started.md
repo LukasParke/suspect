@@ -7,27 +7,80 @@ documentation generation, and twelve-language native SDK generation.
 
 ## 1. Install
 
-Until `v0.1.0` is tagged, build from source with Cargo; once a release is tagged,
-use the prebuilt installers or Homebrew:
+Build from source with Cargo (the Rust version is pinned in
+`rust-toolchain.toml`):
 
 ```console
-# From source (requires Rust; pinned version in rust-toolchain.toml)
 $ cargo install --locked --git https://github.com/LukasParke/suspect suspect-cli
-
-# Prebuilt binaries (macOS / Linux)
-$ curl --proto '=https' --tlsv1.2 -LsSf https://github.com/LukasParke/suspect/releases/latest/download/suspect-cli-installer.sh | sh
-
-# Homebrew
-$ brew install LukasParke/tap/suspect
-
-# Windows (PowerShell)
-$ powershell -ExecutionPolicy Bypass -c "irm https://github.com/LukasParke/suspect/releases/latest/download/suspect-cli-installer.ps1 | iex"
-
 $ suspect --version
 ```
 
-In GitHub Actions, use `LukasParke/suspect/.github/actions/suspect` (see the
+Prebuilt installers and Homebrew require a published
+[release](https://github.com/LukasParke/suspect/releases).
+In GitHub Actions, use `LukasParke/suspect/.github/actions/suspect@main`
+with `version: source` until a release is tagged (see the
 [GitHub Action reference](../reference/github-action.md)).
+
+## Try a real test without a server
+
+```console
+$ suspect demo
+```
+
+The bundled Petstore workflow lists pets and opens the first one. The second
+run deliberately removes the pet's required `name` from a successful HTTP 200
+reply. Watch the contract check catch it, then pass after the repair. All
+three runs happen in memory without a checkout, credentials or network.
+
+To use the files in the examples below, preview and then save them:
+
+```console
+$ suspect demo -o examples/contract-testing
+$ suspect demo -o examples/contract-testing --yes
+```
+
+## Set up an existing API
+
+Start with your own OpenAPI 3.x file, or use
+`examples/contract-testing/petstore.openapi.yaml` in place of `api.yaml`.
+
+```console
+$ suspect init --from api.yaml --mock
+$ suspect init --from api.yaml --mock --yes
+```
+
+The first command checks the spec, compiles starter workflows and previews
+the files. It does not run custom TypeScript rules, write files or start a
+server. Error findings stop setup. Use `suspect check api.yaml` for all
+configured checks and `suspect fix api.yaml` to preview safe edits before
+applying them with `--write`.
+
+With `--yes`, Suspect creates these files beside your spec:
+
+- `.suspect.yaml` unless an existing settings file already applies
+- `suspect.project.json` and `suspect.published.yaml`, a published copy kept
+  beside the source so relative references still work
+- `tests/suspect.arazzo.yaml`, an editable contract test suite
+- `suspect-api.html`, a standalone API reference with expandable operation details
+
+Both `demo` and `init` keep identical files and refuse to overwrite different
+content. Edit the original spec, not the published copy. To regenerate the
+copy and docs after edits, run `suspect project build --skip-tests`.
+
+Use `--mock` to serve an enforcing mock until Ctrl-C. In another terminal,
+from the spec's directory, run:
+
+```console
+$ suspect project check
+$ suspect test run tests/suspect.arazzo.yaml --base-url http://127.0.0.1:8080 --coverage
+```
+
+If you set `--port` or `gateway.port`, use the URL printed by `init`. Review
+generated workflows before targeting a live service: they can create, update
+and delete resources. Add `--github-actions` to the preview and write commands
+to include `.github/workflows/suspect.yml` in the nearest Git root, or beside
+the spec when outside Git. It builds Suspect from source and runs the workspace
+check without live tests.
 
 ## 2. Check a specification
 
@@ -131,15 +184,18 @@ Add `--check` to verify generated outputs in CI without rewriting files. See the
 
 ## 7. Wire a full project for CI
 
-Create a `suspect.project.json` manifest to run overlays, publication profiles,
-checks, contract packages, docs, SDKs, and contract tests as one pipeline:
+Use the manifest from `suspect init`, or run `suspect project init` to write
+a blank starter that expects an existing `openapi.yaml`. From the manifest's
+directory, run the pipeline without live tests:
 
 ```console
-$ suspect project init
 $ suspect project check
-$ suspect project build
-$ suspect ci --baseline origin/main
+$ suspect project build --skip-tests
+$ suspect ci --build --skip-tests --baseline origin/main
 ```
+
+The last command compares against an existing Git ref containing the API.
+Omit `--baseline origin/main` if you don't have one yet.
 
 See the [projects and CI guide](projects-and-ci.md).
 

@@ -10,6 +10,26 @@ Built to parse once and reuse everywhere — zero-copy scalars, arena-indexed
 nodes, and lazy memoized `$ref` resolution. See [BENCHMARKS.md](BENCHMARKS.md)
 for measured performance and profiles.
 
+## Try it
+
+Run `suspect demo` after installing. It runs an offline Petstore workflow,
+removes a required field from a successful reply, and shows the test failing
+and passing again. No checkout, credentials or running service needed.
+
+```console
+$ suspect init --from api.yaml                   # preview a starter project
+$ suspect init --from api.yaml --yes --mock      # write new files and run an enforcing mock
+$ suspect fix api.yaml                           # preview edits; --write to apply
+$ suspect review before/api.yaml api.yaml        # compare two complete revisions offline
+$ suspect review --base origin/main --consumers .  # from a Suspect project
+```
+
+When a request field becomes required, `review` can show an old request
+that the new API rejects. When a response enum grows, it can show a new
+reply an old client cannot decode. Save verified examples as regression
+tests, or add recorded traffic, SDK sessions and local consumer code to
+the [review](docs/guide/diff-and-evolution.md#review-an-api-change).
+
 ## Multi-language SDK generation
 
 One shared OpenAPI contract pipeline generates native SDK packages for twelve
@@ -22,9 +42,18 @@ backends in [SDK capabilities](docs/reference/sdk-capabilities.md).
 
 ## Install
 
-No release has been tagged yet. Until `v0.1.0` is published, install from
-source (the last command below); the installers, Homebrew formula, and GitHub
-Action release downloads start working with `v0.1.0`.
+Until `v0.1.0` is published, install from source with Rust:
+
+```console
+cargo install --locked --git https://github.com/LukasParke/suspect suspect-cli
+suspect --version
+suspect demo
+```
+
+For an unpublished local checkout, use `cargo install --locked --path crates/suspect-cli`.
+
+<details>
+<summary>Prebuilt installers (available after the first release)</summary>
 
 Prebuilt binaries for macOS, Linux (glibc and static musl), and Windows (tier 2)
 are attached to every [release](https://github.com/LukasParke/suspect/releases):
@@ -36,8 +65,6 @@ curl --proto '=https' --tlsv1.2 -LsSf https://github.com/LukasParke/suspect/rele
 brew install LukasParke/tap/suspect
 # Windows
 powershell -ExecutionPolicy Bypass -c "irm https://github.com/LukasParke/suspect/releases/latest/download/suspect-cli-installer.ps1 | iex"
-# From source (requires Rust)
-cargo install --locked --git https://github.com/LukasParke/suspect suspect-cli
 suspect --version
 ```
 
@@ -45,6 +72,8 @@ The installers place `suspect` in `~/.cargo/bin`, matching `cargo install`.
 Every archive (`suspect-cli-<target>.tar.gz`, `.zip` on Windows) ships with a
 `.sha256` checksum and build provenance verifiable via
 `gh attestation verify <file> --repo LukasParke/suspect`.
+
+</details>
 
 In GitHub Actions, `LukasParke/suspect/.github/actions/suspect@v<version>`
 downloads the release binary and runs `check`, `test`, or `gen`
@@ -111,7 +140,11 @@ See [contract testing](docs/guide/contract-testing.md) with
 ## Command map
 
 ```text
+suspect demo          try a complete offline example
+suspect init          preview or create a starter project from an existing API
 suspect check         every check the editor runs; exit 1 on errors
+suspect fix           preview verified edits; --write to apply
+suspect review        compare revisions, prove breaks and trace local consumers
 suspect validate      check, structure and semantics only
 suspect lint          check, lint, markdown, and TypeScript rules only
 suspect fmt | bundle | upgrade | stats
@@ -119,7 +152,7 @@ suspect overlay       apply | explain | diff
 suspect diff          structural | breaking | impact | sdk | routes
 suspect gen           docs | arazzo | sdk | stubs | contract | terraform | cli | mcp
                       template | session | bridge | profiles | admission
-suspect test          run | stateful | fuzz | load | replay
+suspect test          run | gaps | mutate | stateful | fuzz | load | replay
 suspect traffic       gateway | drift | har
 suspect release       plan | publish | workflow
 suspect project       init | check | build

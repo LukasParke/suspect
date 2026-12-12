@@ -1,7 +1,8 @@
 //! Response conformance: is this reply one the operation declares?
 
-use suspect_ir::{IrMedia, IrResponse, is_json_media_type, json_media, media_essence};
+use suspect_ir::{IrResponse, is_json_media_type, json_media, media_essence};
 
+use crate::request::declared_media;
 use crate::{Direction, Schemas, Violation, ViolationKind};
 
 /// How much of the response contract a check applies.
@@ -142,7 +143,7 @@ pub fn check_response(
     // is not a met one.
     if let Some(reference) = &declared.unresolved {
         return ResponseCheck {
-            violations: vec![Violation::new(
+            violations: vec![Violation::indeterminate(
                 format!(
                     "status {} is declared with `{reference}`, a reference that could not \
                      be followed, so the reply cannot be checked against it",
@@ -230,20 +231,6 @@ fn check_headers(
     }
 }
 
-/// The declared media type that governs an actual content type: the exact
-/// type, else its `type/*` range, else `*/*`.
-fn declared_media<'c>(content: &'c [IrMedia], essence: &str) -> Option<&'c IrMedia> {
-    let range = essence.split_once('/').map(|(kind, _)| format!("{kind}/*"));
-    let find = |wanted: &str| {
-        content
-            .iter()
-            .find(|media| media_essence(&media.media_type) == wanted)
-    };
-    find(essence)
-        .or_else(|| range.as_deref().and_then(find))
-        .or_else(|| find("*/*"))
-}
-
 /// Holds the body to the schema of its media type and reports how far the
 /// check could go.
 fn check_body(
@@ -295,7 +282,7 @@ fn check_body(
         },
     };
     if let Some(reference) = &media.unresolved {
-        out.push(Violation::new(
+        out.push(Violation::indeterminate(
             format!(
                 "the schema of `{}` is `{reference}`, a reference that could not be loaded, \
                  so the body cannot be checked against it",
@@ -335,7 +322,7 @@ fn check_body(
         Some(instance) => match schemas.get(name) {
             // The name is not in the component map: the body cannot be
             // checked, which is a finding, not a pass.
-            None => out.push(Violation::new(
+            None => out.push(Violation::indeterminate(
                 format!("response schema `{name}` is not in the component map"),
                 "",
             )),

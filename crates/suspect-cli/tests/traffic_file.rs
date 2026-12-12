@@ -78,3 +78,28 @@ fn har_document_shape() {
     assert_eq!(har_entry["startedDateTime"], "2026-10-09T00:00:00.000Z");
     assert_eq!(har_entry["timings"]["wait"], 3.25);
 }
+
+#[test]
+fn har_export_scrubs_legacy_recordings() {
+    let entry = HarEntry {
+        method: "POST".into(),
+        url: "http://example.test/orders?api_key=private&show=all".into(),
+        status: 200,
+        request_headers: vec![("Cookie".into(), "session=private".into())],
+        response_headers: vec![("Set-Cookie".into(), "session=private".into())],
+        response_body: Some((
+            suspect_journal::BodyEncoding::Utf8,
+            r#"{"password":"private"}"#.into(),
+        )),
+        duration_ms: 3.25,
+        ts_ms: 0,
+    };
+    let archive = build_archive(&[entry]);
+    assert!(!archive.to_string().contains("private"));
+    let request = &archive["log"]["entries"][0]["request"];
+    assert_eq!(
+        request["url"],
+        "http://example.test/orders?api_key=[redacted]&show=all"
+    );
+    assert_eq!(request["queryString"][0]["value"], "[redacted]");
+}

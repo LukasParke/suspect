@@ -6,28 +6,13 @@
 	const installers = [
 		{
 			id: 'cargo',
-			label: 'Cargo (source)',
-			cmd: 'cargo install --locked --git https://github.com/LukasParke/suspect suspect-cli'
-		},
-		{
-			id: 'curl',
-			label: 'macOS / Linux',
-			cmd: "curl --proto '=https' --tlsv1.2 -LsSf https://github.com/LukasParke/suspect/releases/latest/download/suspect-cli-installer.sh | sh"
-		},
-		{
-			id: 'brew',
-			label: 'Homebrew',
-			cmd: 'brew install LukasParke/tap/suspect'
+			label: 'Cargo',
+			cmd: 'cargo install --locked --git https://github.com/LukasParke/suspect suspect-cli\nsuspect demo'
 		},
 		{
 			id: 'gha',
-			label: 'GitHub Action',
-			cmd: 'uses: LukasParke/suspect/.github/actions/suspect@v0.1.0'
-		},
-		{
-			id: 'ps',
-			label: 'Windows',
-			cmd: 'powershell -ExecutionPolicy Bypass -c "irm https://github.com/LukasParke/suspect/releases/latest/download/suspect-cli-installer.ps1 | iex"'
+			label: 'GitHub Actions',
+			cmd: '- uses: LukasParke/suspect/.github/actions/suspect@main\n  with:\n    version: source\n- run: suspect demo'
 		}
 	];
 
@@ -50,7 +35,7 @@
 	];
 
 	let installId = $state('cargo');
-	let copiedInstall = $state(false);
+	let copyLabel = $state('Copy');
 	let activeShotId = $state('diagnostics');
 	let activeSdkIdx = $state(0);
 
@@ -58,10 +43,14 @@
 	const activeShot = $derived(lspShots.find((s) => s.id === activeShotId) ?? lspShots[0]);
 	const activeSdk = $derived(sdkMatrix.nativeProfiles[activeSdkIdx] ?? sdkMatrix.nativeProfiles[0]);
 
-	function copyInstall() {
-		navigator.clipboard?.writeText(activeInstall.cmd);
-		copiedInstall = true;
-		setTimeout(() => (copiedInstall = false), 1400);
+	async function copyInstall() {
+		try {
+			await navigator.clipboard.writeText(activeInstall.cmd);
+			copyLabel = 'Copied';
+		} catch {
+			copyLabel = 'Copy manually';
+		}
+		setTimeout(() => (copyLabel = 'Copy'), 1800);
 	}
 </script>
 
@@ -91,32 +80,32 @@
 			</p>
 
 			<div class="cta-row">
-				<a href="/docs/guide/contract-testing" class="btn btn-primary">Start Contract Testing →</a>
+				<a href="/docs/guide/getting-started" class="btn btn-primary">Get Started →</a>
 				<a href="/playground" class="btn">Interactive Playground</a>
 				<a href="/docs" class="btn">Read the Docs</a>
 			</div>
 
 			<div class="install-box">
-				<div class="install-tabs" role="tablist" aria-label="Install methods">
+				<div class="install-tabs" role="group" aria-label="Install from source">
 					{#each installers as inst}
 						<button
 							type="button"
-							role="tab"
-							aria-selected={inst.id === activeInstall.id}
+							aria-pressed={inst.id === activeInstall.id}
 							class="inst-tab"
 							class:active={inst.id === activeInstall.id}
-							onclick={() => (installId = inst.id)}
+							onclick={() => { installId = inst.id; copyLabel = 'Copy'; }}
 						>
 							{inst.label}
 						</button>
 					{/each}
 				</div>
 				<div class="install-cmd">
-					<code>$ {activeInstall.cmd}</code>
-					<button type="button" class="copy-small" onclick={copyInstall}>
-						{copiedInstall ? 'Copied' : 'Copy'}
-					</button>
+					<code>{activeInstall.cmd}</code>
+					<button type="button" class="copy-small" onclick={copyInstall} aria-live="polite">{copyLabel}</button>
 				</div>
+				<p class="install-note">
+					Build from source with Rust, then run the offline demo. No API server or project files required.
+				</p>
 			</div>
 		</div>
 
@@ -266,7 +255,7 @@
 	<div class="container">
 		<div class="sec-head">
 			<span class="sec-kicker">CONTRACT TESTING LOOP</span>
-			<h2>From bare OpenAPI spec to 100% verified CI gate in four commands</h2>
+			<h2>From an OpenAPI spec to a contract test in four steps</h2>
 		</div>
 
 		<div class="steps-grid">
@@ -291,7 +280,7 @@
 			<div class="step-card">
 				<span class="step-num">04</span>
 				<h3>Record &amp; diff impact</h3>
-				<p>Capture redacted cassettes and prove candidate spec changes never break live consumers.</p>
+				<p>Check recorded requests and responses against both revisions to find regressions in sampled traffic.</p>
 				<code class="step-cmd">suspect diff impact old.yaml new.yaml rec.scj</code>
 			</div>
 		</div>
@@ -513,8 +502,16 @@
 	.install-cmd code {
 		font-size: 0.78rem;
 		color: var(--ink);
-		overflow-x: auto;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
+		white-space: pre-wrap;
+	}
+
+	.install-note {
+		margin: 0;
+		padding: 10px 12px;
+		color: var(--ink-muted);
+		font-size: 0.8rem;
+		border-top: 1px solid var(--border);
 	}
 
 	.copy-small {

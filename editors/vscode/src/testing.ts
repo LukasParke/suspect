@@ -31,6 +31,7 @@ import { diffBaseline } from './settings.generated';
 /** One stage result from `suspect ci --format json`. Pure: testable. */
 export interface StageResult {
 	stage: string;
+	status: 'passed' | 'failed' | 'skipped' | 'unknown';
 	passed: boolean;
 	errors: number;
 	warnings: number;
@@ -58,13 +59,18 @@ export function parseCiStages(text: string): StageResult[] {
 	}
 	return stages
 		.filter((s): s is Record<string, unknown> => typeof s === 'object' && s !== null)
-		.map((s) => ({
-			stage: String(s.stage ?? ''),
-			passed: s.passed === true,
-			errors: Number(s.errors ?? 0),
-			warnings: Number(s.warnings ?? 0),
-			summary: String(s.summary ?? ''),
-		}));
+		.map((stage): StageResult => {
+			const raw = stage.status ?? (stage.passed === true ? 'passed' : 'failed');
+			const status = raw === 'passed' || raw === 'failed' || raw === 'skipped' ? raw : 'unknown';
+			return {
+				stage: String(stage.stage ?? ''),
+				status,
+				passed: status === 'passed',
+				errors: Number(stage.errors ?? 0),
+				warnings: Number(stage.warnings ?? 0),
+				summary: String(stage.summary ?? ''),
+			};
+		});
 }
 
 /** What one `suspect test` invocation covers. */
@@ -156,7 +162,7 @@ function runStage(binary: string, dir: string, stage: string): Promise<StageResu
 		child.on('error', reject);
 		child.on('exit', () => {
 			const mine = parseCiStages(out).find((s) => s.stage === stage);
-			resolve(mine ?? { stage, passed: false, errors: 0, warnings: 0, summary: 'no result from suspect ci' });
+			resolve(mine ?? { stage, status: 'unknown', passed: false, errors: 0, warnings: 0, summary: 'no result from suspect ci' });
 		});
 	});
 }
@@ -347,8 +353,12 @@ export function registerTesting(context: vscode.ExtensionContext, binaryOf: () =
 				const result = await runStage(binary, data.dir, data.stage);
 				const duration = Date.now() - started;
 				const message = `${result.errors} error(s), ${result.warnings} warning(s) — ${result.summary}`;
-				run.appendOutput(`${data.stage}: ${message}\r\n`, undefined, item);
-				if (result.passed) {
+				run.appendOutput(`${data.stage} (${result.status}): ${message}\r\n`, undefined, item);
+				if (result.status === 'skipped') {
+					run.skipped(item);
+				} else if (result.status === 'unknown') {
+					run.errored(item, new vscode.TestMessage(message));
+				} else if (result.passed) {
 					run.passed(item, duration);
 				} else {
 					run.failed(item, new vscode.TestMessage(message), duration);

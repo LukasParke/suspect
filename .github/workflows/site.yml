@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "rust-toolchain.toml"
       - "docs/**"
       - "BENCHMARKS.md"
       - "CHANGELOG.md"
@@ -11,6 +14,9 @@ on:
   pull_request:
     paths:
       - "site/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "rust-toolchain.toml"
       - "docs/**"
       - "BENCHMARKS.md"
       - "CHANGELOG.md"
@@ -37,7 +43,19 @@ jobs:
           node-version: "24"
           cache: "npm"
           cache-dependency-path: "site/package-lock.json"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: "1.99.1"
+          targets: wasm32-wasip1
+      - name: Install Zig for the WebAssembly tree-sitter build
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz -o zig.tar.xz
+          echo "02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239  zig.tar.xz" | sha256sum -c -
+          tar -xf zig.tar.xz
+          echo "$RUNNER_TEMP/zig-x86_64-linux-0.15.2" >> "$GITHUB_PATH"
       - run: npm ci
+      - run: npm run test:validator
       - run: npm run check
       - run: npm run build
       - name: Deploy to suspect.dev (Cloudflare Workers Static Assets)

@@ -1,9 +1,9 @@
 # suspect-cli
 
 The `suspect` command-line binary and library entry points covering every
-workflow in the toolchain: checking (`check`, `validate`, `lint`), authoring
+workflow in the toolchain: onboarding (`demo`, `init`), checking (`check`, `validate`, `lint`, `fix`), authoring
 (`fmt`, `bundle`, `upgrade`, `stats`, `acquire`, `watch`), overlays (`overlay`),
-diffs (`diff`, `why`), generation (`gen`), contract and load testing (`test`),
+change review (`review`, `diff`, `why`), generation (`gen`), contract and load testing (`test`),
 traffic gateway and analysis (`traffic`), projects and workspace CI
 (`project`, `ci`), releases (`release`), custom rules (`rules`), configuration
 (`config`, `auth`), the language server (`lsp`), and developer tools (`dev`).

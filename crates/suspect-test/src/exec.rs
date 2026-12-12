@@ -432,6 +432,17 @@ pub trait ExecObserver: Send + Sync {
     /// One HTTP exchange finished against a declared operation; used for
     /// contract coverage tracking.
     async fn on_operation_hit(&self, _op: &OpKey, _status: u16, _schema_validated: bool) {}
+    /// As [`Self::on_operation_hit`], with the declaring contract's index in the plan.
+    async fn on_contract_hit(
+        &self,
+        _contract: Option<usize>,
+        operation: &OpKey,
+        status: u16,
+        schema_validated: bool,
+    ) {
+        self.on_operation_hit(operation, status, schema_validated)
+            .await;
+    }
     /// The transport failed to produce a response.
     async fn on_transport_error(
         &self,
@@ -2552,7 +2563,12 @@ async fn run_step(
         check_contract(cx, step, method, &response, opts, env).await;
     pre_failures += resp_failures;
     observer
-        .on_operation_hit(&step.operation, response.status, schema_validated)
+        .on_contract_hit(
+            step.contract,
+            &step.operation,
+            response.status,
+            schema_validated,
+        )
         .await;
 
     let sample = StepSample {

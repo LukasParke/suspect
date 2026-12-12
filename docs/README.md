@@ -17,15 +17,20 @@ Each directory holds one kind of page:
 
 ## Guide
 
-- [Getting started](guide/getting-started.md): install, first check, `.suspect.yaml`, mock gateway, tests, and SDK/doc generation
+- [Getting started](guide/getting-started.md): install, offline demo, guided setup, first check, mock gateway, tests, and SDK/doc generation
 - [Checking and linting](guide/linting.md): `check`, rule settings, suppression comments, baselines, and custom rules
 - [Custom rules](guide/custom-rules.md): Spectral-compatible YAML/JSON rulesets and Bun TypeScript rules (`@suspect/rules-sdk`)
 - [Authoring and document transforms](guide/authoring-and-transforms.md): `fmt`, `bundle`, `upgrade` (Swagger 2.0 → 3.1), `stats`, `acquire`, `watch`, and vendor extensions
 - [OpenAPI Overlays 1.0 and 1.1](guide/overlays.md): `overlay apply`, `explain`, `diff`, publication profiles, and RFC 9535 JSONPath
-- [Diff, breaking changes, and API evolution](guide/diff-and-evolution.md): `diff structural`, `breaking`, `impact`, `sdk`, `routes`, and `why`
+- [Diff, breaking changes, and API evolution](guide/diff-and-evolution.md): `review`, `diff structural`, `breaking`, `impact`, `sdk`, `routes`, and `why`
+- [Executable compatibility proofs](guide/compatibility-proofs.md): generate, minimize and replay request and response counterexamples
+- [Consumer impact](guide/consumer-impact.md): trace TypeScript and Arazzo usages and preview migration patches
 - [Projects, workspaces, and CI gates](guide/projects-and-ci.md): `suspect.project.json`, `project build`, `suspect ci`, `gen contract`, `gen stubs`, `gen bridge`, `gen admission`, and GitHub Actions
 - [Editors](guide/editors.md): VS Code, Zed, and other LSP clients
 - [Contract testing and Arazzo workflows](guide/contract-testing.md): `test run`, conformance levels, criteria and actions, recordings, reports, and CI
+- [Behavioral coverage](guide/behavioral-coverage.md): prioritize gaps in changed operations and generate targeted workflows
+- [Mutation testing](guide/mutation-testing.md): measure which changes an offline suite would detect
+- [Fuzz regressions](guide/fuzz-regressions.md): save, shrink and replay failing inputs against a test service
 - [Gateway, recording, and replay](guide/gateway.md)
 - [Load testing](guide/load-testing.md): `suspect test load` profiles, schedules, and SLO gates
 - [Test credentials](guide/test-credentials.md)

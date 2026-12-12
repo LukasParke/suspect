@@ -29,8 +29,10 @@ pub mod commands;
 pub mod completion;
 pub mod config_files;
 pub mod config_schema;
+pub mod consumers;
 pub mod diagnostics;
 pub mod docs_gen;
+mod editor_review;
 pub mod extensions_config;
 pub mod extensions_registry;
 pub mod format_order;
@@ -402,7 +404,8 @@ impl Backend {
         }
         let built = tokio::task::spawn_blocking({
             let ws = ws.clone();
-            move || std::sync::Arc::new(crate::meaning::Index::build(&ws))
+            let open = self.state.read().await.docs.clone();
+            move || Arc::new(meaning::Index::build_live(&ws, &open))
         })
         .await;
         // A panicked build must not fail the request: an empty index answers
@@ -494,38 +497,38 @@ impl Backend {
     /// incremental reparse.
     async fn live_workspace(&self, uri: &Uri) -> Option<Arc<suspect_ref::Workspace>> {
         let disk = self.workspace_for(uri).await?;
-        let st = self.state.read().await;
-        let mut provided = Vec::new();
-        for open_uri in disk.uris() {
-            let Some(handle) = disk.get(&open_uri) else {
-                continue;
-            };
-            let disk_bytes = handle.doc().inner().bytes().to_vec();
-            let bytes: std::sync::Arc<[u8]> = match st.docs.get(&open_uri) {
-                Some(doc) if doc.text.as_bytes() != disk_bytes.as_slice() => {
-                    doc.text.clone().into_bytes().into()
+        let documents = self.state.read().await.docs.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut provided = Vec::new();
+            for document in disk.uris() {
+                if documents.contains_key(&document) {
+                    continue;
                 }
-                _ => disk_bytes.into(),
-            };
-            // The handle's URI is the workspace's own identity for this
-            // document (file-based workspaces have no provider metadata);
-            // requested == effective keeps every $ref that resolved
-            // before resolving the same way here.
-            match suspect_ref::ProvidedDocument::new(
-                handle.uri().clone(),
-                handle.uri().clone(),
-                bytes,
-            ) {
-                Ok(document) => provided.push(document),
-                Err(_) => return None,
+                let bytes = disk.get(&document)?.doc().inner().bytes();
+                provided.push(
+                    suspect_ref::ProvidedDocument::new(document.clone(), document, bytes).ok()?,
+                );
             }
-        }
-        let provider = suspect_ref::DocumentProvider::new(provided).ok()?;
-        suspect_ref::WorkspaceBuilder::new()
-            .document_provider(std::sync::Arc::new(provider))
-            .build()
-            .ok()
-            .map(Arc::new)
+            for (document, buffer) in documents {
+                provided.push(
+                    suspect_ref::ProvidedDocument::new(
+                        document.clone(),
+                        document,
+                        buffer.text.as_bytes(),
+                    )
+                    .ok()?,
+                );
+            }
+            let provider = suspect_ref::DocumentProvider::new(provided).ok()?;
+            suspect_ref::WorkspaceBuilder::new()
+                .document_provider(Arc::new(provider))
+                .build()
+                .ok()
+                .map(Arc::new)
+        })
+        .await
+        .ok()
+        .flatten()
     }
 
     /// Builds the reference index before anyone asks for it.
@@ -551,15 +554,17 @@ impl Backend {
             if state.read().await.generation() != scheduled {
                 return;
             }
-            let (ws, generation) = {
+            let (ws, generation, open) = {
                 let st = state.read().await;
                 let Some(ws) = st.workspace.as_ref() else {
                     return;
                 };
-                (Arc::clone(ws), st.generation())
+                (Arc::clone(ws), st.generation(), st.docs.clone())
             };
-            let built =
-                tokio::task::spawn_blocking(move || Arc::new(meaning::Index::build(&ws))).await;
+            let built = tokio::task::spawn_blocking(move || {
+                Arc::new(meaning::Index::build_live(&ws, &open))
+            })
+            .await;
             let Ok(index) = built else {
                 return;
             };
@@ -583,6 +588,7 @@ fn hover_meaning(
     low: &suspect_low::LowDoc,
     offset: usize,
     index: &meaning::Index,
+    evidence: Option<&impact::Evidence>,
 ) -> Option<String> {
     let model = meaning::Model::new(low);
     let m = model.at(offset)?;
@@ -618,26 +624,15 @@ fn hover_meaning(
         out.push_str(&format!("\n\nresolves to `{}`", target.pointer.to_path()));
     }
 
-    // Change impact, from the reference index only: no contract compile.
-    let uri = low.uri().as_str();
-    let empty: [(String, suspect_arazzo::ArazzoDoc<'_>); 0] = [];
-    let no_artifacts = std::collections::BTreeMap::new();
-    let no_traffic = std::collections::BTreeMap::new();
-    let context = impact::ImpactContext {
-        index,
-        workflows: &empty,
-        artifacts: &no_artifacts,
-        traffic: &no_traffic,
-    };
-    let report = context.impact_of(uri, &m);
-    if !report.is_local() {
+    let report = impact::impact_of(index, low.uri().as_str(), &m, evidence);
+    if !report.impacts.is_empty() {
         out.push_str(&format!("\n\n**Impact** — {}\n\n", report.summary()));
         for entry in report.impacts.iter().take(6) {
             out.push_str(&format!(
-                "- {} **{}** — {}\n",
+                "- {} `{}` — `{}`\n",
                 entry.kind.label(),
-                entry.subject,
-                entry.via
+                entry.subject.replace(['\n', '\r', '`'], " "),
+                entry.via.replace(['\n', '\r', '`'], " ")
             ));
         }
     }
@@ -1338,7 +1333,15 @@ impl LanguageServer for Backend {
         };
         // The semantic model narrates where the cursor is and what a change
         // here would cost, on top of whatever the hover already resolved.
-        let value = match hover_meaning(&doc.low, offset, &index) {
+        let evidence = {
+            let state = self.state.read().await;
+            state
+                .impact_cache
+                .as_ref()
+                .filter(|(generation, _)| *generation == state.generation())
+                .map(|(_, evidence)| Arc::clone(evidence))
+        };
+        let value = match hover_meaning(&doc.low, offset, &index, evidence.as_deref()) {
             Some(extra) if !base.is_empty() => format!("{base}\n\n---\n{extra}"),
             Some(extra) => extra,
             None => base,
@@ -2854,52 +2857,7 @@ impl Backend {
                     .await;
                 Some(serde_json::json!({ "mermaid": mermaid }))
             }
-            "suspect.breakingChanges" => {
-                self.progress_begin("suspect.breaking", "Detecting breaking changes")
-                    .await;
-                let ws = self.any_workspace().await?;
-                // `diff.baseline` (editor `suspect.diff.baseline`,
-                // `SUSPECT_GIT_BASE`, `.suspect.yaml`), else the last commit.
-                let base = self
-                    .state
-                    .read()
-                    .await
-                    .resolved
-                    .workspace()
-                    .settings
-                    .diff
-                    .baseline
-                    .clone()
-                    .unwrap_or_else(|| "HEAD~1".into());
-                let mut old = HashMap::new();
-                for uri in ws.uris() {
-                    let path = uri.as_str().strip_prefix("file://").unwrap_or(uri.as_str());
-                    if let Ok(out) = std::process::Command::new("git")
-                        .args(["show", &format!("{base}:{path}")])
-                        .current_dir(self.state.read().await.root.clone()?)
-                        .output()
-                        && out.status.success()
-                    {
-                        old.insert(
-                            uri.to_string(),
-                            String::from_utf8_lossy(&out.stdout).into_owned(),
-                        );
-                    }
-                }
-                let changes = commands::breaking_changes(ws.as_ref(), &old);
-                let n = changes.len();
-                for c in changes.iter().take(20) {
-                    self.client
-                        .log_message(
-                            MessageType::WARNING,
-                            format!("{:?}: {}", c.severity, c.message),
-                        )
-                        .await;
-                }
-                self.progress_end("suspect.breaking", Some(format!("{n} breaking change(s)")))
-                    .await;
-                Some(serde_json::json!({ "breaking_changes": n, "baseline": base }))
-            }
+            "suspect.breakingChanges" => Some(self.review_breaking(&params.arguments).await),
             links::OPEN_REF_COMMAND => {
                 let uri_s = params.arguments.first()?.as_str()?.to_owned();
                 let line = params.arguments.get(1)?.as_u64()? as u32;
@@ -2936,48 +2894,7 @@ impl Backend {
                 .await;
                 Some(serde_json::json!({ "operations": gaps.len(), "uncovered": uncovered }))
             }
-            // What a change here reaches, as structured data a client can
-            // render however it likes.
-            "suspect.changeImpact" => {
-                let uri_s = params.arguments.first()?.as_str()?.to_owned();
-                let uri = Uri::parse(&uri_s).ok()?;
-                let ws = self.workspace_for(&uri).await?;
-                // Clone the document out and drop the guard: `index_for` below takes
-                // the write lock, and `doc` would otherwise keep the read
-                // guard alive across it.
-                let doc = {
-                    let st = self.state.read().await;
-                    st.docs.get(&uri)?.clone()
-                };
-                let offset = params
-                    .arguments
-                    .get(1)
-                    .and_then(|value| value.as_u64())
-                    .map_or(0, |value| value as usize);
-                let model = meaning::Model::new(&doc.low);
-                let m = model.at(offset)?;
-                let index = self.index(&ws).await;
-                let empty: [(String, suspect_arazzo::ArazzoDoc<'_>); 0] = [];
-                let no_artifacts = std::collections::BTreeMap::new();
-                let no_traffic = std::collections::BTreeMap::new();
-                let context = impact::ImpactContext {
-                    index: &index,
-                    workflows: &empty,
-                    artifacts: &no_artifacts,
-                    traffic: &no_traffic,
-                };
-                let report = context.impact_of(&uri_s, &m);
-                Some(serde_json::json!({
-                    "origin": report.origin,
-                    "summary": report.summary(),
-                    "operations": report.operations,
-                    "workflows": report.workflows,
-                    "artifacts": report.artifacts,
-                    "traffic": report.traffic,
-                    "impacts": report.impacts,
-                    "hint": refactor::hint_for(&index),
-                }))
-            }
+            "suspect.changeImpact" => self.change_impact(&params.arguments).await,
             // The contract package this document belongs to, verified
             // against the source the same way CI verifies it.
             "suspect.verifyContract" => {
@@ -3668,11 +3585,11 @@ mod hover_latency_tests {
             + 2;
 
         let started = std::time::Instant::now();
-        let first = hover_meaning(low, byte, &index);
+        let first = hover_meaning(low, byte, &index, None);
         let first_cost = started.elapsed();
 
         let started = std::time::Instant::now();
-        let second = hover_meaning(low, byte, &index);
+        let second = hover_meaning(low, byte, &index, None);
         let second_cost = started.elapsed();
 
         assert!(first.is_some(), "hover must say something: {first:?}");
@@ -3832,6 +3749,131 @@ mod burst_tests {
     type Answer = std::pin::Pin<
         Box<dyn std::future::Future<Output = Option<tower_lsp::jsonrpc::Response>> + Send>,
     >;
+
+    async fn drain_client(mut socket: tower_lsp::ClientSocket) {
+        use futures::{SinkExt, StreamExt};
+        while let Some(request) = socket.next().await {
+            if let Some(id) = request.id().cloned() {
+                socket
+                    .send(tower_lsp::jsonrpc::Response::from_ok(
+                        id,
+                        serde_json::Value::Null,
+                    ))
+                    .await
+                    .ok();
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn editor_review_checks_unsaved_external_schemas_against_the_git_closure() {
+        use serde_json::json;
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let git = |args: &[&str]| {
+            let result = std::process::Command::new("git")
+                .current_dir(root)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            String::from_utf8(result.stdout).unwrap().trim().to_owned()
+        };
+        let api = root.join("orders.yaml");
+        let model = root.join("order.yaml");
+        let spec = "openapi: 3.1.0
+info: {title: Orders, version: '1'}
+paths:
+  /orders:
+    post:
+      operationId: createOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: './order.yaml'}
+      responses:
+        '201': {description: ok}
+";
+        let schema = "type: object\nproperties:\n  currency: {type: string}\n";
+        std::fs::write(&api, spec).unwrap();
+        std::fs::write(&model, schema).unwrap();
+        git(&["init", "-q"]);
+        git(&["add", "--force", "."]);
+        let tree = git(&["write-tree"]);
+        std::fs::write(
+            root.join(".suspect.yaml"),
+            format!("diff:\n  baseline: '{tree}'\n"),
+        )
+        .unwrap();
+        let root_uri = Uri::from_path(root).unwrap().to_string();
+        let api_uri = Uri::from_path(&api).unwrap().to_string();
+        let model_uri = Uri::from_path(&model).unwrap().to_string();
+        let (mut server, socket) = service().await;
+        let draining = tokio::spawn(drain_client(socket));
+        in_flight(
+            &mut server,
+            1,
+            "initialize",
+            json!({"rootUri": root_uri, "capabilities": {}}),
+        )
+        .await
+        .unwrap();
+        for (uri, text) in [
+            (&api_uri, spec.to_owned()),
+            (&model_uri, format!("{schema}required: [currency]\n")),
+        ] {
+            let _ = in_flight(
+                &mut server,
+                0,
+                "textDocument/didOpen",
+                json!({
+                    "textDocument":{"uri":uri,"languageId":"yaml","version":1,"text":text}
+                }),
+            )
+            .await;
+        }
+        let impact = in_flight(
+            &mut server,
+            2,
+            "workspace/executeCommand",
+            json!({
+                "command":"suspect.changeImpact","arguments":[model_uri, {"line":3,"character":1}]
+            }),
+        )
+        .await
+        .unwrap();
+        let report = impact.result().unwrap();
+        assert_eq!(report["operations"], 1, "{report}");
+        assert_eq!(report["consumers_scanned"], true);
+        let review = in_flight(
+            &mut server,
+            3,
+            "workspace/executeCommand",
+            json!({
+                "command":"suspect.breakingChanges","arguments":[api_uri]
+            }),
+        )
+        .await
+        .unwrap();
+        let result = review.result().unwrap();
+        assert_eq!(result["baseline"], tree, "{result}");
+        assert_eq!(result["status"], "findings", "{result}");
+        assert!(
+            result["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["uri"] == model_uri),
+            "{result}"
+        );
+        assert_eq!(std::fs::read_to_string(&model).unwrap(), schema);
+        draining.abort();
+    }
 
     /// A specification with enough references that the parts of the server
     /// which walk the workspace have something to walk.
@@ -4447,21 +4489,7 @@ components:
         let uri = Url::from_file_path(&spec).expect("file url");
 
         let (mut service, socket) = service().await;
-        let draining = tokio::spawn(async move {
-            use futures::{SinkExt, StreamExt};
-            let mut socket = socket;
-            while let Some(request) = socket.next().await {
-                if let Some(id) = request.id().cloned() {
-                    socket
-                        .send(tower_lsp::jsonrpc::Response::from_ok(
-                            id,
-                            serde_json::Value::Null,
-                        ))
-                        .await
-                        .ok();
-                }
-            }
-        });
+        let draining = tokio::spawn(drain_client(socket));
         in_flight(
             &mut service,
             1,

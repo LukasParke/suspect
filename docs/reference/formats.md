@@ -41,7 +41,7 @@ Selected via `--format <FORMAT>`:
 Append-only, git-diffable JSON Lines format written by
 `suspect traffic gateway --mode record` and consumed by `test run --cassette`,
 `test replay`, `traffic gateway --mode replay`, `traffic drift`, `traffic har`,
-`diff impact`, and `why --cassette-dir`.
+`diff impact`, `review`, `test gaps`, `test mutate`, and `gen arazzo --cassette`.
 
 Line 1 is a `CassetteHeader`:
 
@@ -49,8 +49,9 @@ Line 1 is a `CassetteHeader`:
 {"format":"suspect-cassette","version":1,"recorded_at_ms":1760000000000,"source":"petstore.openapi.yaml"}
 ```
 
-Every subsequent line is a `CassetteEntry` (headers and JSON body credentials
-are redacted before writing):
+Every subsequent line is a `CassetteEntry`. Recording applies name-based
+redaction to headers, URLs and supported bodies. Inspect recordings before
+sharing; arbitrary data may still identify users.
 
 ```json
 {
@@ -90,6 +91,10 @@ Several subcommands emit self-describing JSON documents carrying an explicit
 
 | Command | `format` identifier | Contents |
 |---|---|---|
+| `suspect review --format json` | `suspect.review.v1` | Verdict, scope limitations, findings, wire changes, verified proofs, and optional traffic, SDK and consumer evidence |
+| `suspect review --regressions-out` | `suspect.regressions.v1` | Offline request and response cases; [replay against both contracts](../guide/compatibility-proofs.md) |
+| `suspect test gaps --format json` | `suspect.test.gaps.v1` | Coverage numerators, denominators, percentages, gaps and generated workflow IDs |
+| `suspect test fuzz --regressions-out` | `suspect.fuzz-regressions.v1` | Reconstruction recipes for [live fuzz reruns](../guide/fuzz-regressions.md), not offline review cases |
 | `suspect gen contract` (`manifest.json`) | `suspect.contract.v1` | `title`, `api_version`, SHA-256 `revision`, `documents[]`, `operations`, `schemas`, `ref_edges`, `cyclic_refs`, `overlays[]`, `unresolved_refs[]` |
 | `suspect ci --format json` | `suspect.ci.v1` | `root`, `passed`, `failed`, and per-project `projects[]` with stage-by-stage `stages[]` verdicts |
 | `suspect dev evidence --format json` | `suspect.sdk-evidence.v1` | `backends[]`, `claimed[]`, `unclaimed[]`, and `missing_evidence[]` across the twelve-language feature registry |

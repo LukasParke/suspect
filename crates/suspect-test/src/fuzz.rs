@@ -10,10 +10,15 @@
 //! own properties become additional targets (`/outer/inner`) but nothing
 //! below that.
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod reduce;
+pub use reduce::json_reductions;
+
 /// The twelve mutation kinds cycled per field, in application order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum MutantKind {
     /// Value whose JSON type differs from the schema type.
     WrongType,
@@ -233,7 +238,7 @@ pub fn mutant_value(schema: &Value, kind: MutantKind) -> Value {
             }
             "string" => {
                 let min_len = schema.get("minLength").and_then(Value::as_u64).unwrap_or(0) as usize;
-                Value::String("a".repeat(min_len.saturating_sub(1)))
+                Value::String("a".repeat(min_len.saturating_sub(1).min(2048)))
             }
             _ => Value::String(String::new()),
         },

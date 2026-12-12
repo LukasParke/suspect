@@ -1,6 +1,8 @@
 //! Tests for change-impact awareness.
 
 use super::*;
+use crate::meaning::Model;
+use suspect_low::LowDoc;
 use suspect_source::Source;
 
 fn doc(text: &str) -> LowDoc {
@@ -44,177 +46,155 @@ components:
         pet: {$ref: '#/components/schemas/Pet'}
 "#;
 
-fn context<'a>(
-    index: &'a Index,
-    spec: &'a IrSpec,
-    workflows: &'a [(String, suspect_arazzo::ArazzoDoc<'a>)],
-    artifacts: &'a std::collections::BTreeMap<String, Vec<String>>,
-    traffic: &'a std::collections::BTreeMap<String, usize>,
-) -> ImpactContext<'a> {
-    ImpactContext {
-        index,
-        spec: Some(spec),
-        workflows,
-        artifacts,
-        traffic,
-    }
+fn report(low: &LowDoc, index: &Index, text: &str, evidence: Option<&Evidence>) -> ImpactReport {
+    let source = std::str::from_utf8(low.inner().bytes()).unwrap();
+    let meaning = Model::new(low).at(source.find(text).unwrap() + 1).unwrap();
+    impact_of(index, low.uri().as_str(), &meaning, evidence)
 }
 
-/// A workspace holding the spec, so the operation index is real.
-fn workspace_with(spec: &str) -> (std::sync::Arc<suspect_ref::Workspace>, IrSpec, &LowDoc) {
-    let dir = tempfile::tempdir().expect("tempdir");
-    std::fs::write(dir.path().join("openapi.yaml"), spec).expect("write");
-    let ws = suspect_ref::WorkspaceBuilder::new()
-        .root(dir.path())
+#[test]
+fn operations_reached_by_transitive_references_are_ordered_by_distance() {
+    let low = doc(SPEC);
+    let mut index = Index::default();
+    index.index_document(low.uri().as_str(), &low);
+    let result = report(&low, &index, "name: {type", None);
+    assert!(result.origin.contains("/components/schemas/Pet"));
+    assert_eq!(result.operations, 2);
+    assert_eq!(result.impacts[0].subject, "GET /pets");
+    assert_eq!(result.impacts[0].distance, 1);
+    assert_eq!(result.impacts[1].subject, "GET /owners");
+    assert_eq!(result.impacts[1].distance, 2);
+    assert!(result.summary().contains("consumers not scanned"));
+    assert!(!result.traffic_scanned);
+    assert_eq!(report(&low, &index, "title", None).operations, 0);
+    assert_eq!(report(&low, &index, "listPets", None).operations, 1);
+}
+
+#[test]
+fn external_references_and_unsaved_operation_edits_are_indexed_together() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let source = SPEC.replace("#/components/schemas/Pet", "./pet.yaml");
+    let schema = "type: object\nproperties:\n  name: {type: string}\n";
+    std::fs::write(root.join("openapi.yaml"), &source).unwrap();
+    std::fs::write(root.join("pet.yaml"), schema).unwrap();
+    let workspace = suspect_ref::WorkspaceBuilder::new()
+        .root(root)
         .build()
-        .expect("workspace");
-    ws.load_all("openapi.yaml").expect("load");
-    let ws = std::sync::Arc::new(ws);
-    let ir = IrSpec::from_workspace(&ws, &ws.uris()[0]).expect("contract");
-    let low = ws.get(&ws.uris()[0]).expect("handle").doc();
-    // The documents live as long as the workspace; leak the handle so the
-    // borrow outlives this function.
-    let low: &'static LowDoc = unsafe { std::mem::transmute(low) };
-    std::mem::forget(ws.clone());
-    std::mem::forget(dir);
-    (ws, ir, low)
+        .unwrap();
+    workspace.load_all("openapi.yaml").unwrap();
+    let uri = Uri::from_path(&root.join("openapi.yaml")).unwrap();
+    let mut state = crate::state::State::default();
+    state.open_doc(uri.clone(), source.replace("/pets:", "/animals:"));
+    let index = Index::build_live(&workspace, &state.docs);
+    let schema_uri = Uri::from_path(&root.join("pet.yaml")).unwrap();
+    let low = workspace.get(&schema_uri).unwrap().doc();
+    let result = report(low, &index, "name:", None);
+    assert_eq!(result.operations, 2);
+    assert_eq!(result.impacts[0].subject, "GET /animals");
+    assert_eq!(result.impacts[0].source, uri.as_str());
+    assert_eq!(result.impacts[1].subject, "GET /owners");
 }
 
 #[test]
-fn a_change_reaches_every_operation_that_uses_the_definition() {
-    let (_ws, spec, low) = workspace_with(SPEC);
-    let mut index = Index::default();
-    index.index_document(low.uri().as_str(), low);
-    let empty: [(String, suspect_arazzo::ArazzoDoc<'_>); 0] = [];
-    let no_artifacts = std::collections::BTreeMap::new();
-    let no_traffic = std::collections::BTreeMap::new();
-    let model = crate::meaning::Model::new(low);
-    // The cursor is on Pet's `name` property, inside the schema body.
-    let offset = low
-        .inner()
-        .bytes()
-        .windows(11)
-        .position(|window| window == b"name: {type")
-        .expect("the name property")
-        + 2;
-    let meaning = model.at(offset).expect("meaning");
-    let ctx = context(&index, &spec, &empty, &no_artifacts, &no_traffic);
-    let report = ctx.impact_of(low.uri().as_str(), &meaning);
+fn local_evidence_is_operation_scoped_and_never_returns_recorded_payloads() {
+    use suspect_journal::{Body, CassetteEntry, CassetteHeader, write_cassette};
 
-    assert!(
-        report.origin.contains("/components/schemas/Pet"),
-        "{}",
-        report.origin
-    );
-    // Pet is the 200 response schema of /pets, and Owner (reached in one
-    // hop) is the response schema of /owners: two operations, and the
-    // second one is found through the graph rather than by name.
-    assert_eq!(report.operations, 2, "{report:?}");
-    let subjects: Vec<&str> = report
-        .impacts
-        .iter()
-        .filter(|impact| impact.kind == ImpactKind::Operation)
-        .map(|impact| impact.subject.as_str())
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let entry = root.join("api.yaml");
+    let uri = Uri::from_path(&entry).unwrap();
+    std::fs::write(entry, SPEC).unwrap();
+    std::fs::write(root.join("suspect.project.json"), r#"{
+        "release":{"targets":[{"backend":"typescript","package":"pets"}]},
+        "entry":"api.yaml", "codegen":[
+          {"profile":"typescript-http","package_name":"pets","package_version":"2.0.0"},
+          {"profile":"go-http","package_name":"other","package_version":"2.0.0","operation_id":["deletePet"]}
+        ]
+    }"#).unwrap();
+    std::fs::write(
+        root.join(".release-state.json"),
+        r#"{"typescript":"1.7.0"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("package.json"),
+        r#"{"dependencies":{"pets":"^1.0.0"}}"#,
+    )
+    .unwrap();
+    std::fs::write(root.join("app.ts"), "import { createClient } from 'pets'; const client = createClient({}); client.listPets({});").unwrap();
+    std::fs::write(
+        root.join("flows.yaml"),
+        r#"
+arazzo: 1.1.0
+info: {title: Impact, version: '1'}
+sourceDescriptions:
+  - {name: api, type: openapi, url: api.yaml}
+  - {name: other, type: openapi, url: another.yaml}
+workflows:
+  - workflowId: check
+    steps:
+      - {stepId: pets, operationId: '$sourceDescriptions.api.listPets'}
+      - {stepId: other, operationId: '$sourceDescriptions.other.listPets'}
+      - {stepId: owners, operationPath: '{$sourceDescriptions.api.url}#/paths/~1owners/get'}
+"#,
+    )
+    .unwrap();
+    let low = LowDoc::parse(uri.clone(), Source::from_vec(SPEC.as_bytes().to_vec()));
+    let mut index = Index::default();
+    index.index_document(uri.as_str(), &low);
+    let recording = root.join("traffic.scj");
+    let header = CassetteHeader {
+        format: suspect_journal::CASSETTE_FORMAT.to_owned(),
+        version: suspect_journal::CASSETTE_VERSION,
+        recorded_at_ms: 0,
+        source: "test".into(),
+    };
+    let entries: Vec<_> = (1..=3)
+        .map(|id| CassetteEntry {
+            id,
+            method: "GET".into(),
+            url: "https://test.invalid/pets?page=private-query".into(),
+            request_headers: Vec::new(),
+            response_headers: Vec::new(),
+            status: 200,
+            duration_ms: 1.0,
+            response_body: Body::from_bytes(b"private-payload"),
+            request_body: Body::from_bytes(b""),
+        })
         .collect();
-    assert!(subjects.contains(&"GET /pets"), "{subjects:?}");
-    assert!(subjects.contains(&"GET /owners"), "{subjects:?}");
+    write_cassette(
+        &mut std::fs::File::create(&recording).unwrap(),
+        &header,
+        &entries,
+    )
+    .unwrap();
+    let unselected = Evidence::scan(root, None, &index, &uri);
+    let without_traffic = report(&low, &index, "name:", Some(&unselected));
+    assert!(!without_traffic.traffic_scanned);
+    assert_eq!(without_traffic.traffic, 0);
+    let evidence = Evidence::scan(root, Some(&recording), &index, &uri);
+    let result = report(&low, &index, "name:", Some(&evidence));
+    let rendered = serde_json::to_string(&result).unwrap();
     assert!(
-        report.summary().contains("2 operation(s)"),
-        "{}",
-        report.summary()
+        result.consumers_scanned && result.traffic_scanned,
+        "{rendered}"
     );
-    // The nearest hop is the direct response reference.
-    let nearest = report
-        .impacts
-        .iter()
-        .filter(|impact| impact.kind == ImpactKind::Operation)
-        .map(|impact| impact.distance)
-        .min()
-        .expect("an operation");
-    assert_eq!(
-        nearest, 1,
-        "a direct response reference is one hop: {report:?}"
-    );
-}
-
-#[test]
-fn a_local_change_reaches_nothing() {
-    let low = doc(
-        "openapi: 3.1.0\ninfo: {title: a, version: '1'}\npaths:\n  /x:\n    get:\n      operationId: getX\n      summary: Unused\n      responses: {'200': {description: ok}}\n",
-    );
-    let mut index = Index::default();
-    index.index_document(low.uri().as_str(), &low);
-    let spec = IrSpec::default();
-    let empty: [(String, suspect_arazzo::ArazzoDoc<'_>); 0] = [];
-    let no_artifacts = std::collections::BTreeMap::new();
-    let no_traffic = std::collections::BTreeMap::new();
-    let model = crate::meaning::Model::new(&low);
-    let meaning = model
-        .at(low.root().byte_range().start + 5)
-        .expect("meaning");
-    let ctx = context(&index, &spec, &empty, &no_artifacts, &no_traffic);
-    let report = ctx.impact_of(low.uri().as_str(), &meaning);
-    assert!(report.is_local(), "{report:?}");
-    assert!(report.summary().contains("no other part"));
-}
-
-#[test]
-fn artifacts_workflows_and_traffic_are_named_by_component() {
-    let low = doc(SPEC);
-    let mut index = Index::default();
-    index.index_document(low.uri().as_str(), &low);
-    let spec = IrSpec::default();
-    let empty: [(String, suspect_arazzo::ArazzoDoc<'_>); 0] = [];
-    let mut artifacts = std::collections::BTreeMap::new();
-    artifacts.insert("Pet".to_owned(), vec!["python/models.py".to_owned()]);
-    let mut traffic = std::collections::BTreeMap::new();
-    traffic.insert("Pet".to_owned(), 12usize);
-    let model = crate::meaning::Model::new(&low);
-    let offset = low
-        .inner()
-        .bytes()
-        .windows(11)
-        .position(|window| window == b"name: {type")
-        .expect("the name property")
-        + 2;
-    let meaning = model.at(offset).expect("meaning");
-    let ctx = context(&index, &spec, &empty, &artifacts, &traffic);
-    let report = ctx.impact_of(low.uri().as_str(), &meaning);
-    assert_eq!(report.artifacts, 1, "{report:?}");
-    assert_eq!(report.traffic, 1, "{report:?}");
-    assert!(
-        report.summary().contains("artifact"),
-        "{}",
-        report.summary()
-    );
-    assert!(
-        report.summary().contains("recorded exchange"),
-        "{}",
-        report.summary()
-    );
-    assert!(
-        report
-            .impacts
-            .iter()
-            .any(|i| i.subject == "python/models.py"),
-        "{report:?}"
-    );
-}
-
-#[test]
-fn component_names_are_read_from_the_pointer() {
-    let low = doc(SPEC);
-    let model = crate::meaning::Model::new(&low);
-    for pointer in ["/components/schemas/Pet", "/components/schemas/Owner"] {
-        let node = low
-            .root()
-            .pointer(&Pointer::parse(pointer).unwrap())
-            .expect("node");
-        let meaning = model.at(node.byte_range().start).expect("meaning");
-        assert_eq!(
-            component_name(&meaning).as_deref(),
-            Some(&pointer[20..]),
-            "{pointer}"
-        );
-    }
+    assert_eq!(result.workflows, 2, "{rendered}");
+    assert_eq!(result.artifacts, 1, "{rendered}");
+    assert_eq!(result.call_sites, 1, "{rendered}");
+    assert_eq!(result.dependencies, 1, "{rendered}");
+    assert_eq!(result.traffic, 3, "{rendered}");
+    assert!(rendered.contains("pets@2.0.0") && rendered.contains("pets@^1.0.0"));
+    assert!(rendered.contains("last recorded publish 1.7.0"));
+    assert!(rendered.contains("check.owners") && !rendered.contains("check.other"));
+    assert!(!rendered.contains("private-"));
+    let hover =
+        crate::hover_meaning(&low, SPEC.find("name:").unwrap(), &index, Some(&evidence)).unwrap();
+    assert!(hover.contains("3 recorded exchange(s)") && hover.contains("TypeScript call"));
+    let out_of_scope = tempfile::tempdir().unwrap();
+    let outside = out_of_scope.path().join("traffic.scj");
+    std::fs::copy(recording, &outside).unwrap();
+    let refused = Evidence::scan(root, Some(&outside), &index, &uri);
+    assert!(refused.traffic.is_none() && !refused.warnings.is_empty());
 }

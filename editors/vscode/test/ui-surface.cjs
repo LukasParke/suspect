@@ -155,6 +155,14 @@ test('CI stage results are read from suspect ci --format json', () => {
 		['breaking', true, 0, 0],
 	]);
 	assert.match(ci[2].summary, /baseline/);
+	const explicit = parseCiStages(JSON.stringify({ projects: [{ stages: [
+		{ stage: 'contract', status: 'skipped', passed: true },
+		{ stage: 'breaking', status: 'unknown', passed: false },
+		{ stage: 'test', status: 'passed', passed: true },
+	] }] }));
+	assert.deepEqual(explicit.map((item) => [item.status, item.passed]), [
+		['skipped', false], ['unknown', false], ['passed', true],
+	]);
 	// Tolerance for malformed documents: the run still reports honestly.
 	assert.deepEqual(parseCiStages('not json'), []);
 	assert.deepEqual(parseCiStages('{"projects":[]}'), []);
@@ -376,6 +384,45 @@ test('server commands travel over executeCommand and the admission review over i
 		extension.includes('generationContract('),
 		'generation consults the admission review before running',
 	);
+});
+
+test('review commands preserve UTF-16 positions, opt in to traffic and flag unknown results', async () => {
+	const commands = new Map();
+	const requests = [];
+	const warnings = [];
+	const reports = [];
+	const uri = 'file:///workspace/api.yaml';
+	const host = {
+		commands: { registerCommand: (name, handler) => commands.set(name, handler) },
+		window: {
+			activeTextEditor: {
+				document: { uri: { scheme: 'file', toString: () => uri } },
+				selection: { active: { line: 3, character: 9 } },
+			},
+			showInformationMessage: async () => 'Include Recording…',
+			showWarningMessage: async (message) => { warnings.push(message); },
+			showOpenDialog: async () => [{ fsPath: '/workspace/test.scj' }],
+			showTextDocument: async (report) => reports.push(JSON.parse(report.content)),
+			setStatusBarMessage: () => undefined,
+		},
+		workspace: { openTextDocument: async (document) => document },
+	};
+	const { registerServerCommands } = loadModule('serverCommands', host);
+	registerServerCommands(() => ({
+		sendRequest: async (_, request) => {
+			requests.push(request);
+			return request.command === 'suspect.breakingChanges'
+				? { status: 'unknown', breaking_changes: null, baseline: 'main', errors: ['baseline unavailable'] }
+				: { summary: 'GET /pets', traffic_scanned: request.arguments.length > 2 };
+		},
+	}));
+	await commands.get('suspect.changeImpact')();
+	await commands.get('suspect.breakingChanges')();
+	assert.deepEqual(requests[0].arguments, [uri, { line: 3, character: 9 }]);
+	assert.deepEqual(requests[1].arguments, [...requests[0].arguments, { cassette: '/workspace/test.scj' }]);
+	assert.deepEqual(requests[2].arguments, [uri]);
+	assert.equal(reports[0].traffic_scanned, true);
+	assert.match(warnings[0], /unknown.*baseline unavailable/);
 });
 
 test('every server command the extension registers itself is declared in the handshake', () => {

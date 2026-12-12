@@ -45,6 +45,50 @@ impl<'s> OpenApi<'s> {
         self.walk_objects(false).schemas
     }
 
+    /// URI fields to rebase when moving an OpenAPI entry to another directory.
+    /// A resource identifier carries its whole subtree with it; references
+    /// inside that subtree keep their own base. Never follows an external edge.
+    #[must_use]
+    pub fn document_reference_fields(&self) -> Vec<NodeRef<'s>> {
+        if self.version == crate::OasVersion::V32
+            && let Some(base) = self.root().get("$self")
+        {
+            return vec![base];
+        }
+        let Objects {
+            mut schemas,
+            references,
+        } = self.walk_objects(false);
+        let mut fields: Vec<_> = references
+            .into_iter()
+            .filter_map(|node| node.get("$ref"))
+            .collect();
+        let mut visited = FxHashSet::default();
+        while let Some(schema) = schemas.pop() {
+            let node = schema.node();
+            if !visited.insert(node.byte_range()) {
+                continue;
+            }
+            if self.version.is_31_plus() {
+                if let Some(base) = node.get("$id") {
+                    fields.push(base);
+                    continue;
+                }
+                fields.extend(node.get("$dynamicRef"));
+            }
+            if let Some(reference) = node.get("$ref") {
+                fields.push(reference);
+                if !self.version.is_31_plus() {
+                    continue;
+                }
+            }
+            schemas.extend(schema.subschemas());
+        }
+        fields.sort_unstable_by_key(|node| node.byte_range().start);
+        fields.dedup_by_key(|node| node.byte_range().start);
+        fields
+    }
+
     /// Objects carrying `$ref` in OpenAPI Reference Object or Schema Object
     /// positions, including malformed or absent values. Arbitrary instance
     /// data in examples/defaults/extensions does not introduce references.

@@ -62,9 +62,19 @@ is the same on every run. Use it to test client retries and timeouts.
 ### Journals and redaction
 
 Each exchange is journaled as one JSON line on stdout, or appended to
-`--journal FILE`. Credentials are redacted from journals and cassettes by a
-default denylist of headers and JSON body keys. `--redact-header NAME` and
-`--redact-json-key KEY` (both repeatable) add to it.
+`--journal FILE`. Both journals and cassettes redact sensitive headers and
+URL query values, including percent-encoded parameter names. The recorder
+also scrubs JSON fields and URL-encoded forms before hashing the stored body.
+Malformed declared JSON and multipart forms are replaced by `[redacted]`.
+Use `--redact-header NAME` for another header or `--redact-json-key KEY` for
+another sensitive name suffix (headers, query, form and JSON fields). Both
+options are repeatable.
+
+**Review recordings before sharing them.** The denylist cannot identify
+every secret or personal detail. Paths, arbitrary values and opaque payloads
+can still contain sensitive data. `traffic har` reapplies the default
+redaction policy even when exporting an older recording. Redaction changes
+the recorded bytes, not the exchange forwarded to the upstream.
 
 ## Using recorded traffic
 
@@ -72,7 +82,7 @@ default denylist of headers and JSON body keys. `--redact-header NAME` and
 $ suspect test run flows.arazzo.yaml --cassette rec.scj    # contract tests, offline
 $ suspect traffic drift api.yaml rec.scj --check            # traffic the spec does not describe
 $ suspect traffic har rec.scj -o rec.har                    # HTTP Archive 1.2
-$ suspect diff impact old.yaml new.yaml rec.scj             # recorded traffic a revision would break
+$ suspect diff impact old.yaml new.yaml rec.scj             # request rejections and historical reply mismatches
 $ suspect test replay rec.scj --upstream http://staging:80  # re-issue traffic and report drift
 ```
 

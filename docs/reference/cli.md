@@ -12,7 +12,11 @@ OpenAPI, Arazzo, and Overlay toolkit: validate, lint, test, mock, and generate S
 Usage: suspect <COMMAND>
 
 Commands:
+  demo      Try a complete contract test offline, without a project or running API
+  init      Preview a project for an existing OpenAPI document; --yes to create it
   check     Run every check the editor runs; exit 1 when an error-severity finding remains
+  fix       Preview source-preserving fixes; --write to apply verified edits
+  review    Review API changes with verified examples, traffic and SDK migration guidance
   validate  Validate document structure and semantics: `check` with the validation checks
   lint      Run Spectral-compatible, Markdown, and TypeScript rules: `check` with the lint checks
   fmt       Re-emit a document in canonical JSON/YAML form
@@ -40,6 +44,35 @@ Commands:
 Options:
   -h, --help     Print help
   -V, --version  Print version
+```
+
+## `suspect demo`
+
+```text
+Try a complete contract test offline, without a project or running API
+
+Usage: suspect demo [OPTIONS]
+
+Options:
+  -o, --output <DIR>  Preview saving the Petstore spec and Arazzo suite here
+      --yes           Save the example files. Never replaces different existing content
+  -h, --help          Print help
+```
+
+## `suspect init`
+
+```text
+Preview a project for an existing OpenAPI document; --yes to create it
+
+Usage: suspect init [OPTIONS] --from <SPEC>
+
+Options:
+      --from <SPEC>     OpenAPI 3.x entry document. Project files go beside it
+      --github-actions  Include a read-only GitHub Actions check at the Git root
+      --mock            Start a contract-enforcing local mock after writing. Ctrl-C stops it
+  -p, --port <PORT>     Local mock port for the generated tests (defaults to the configured gateway port)
+      --yes             Write the previewed files. Never replaces different existing content
+  -h, --help            Print help
 ```
 
 ## `suspect check`
@@ -77,6 +110,46 @@ Options:
           Output format for the finding list [default: text] [possible values: text, json, sarif, junit]
   -h, --help
           Print help (see more with '--help')
+```
+
+## `suspect fix`
+
+```text
+Preview source-preserving fixes; --write to apply verified edits
+
+Usage: suspect fix [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>  OpenAPI document to check for missing operation IDs and response descriptions
+
+Options:
+      --write  Apply the verified insertions. Without this flag, only preview them
+  -h, --help   Print help
+```
+
+## `suspect review`
+
+```text
+Review API changes with verified examples, traffic and SDK migration guidance
+
+Usage: suspect review [OPTIONS] [OLD] [NEW]
+
+Arguments:
+  [OLD]  Previous OpenAPI document (file mode)
+  [NEW]  Candidate OpenAPI document (file mode)
+
+Options:
+      --base <REF>                Git baseline; defaults to diff.baseline
+      --current <SPEC>            Working copy to compare with Git (default: project entry)
+      --cassette <FILE>           Check recorded requests and replies against both revisions
+      --old-sdk <SESSION>         Previous SDK session configuration
+      --new-sdk <SESSION>         Candidate SDK session configuration
+      --consumers <DIR>           Find affected TypeScript calls, workflow steps and SDK versions
+      --patch-out <FILE>          Create a review-only migration patch for bound renames
+      --regressions-out <FILE>    Save verified counterexamples as a new offline regression suite
+      --check-regressions <FILE>  Replay saved examples instead of searching for new ones
+      --format <FORMAT>           Output format for the report [default: text] [possible values: text, json]
+  -h, --help                      Print help (see more with '--help')
 ```
 
 ## `suspect validate`
@@ -362,7 +435,7 @@ Usage: suspect gen <COMMAND>
 
 Commands:
   docs       Generate API reference docs (HTML, Markdown, or a SvelteKit site)
-  arazzo     Generate an executable Arazzo 1.0.1 contract test suite from an OpenAPI description (using OpenAPI Links and CRUD resource lifecycles)
+  arazzo     Generate an Arazzo suite from OpenAPI Links and CRUD lifecycles or a recorded cassette
   sdk        Generate a native SDK package from an OpenAPI document
   stubs      Generate typed server stubs from an OpenAPI document
   contract   Emit or verify a machine-readable contract package
@@ -400,7 +473,7 @@ Options:
 ## `suspect gen arazzo`
 
 ```text
-Generate an executable Arazzo 1.0.1 contract test suite from an OpenAPI description (using OpenAPI Links and CRUD resource lifecycles)
+Generate an Arazzo suite from OpenAPI Links and CRUD lifecycles or a recorded cassette
 
 Usage: suspect gen arazzo [OPTIONS] <SPEC>
 
@@ -408,6 +481,7 @@ Arguments:
   <SPEC>  Entry OpenAPI 3.x document
 
 Options:
+      --cassette <FILE>     Turn recorded exchanges into ordered steps with parameterized inputs
   -o, --output <FILE>       Write the Arazzo document here instead of stdout
       --to <TO>             Output serialization [default: inferred from `--output`, else yaml] [possible values: json, yaml]
       --source-name <NAME>  `sourceDescriptions[0].name` (default: spec file stem)
@@ -676,6 +750,8 @@ Run workflows, stateful sequences, fuzzing, load, or replay against a server
 Usage: suspect test <COMMAND>
 
 Commands:
+  gaps      Find untested contract behavior and generate targeted Arazzo checks
+  mutate    Measure how well an offline suite detects changed responses
   run       Compile Arazzo documents into executable suites and run them, holding every reply to the contract its operation declares
   stateful  Generate and run stateful dependency-graph test sequences against a live server
   fuzz      Fuzz operations with schema-mutating requests against a live server
@@ -685,6 +761,52 @@ Commands:
 
 Options:
   -h, --help  Print help
+```
+
+## `suspect test gaps`
+
+```text
+Find untested contract behavior and generate targeted Arazzo checks
+
+Usage: suspect test gaps [OPTIONS] <SPEC>
+
+Arguments:
+  <SPEC>  OpenAPI description under test
+
+Options:
+      --cassette <FILE>  Recorded coverage evidence (repeatable). Without it all scenarios start uncovered
+      --baseline <REF>   Prioritize operations whose wire behavior changed since this Git revision
+      --old <SPEC>       Previous OpenAPI document instead of a Git revision
+  -o, --output <FILE>    Write a new Arazzo suite for generatable gaps. Never overwrites a file
+      --check            Fail if any scenarios are uncovered
+      --check-changed    Fail for uncovered scenarios on changed operations only (requires --baseline or --old)
+      --format <FORMAT>  Output format for the report [default: text] [possible values: text, json]
+  -h, --help             Print help (see more with '--help')
+```
+
+## `suspect test mutate`
+
+```text
+Measure how well an offline suite detects changed responses
+
+Usage: suspect test mutate [OPTIONS] --cassette <FILE> <ARAZZO>
+
+Arguments:
+  <ARAZZO>  Arazzo workflow document
+
+Options:
+      --cassette <FILE>            Recorded Suspect Cassette. No requests are sent over the network
+      --max-mutants <MAX_MUTANTS>  Maximum number of individual mutations to try (1 to 10000) [default: 100]
+      --check                      Fail if any change survives or the mutation budget is exhausted
+      --base-url <BASE_URL>        Base URL for resolving paths in the recording
+      --input <NAME=VALUE>         Provide a workflow input (repeatable)
+      --inputs-file <FILE>         JSON or YAML object of workflow inputs, applied before --input
+      --credentials <FILE>         Credentials file used to build the offline requests
+      --conformance <LEVEL>        Contract checks to run in addition to workflow success criteria [possible values: strict, schema, off]
+      --check-requests             Also validate requests built by the workflows
+      --strict-format              Assert JSON Schema format keywords
+      --format <FORMAT>            Output format for the report [default: text] [possible values: text, json]
+  -h, --help                       Print help (see more with '--help')
 ```
 
 ## `suspect test run`
@@ -751,23 +873,27 @@ Arguments:
   <SPEC>  Entry OpenAPI document
 
 Options:
-      --base-url <BASE_URL>    Base URL prepended to operation paths (default: `test.base_url` from `.suspect.yaml`, `SUSPECT_BASE_URL`, else `http://localhost:8080`)
-      --runs <RUNS>            Mutant requests generated per operation [default: 25]
-      --filter <FILTER>        Run only operations whose operationId contains this substring
-      --credentials <FILE>     Credentials file for operations declaring security schemes
-      --journal <FILE>         Append the run summary to this journal file
-      --evolved                Grammar-evolved, coverage-guided fuzzing: novel response shapes become seeds the campaign exploits
-      --rounds <ROUNDS>        Evolved fuzzing: rounds per operation [default: 8]
-      --per-round <PER_ROUND>  Evolved fuzzing: requests per round [default: 12]
-      --conformance <LEVEL>    How much of the declared response contract each reply is held to (default: `test.conformance`, else `strict`) [possible values: strict, schema, off]
-      --strict-format          Assert JSON Schema `format` keywords during contract validation
-      --negative-auth          Send an unauthenticated request to every secured operation and fail if the server returns 2xx or 5xx instead of rejecting it
-      --protocol-probes        Send protocol-level negative probes (malformed JSON, wrong Content-Type, unexpected extra property) to body-bearing operations
-      --coverage               Print an OpenAPI operation and declared-response coverage summary
-      --coverage-file <FILE>   Write the machine-readable JSON contract coverage report here
-      --report-file <FILE>     Write the JSON run report here
-      --junit <FILE>           Write a JUnit XML report here
-  -h, --help                   Print help (see more with '--help')
+      --base-url <BASE_URL>       Base URL prepended to operation paths (default: `test.base_url` from `.suspect.yaml`, `SUSPECT_BASE_URL`, else `http://localhost:8080`)
+      --runs <RUNS>               Mutant requests generated per operation [default: 25]
+      --filter <FILTER>           Run only operations whose operationId contains this substring
+      --credentials <FILE>        Credentials file for operations declaring security schemes
+      --journal <FILE>            Append the run summary to this journal file
+      --evolved                   Grammar-evolved, coverage-guided fuzzing: novel response shapes become seeds the campaign exploits
+      --rounds <ROUNDS>           Evolved fuzzing: rounds per operation [default: 8]
+      --per-round <PER_ROUND>     Evolved fuzzing: requests per round [default: 12]
+      --conformance <LEVEL>       How much of the declared response contract each reply is held to (default: `test.conformance`, else `strict`) [possible values: strict, schema, off]
+      --strict-format             Assert JSON Schema `format` keywords during contract validation
+      --negative-auth             Send an unauthenticated request to every secured operation and fail if the server returns 2xx or 5xx instead of rejecting it
+      --protocol-probes           Send protocol-level negative probes (malformed JSON, wrong Content-Type, unexpected extra property) to body-bearing operations
+      --coverage                  Print an OpenAPI operation and declared-response coverage summary
+      --coverage-file <FILE>      Write the machine-readable JSON contract coverage report here
+      --regressions-out <FILE>    Save a replay recipe for each operation's first crash and first violation
+      --shrink                    Retry smaller inputs live before saving. Can repeat state-changing requests
+      --shrink-limit <N>          Maximum extra live test requests for the entire run (1–128, default 32)
+      --check-regressions <FILE>  Run saved cases against the live server instead of generating new mutants
+      --report-file <FILE>        Write the JSON run report here
+      --junit <FILE>              Write a JUnit XML report here
+  -h, --help                      Print help (see more with '--help')
 ```
 
 ## `suspect test load`
@@ -935,10 +1061,12 @@ Arguments:
   [NEW]  The current spec revision (file mode only)
 
 Options:
-      --current <NEW>    The current spec revision in baseline mode; the previous revision comes from git, so only one file is named
-      --baseline <REF>   Plan against this git ref (tag, branch, or commit) instead of the `old` file: the "what did we last release" baseline
-      --format <FORMAT>  Output format for the report [default: text] [possible values: text, json]
-  -h, --help             Print help (see more with '--help')
+      --current <NEW>      The current spec revision in baseline mode; the previous revision comes from git, so only one file is named
+      --baseline <REF>     Plan against this git ref (tag, branch, or commit) instead of the `old` file: the "what did we last release" baseline
+      --old-sdk <SESSION>  Baseline SDK session configuration for per-package recommendations
+      --new-sdk <SESSION>  Candidate SDK session configuration for per-package recommendations
+      --format <FORMAT>    Output format for the report [default: text] [possible values: text, json]
+  -h, --help               Print help (see more with '--help')
 ```
 
 ## `suspect release publish`
@@ -1039,7 +1167,7 @@ Arguments:
 
 Options:
       --baseline <REF>   Git ref each project is compared against for breaking changes (default: `diff.baseline` from `.suspect.yaml`, or `SUSPECT_GIT_BASE`)
-      --stage <NAME>     Only run these stages (repeatable): check, contract, breaking, codegen, test. `validate` and `lint` run the check stage with the `suspect validate` or `suspect lint` filter, under that name
+      --stage <NAME>     Require these stages (repeatable). Missing inputs block the gate [possible values: check, validate, lint, contract, breaking, codegen, test]
       --skip-tests       Skip contract tests (they may need a live server)
       --build            Build every project before gating it: overlays, publication, validation, contract, docs and SDK generation, then the gate. One command from a clean checkout to a verified workspace
       --format <FORMAT>  Output format for the report [default: text] [possible values: text, json]
@@ -1306,7 +1434,11 @@ Options:
 
 | Command | Status | Meaning |
 |---|---|---|
+| `suspect demo` | `0`, `2` | 2: the offline example failed or could not be written |
+| `suspect init` | `0`, `1`, `2` | 1: the input has errors; 2: invalid options or the project cannot be created |
 | `suspect check` | `0`, `1`, `2` | 1: an error-severity finding remains after policy and the baseline; 2: a configuration, ruleset or baseline error, or a TypeScript rule id that reuses a built-in code |
+| `suspect fix` | `0`, `1`, `2` | 1: pending edits or remaining errors; 2: invalid input or unsafe write |
+| `suspect review` | `0`, `1`, `2` | 1: a breaking change or unresolved risk; 2: invalid inputs, unavailable baseline or output error |
 | `suspect validate` | `0`, `1`, `2` | 1: an error-severity finding from the validation checks; 2: a configuration or baseline error |
 | `suspect lint` | `0`, `1`, `2` | 1: an error-severity lint, markdown or TypeScript rule finding; 2: a configuration, ruleset or baseline error |
 | `suspect fmt` | `0`, `2` | 2: the input cannot be read or written |
@@ -1318,11 +1450,11 @@ Options:
 | `suspect overlay diff` | `0`, `2` | 2: an input cannot be read |
 | `suspect diff structural` | `0`, `1`, `2` | 1 (`--check`): anything differs |
 | `suspect diff breaking` | `0`, `1`, `2` | 1: any break, warnings included |
-| `suspect diff impact` | `0`, `1`, `2` | 1: a recorded exchange breaks against NEW |
+| `suspect diff impact` | `0`, `1`, `2` | 1: a request breaks, a response no longer matches, or evidence is indeterminate or empty |
 | `suspect diff sdk` | `0`, `1`, `2` | 1: compatibility not proven; 2: input or configuration error |
 | `suspect diff routes` | `0`, `1`, `2` | 1 (`--check`): undocumented or spec-only routes; 2: no routes extracted |
 | `suspect gen docs` | `0`, `2` | 2: the spec cannot be loaded or the output written |
-| `suspect gen arazzo` | `0`, `1`, `2` | 1 (`--check`): the existing suite drifts from the generated output; 2: the spec cannot be loaded |
+| `suspect gen arazzo` | `0`, `1`, `2` | 1 (`--check`): the existing suite drifts from the generated output; 2: the spec cannot be loaded or the cassette cannot be imported |
 | `suspect gen sdk` | `0`, `1`, `2` | 1: refused, or (`--check`) the output drifted |
 | `suspect gen stubs` | `0`, `2` | 2: the spec cannot be loaded or the output written |
 | `suspect gen contract` | `0`, `1`, `2` | 1 (`--check`): the package drifted |
@@ -1334,9 +1466,11 @@ Options:
 | `suspect gen bridge` | `0`, `2` | server: 0 on Ctrl-C |
 | `suspect gen profiles` | `0`, `2` | always 0 unless output fails |
 | `suspect gen admission` | `0`, `1`, `2` | 1: an error-severity admission finding |
+| `suspect test gaps` | `0`, `1`, `2` | 1: behavior required by `--check` or `--check-changed` lacks coverage; 2: invalid input or output |
+| `suspect test mutate` | `0`, `1`, `2` | 1: failed baseline, inconclusive mutation, or survivors or truncation with `--check`; 2: invalid input or no testable exchanges |
 | `suspect test run` | `0`, `1`, `2` | 1: a workflow failed; 2: nothing to run (`--filter` matched none) |
 | `suspect test stateful` | `0`, `1`, `2` | 1: a sequence failed; 2: nothing to run (`--filter` matched none) |
-| `suspect test fuzz` | `0`, `1`, `2` | 1: a mutant crashed the server; 2: nothing to run (`--filter` matched none) |
+| `suspect test fuzz` | `0`, `1`, `2` | 1: a crash or contract violation; 2: invalid options, invalid regression file or no matching operations |
 | `suspect test load` | `0`, `1`, `2`, `130` | 1: an `ensure` gate failed; 130: interrupted before any request |
 | `suspect test replay` | `0`, `1`, `2` | 1: a replayed exchange drifted |
 | `suspect traffic gateway` | `0`, `2` | server: 0 on Ctrl-C |
@@ -1348,7 +1482,7 @@ Options:
 | `suspect project init` | `0`, `2` | 2: the manifest cannot be written |
 | `suspect project check` | `0`, `1`, `2` | 1: an error-severity finding |
 | `suspect project build` | `0`, `1`, `2` | 1: a build stage failed |
-| `suspect ci` | `0`, `1`, `2` | 1: a stage failed; 2: no project found |
+| `suspect ci` | `0`, `1`, `2` | 1: a stage failed or its result is unknown; 2: invalid stage selection or no project found |
 | `suspect why` | `0`, `2` | 2: the spec or git history cannot be read |
 | `suspect rules check` | `0`, `1`, `2` | 1: an error-severity finding; 2: Bun is unavailable |
 | `suspect rules new` | `0`, `2` | 2: the rule cannot be written |

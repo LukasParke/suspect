@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { SchemaResult } from '$lib/schema-validator';
+
 	interface StepNode {
 		id: string;
 		target: string;
@@ -453,126 +455,45 @@ workflows:
 }`);
 	let strictFormatCheck = $state(true);
 
-	function checkFormat(fmt: string, val: string): boolean {
-		if (fmt === 'uuid')
-			return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
-		if (fmt === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val);
-		if (fmt === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(val);
-		if (fmt === 'date-time') return !Number.isNaN(Date.parse(val)) && val.includes('T');
-		if (fmt === 'uri' || fmt === 'url') {
+	let schemaCheck = $state<SchemaResult | null>(null);
+	let worker: Worker | undefined;
+	let request = 0;
+
+	function stopWorker() {
+		worker?.terminate();
+		worker = undefined;
+	}
+
+	$effect(() => stopWorker);
+	$effect(() => {
+		const input = { schema: schemaInput, body: bodyInput, strictFormat: strictFormatCheck };
+		const id = ++request;
+		schemaCheck = null;
+		const unavailable = () => {
+			stopWorker();
+			schemaCheck = { error: 'Validation unavailable or timed out. Retry or use the CLI.' };
+		};
+		const timeout = setTimeout(unavailable, 10_000);
+		const start = setTimeout(() => {
 			try {
-				new URL(val);
-				return true;
-			} catch {
-				return false;
-			}
-		}
-		if (fmt === 'ipv4')
-			return /^(\d{1,3}\.){3}\d{1,3}$/.test(val) && val.split('.').every((n) => Number(n) <= 255);
-		return true;
-	}
-
-	function jsonType(v: unknown): string {
-		if (v === null) return 'null';
-		if (Array.isArray(v)) return 'array';
-		if (typeof v === 'number') return Number.isInteger(v) ? 'integer' : 'number';
-		return typeof v;
-	}
-
-	function validateSchemaNode(
-		schema: Record<string, unknown>,
-		val: unknown,
-		ptr: string,
-		strictFmt: boolean,
-		out: { pointer: string; message: string }[]
-	) {
-		const ty = schema.type;
-		if (ty) {
-			const allowed = Array.isArray(ty) ? ty : [ty];
-			const actual = jsonType(val);
-			const ok = allowed.some((t) => t === actual || (t === 'number' && actual === 'integer'));
-			if (!ok) {
-				out.push({
-					pointer: ptr || '/',
-					message: `value has type ${actual}, expected ${allowed.map((t) => `\`${t}\``).join(' | ')}`
+				worker ??= new Worker(new URL('../../lib/schema-validator.worker.ts', import.meta.url), {
+					type: 'module'
 				});
-				return;
+				worker.onmessage = ({ data }: MessageEvent<{ id: number; result: SchemaResult }>) => {
+					if (data.id !== request) return;
+					clearTimeout(timeout);
+					schemaCheck = data.result;
+				};
+				worker.onerror = unavailable;
+				worker.postMessage({ id, input });
+			} catch {
+				unavailable();
 			}
-		}
-		if (Array.isArray(schema.enum) && !schema.enum.some((e) => JSON.stringify(e) === JSON.stringify(val))) {
-			out.push({
-				pointer: ptr || '/',
-				message: `value ${JSON.stringify(val)} is not one of enum ${JSON.stringify(schema.enum)}`
-			});
-		}
-		if (typeof val === 'string') {
-			if (typeof schema.minLength === 'number' && val.length < schema.minLength) {
-				out.push({ pointer: ptr || '/', message: `string length ${val.length} < minLength ${schema.minLength}` });
-			}
-			if (typeof schema.maxLength === 'number' && val.length > schema.maxLength) {
-				out.push({ pointer: ptr || '/', message: `string length ${val.length} > maxLength ${schema.maxLength}` });
-			}
-			if (strictFmt && typeof schema.format === 'string' && !checkFormat(schema.format, val)) {
-				out.push({ pointer: ptr || '/', message: `string does not satisfy format \`${schema.format}\`` });
-			}
-		}
-		if (typeof val === 'number') {
-			if (typeof schema.minimum === 'number' && val < schema.minimum) {
-				out.push({ pointer: ptr || '/', message: `${val} < minimum ${schema.minimum}` });
-			}
-			if (typeof schema.maximum === 'number' && val > schema.maximum) {
-				out.push({ pointer: ptr || '/', message: `${val} > maximum ${schema.maximum}` });
-			}
-		}
-		if (val && typeof val === 'object' && !Array.isArray(val)) {
-			const obj = val as Record<string, unknown>;
-			if (Array.isArray(schema.required)) {
-				for (const req of schema.required) {
-					if (typeof req === 'string' && !(req in obj)) {
-						out.push({ pointer: ptr || '/', message: `required property \`${req}\` is missing` });
-					}
-				}
-			}
-			const props = (schema.properties ?? {}) as Record<string, Record<string, unknown>>;
-			for (const [k, v] of Object.entries(obj)) {
-				if (k in props) {
-					validateSchemaNode(props[k], v, `${ptr}/${k}`, strictFmt, out);
-				} else if (schema.additionalProperties === false) {
-					out.push({ pointer: `${ptr}/${k}`, message: `additional property \`${k}\` is not allowed` });
-				}
-			}
-		}
-		if (Array.isArray(val) && schema.items && typeof schema.items === 'object') {
-			val.forEach((item, i) =>
-				validateSchemaNode(
-					schema.items as Record<string, unknown>,
-					item,
-					`${ptr}/${i}`,
-					strictFmt,
-					out
-				)
-			);
-		}
-	}
-
-	const schemaCheck = $derived.by(() => {
-		let parsedSchema: Record<string, unknown> | null = null;
-		let parsedBody: unknown = null;
-		try {
-			parsedSchema = JSON.parse(schemaInput);
-		} catch (e) {
-			return { parseError: `Schema JSON: ${e instanceof Error ? e.message : 'invalid'}`, violations: [] };
-		}
-		try {
-			parsedBody = JSON.parse(bodyInput);
-		} catch (e) {
-			return { parseError: `Body JSON: ${e instanceof Error ? e.message : 'invalid'}`, violations: [] };
-		}
-		const violations: { pointer: string; message: string }[] = [];
-		if (parsedSchema) {
-			validateSchemaNode(parsedSchema, parsedBody, '', strictFormatCheck, violations);
-		}
-		return { parseError: null, violations };
+		}, 150);
+		return () => {
+			clearTimeout(start);
+			clearTimeout(timeout);
+		};
 	});
 </script>
 
@@ -647,7 +568,7 @@ workflows:
 
 	<div class="eval-panel">
 		<div class="panel-head">
-			<span class="panel-kicker">LIVE ARAZZO CRITERION &amp; RUNTIME EXPRESSION EVALUATOR</span>
+			<span class="panel-kicker">ARAZZO CRITERION PREVIEW · SIMPLE EXPRESSIONS</span>
 			<span class="badge" class:badge-ok={evaluation.pass} class:badge-err={!evaluation.pass}>
 				{evaluation.pass ? 'PASS · criterion holds' : 'FAIL · criterion false'}
 			</span>
@@ -700,8 +621,10 @@ workflows:
 					<input name="strictFormat" type="checkbox" bind:checked={strictFormatCheck} />
 					<span><code>--strict-format</code></span>
 				</label>
-				{#if schemaCheck.parseError}
-					<span class="badge badge-err">Parse error</span>
+				{#if !schemaCheck}
+					<span class="badge">Checking…</span>
+				{:else if 'error' in schemaCheck}
+					<span class="badge badge-err">Not evaluated</span>
 				{:else if schemaCheck.violations.length === 0}
 					<span class="badge badge-ok">PASS · response matches contract</span>
 				{:else}
@@ -714,16 +637,18 @@ workflows:
 				<span>Declared OpenAPI 3.1 Response Schema (JSON)</span>
 				<textarea name="responseSchema" rows="9" bind:value={schemaInput} class="mono"></textarea>
 			</label>
-			<div class="violations-box">
-				<span class="trace-lbl">Contract findings against $response.body:</span>
-				{#if schemaCheck.parseError}
-					<div class="err-msg">{schemaCheck.parseError}</div>
+			<div class="violations-box" aria-live="polite">
+				<span class="trace-lbl">Rust validator · $response.body · runs locally</span>
+				{#if !schemaCheck}
+					<span>Checking response…</span>
+				{:else if 'error' in schemaCheck}
+					<div class="err-msg">{schemaCheck.error}</div>
 				{:else if schemaCheck.violations.length === 0}
-					<div class="ok-msg">✓ Every required property, type, bound, and format conforms.</div>
+					<div class="ok-msg">✓ Response matches the schema.</div>
 				{:else}
 					<ul class="viol-list">
 						{#each schemaCheck.violations as v}
-							<li><code>{v.pointer}</code>: {v.message}</li>
+							<li><code>{v.pointer || '/'}</code>: {v.message}</li>
 						{/each}
 					</ul>
 				{/if}
@@ -1012,6 +937,8 @@ workflows:
 	}
 
 	.violations-box {
+		min-width: 0;
+		overflow-wrap: anywhere;
 		padding: 12px 14px;
 		border-radius: 8px;
 		border: 1px solid var(--border);

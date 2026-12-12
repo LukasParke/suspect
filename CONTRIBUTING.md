@@ -128,20 +128,24 @@ The corpus suite skips without `corpus/` (`cargo xtask fetch-corpus`), unless
 
 ## Releasing
 
-One version covers the binary, the LSP, both editor extensions and the rules
-SDK; the tag is `v<version>`. Before 1.0, a release that removes or renames a
-command, flag, config key or exit code bumps the minor version; anything else
-bumps the patch.
+One version covers the binary, the LSP, both editor extensions, the playground
+validator and the rules SDK; the tag is `v<version>`. Before 1.0, a release
+that removes or renames a command, flag, config key or exit code bumps the
+minor version; anything else bumps the patch.
 
 1. **Bump PR.** `cargo xtask bump 0.2.0` sets every version line (crates,
-   both lockfiles, `editors/vscode`, `editors/zed`, `rules-runtime`) and, with
+   all three Cargo lockfiles, `editors/vscode`, `editors/zed`, `site/validator`,
+   `rules-runtime`) and, with
    [git-cliff](https://git-cliff.org) installed, prepends the `0.2.0` section
    to `CHANGELOG.md` from the conventional commits since the last tag
    (`cliff.toml`). Edit the section into readable release notes, then open
    the PR. `cargo xtask check-versions` (CI job `check-versions`) keeps the
    lines in step. For `0.1.0` there is no bump: set the date on the
    hand-written `CHANGELOG.md` entry instead.
-2. **Tag.** After the PR merges, tag the merge commit on `main` and push the
+2. **Rehearse and tag.** Run `action-smoke` with `version: source` to
+   exercise the installer, offline demo, archive verification and contract
+   example without fetching a release. After the PR merges and the rehearsal
+   passes, tag the merge commit on `main` and push the
    tag: `git tag v0.2.0 && git push origin v0.2.0`. A tag with a pre-release
    suffix (`v0.2.0-rc.1`) builds everything and creates a pre-release, but
    skips Homebrew and the editor registries.
@@ -155,8 +159,11 @@ bumps the patch.
    - builds the shell and PowerShell installers and the Homebrew formula;
    - runs `package-editors.yml`: checks every version line against the tag,
      builds, tests and packages `suspect-vscode-<version>.vsix`, installs it
-     into a headless VS Code, smoke-tests the Linux (musl), macOS and Windows
-     archives and checks every asset name;
+     into a headless VS Code and checks every asset name. Before publication
+     each target in the dist matrix verifies its archive checksum, executable
+     layout, licenses and notices. The runner copies out only the executable,
+     checks the exact version, runs `suspect demo` in an empty directory and
+     runs `suspect check` on the contract-testing example;
    - creates the GitHub release with the `CHANGELOG.md` section as its body;
    - pushes `suspect.rb` to `LukasParke/homebrew-tap`;
    - runs `publish-editors.yml`: the `.vsix` to the VS Code Marketplace and
@@ -168,8 +175,23 @@ bumps the patch.
    generate` (the CI job `dist-check` fails when they drift). Upgrading dist
    is `dist init` with the new version, in its own PR.
 4. **After the release.** Run the `action-smoke` workflow (Actions tab,
-   manual) with the new version to check the GitHub Action, and move its
-   default version forward.
+   manual) with the new version to check the GitHub Action's released
+   downloads. Only after checking the published installers
+   should the site offer them alongside the source install.
+
+To smoke-test a native archive from the repository root, keep its
+`.sha256` file beside it. The helper below rejects a bad digest or layout
+before the executable runs. Substitute your platform's archive path:
+
+```sh
+archive=target/distrib/suspect-cli-aarch64-apple-darwin.tar.gz
+work=$(mktemp -d)
+bin=$(bash .github/scripts/unpack-release.sh "$archive" "$work/unpacked") &&
+  cp "$bin" "$work/suspect" &&
+  "$work/suspect" --version &&
+  (cd "$work" && ./suspect demo) &&
+  "$work/suspect" check examples/contract-testing/petstore.openapi.yaml
+```
 
 `THIRD-PARTY-NOTICES.md` is generated; after a dependency change run
 `cargo about generate --locked -m crates/suspect-cli/Cargo.toml -o

@@ -25,12 +25,17 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use suspect_arazzo::ArazzoDoc;
 use suspect_low::{LowDoc, NodeRef, Pointer, SpecFamily, ValueKind};
 use suspect_ref::{ParsedRef, Resolution, Workspace};
-use suspect_source::{LineIndex, Source, Uri};
+use suspect_source::{LineIndex, Uri};
 use suspect_syntax::{SNode, SyntaxKind};
 use tower_lsp::lsp_types::*;
 
 use crate::navigation;
 use crate::state::{OpenDoc, lsp_range};
+
+pub mod baseline;
+mod compatibility;
+pub use compatibility::{breaking_changes, compare_revisions, compare_revisions_with_wire};
+use suspect_codegen::compatibility::Impact;
 
 // ---------------------------------------------------------------------------
 // suspect.generateExample
@@ -877,6 +882,8 @@ fn mermaid_label(label: &str) -> String {
 /// current workspace state.
 #[derive(Debug, Clone)]
 pub struct BreakingChange {
+    /// Compatibility evidence, independent of the severity used by the gate.
+    pub impact: Impact,
     /// ERROR for removals and newly-required fields, WARNING for constraint
     /// tightening.
     pub severity: DiagnosticSeverity,
@@ -897,46 +904,6 @@ struct DiffCtx<'a> {
     li: &'a LineIndex,
 }
 
-/// Compares every spec present in **both** `old_text_by_uri` and the current
-/// workspace, flagging consumer-visible breaks:
-///
-/// - removals (path, operation, response status, component schema, required
-///   property, enum value) — [`DiagnosticSeverity::ERROR`];
-/// - newly-required properties — [`DiagnosticSeverity::ERROR`];
-/// - constraint tightening (type change, `minimum`/`maximum` tightened,
-///   `minLength` raised, `maxLength` lowered) —
-///   [`DiagnosticSeverity::WARNING`].
-///
-/// Schema bodies are compared by walking the parsed trees (local `$ref`s are
-/// followed on both sides), matched by stable identity: path + method +
-/// response code + media type, and component-schema name + property chain.
-/// Old revisions absent from the workspace are ignored.
-#[must_use]
-pub fn breaking_changes(
-    ws: &Workspace,
-    old_text_by_uri: &HashMap<String, String>,
-) -> Vec<BreakingChange> {
-    let mut out = Vec::new();
-    for uri in ws.uris() {
-        let Some(old_text) = old_text_by_uri.get(uri.as_str()) else {
-            continue;
-        };
-        let Some(handle) = ws.get(&uri) else { continue };
-        let Ok(old_uri) = Uri::parse(uri.as_str()) else {
-            continue;
-        };
-        let old_doc = LowDoc::parse(old_uri, Source::from_vec(old_text.as_bytes().to_vec()));
-        let cur = handle.doc();
-        let ctx = DiffCtx {
-            uri: uri.as_str(),
-            bytes: cur.inner().bytes(),
-            li: cur.inner().line_index(),
-        };
-        diff_docs(&old_doc, cur, &ctx, &mut out);
-    }
-    out
-}
-
 /// Pushes one finding located at a current-document byte range.
 fn report(
     out: &mut Vec<BreakingChange>,
@@ -946,6 +913,11 @@ fn report(
     message: String,
 ) {
     out.push(BreakingChange {
+        impact: if severity == DiagnosticSeverity::ERROR {
+            Impact::Breaking
+        } else {
+            Impact::PotentiallyBreaking
+        },
         severity,
         uri: ctx.uri.to_owned(),
         range: lsp_range(ctx.bytes, ctx.li, at),
@@ -964,12 +936,21 @@ fn report_start(
     report(out, ctx, severity, 0..0, message);
 }
 
-/// Top-level diff: `paths` and `components/schemas`.
-fn diff_docs(old: &LowDoc, cur: &LowDoc, ctx: &DiffCtx<'_>, out: &mut Vec<BreakingChange>) {
+/// Declaration checks outside the wire profile: webhooks and standalone
+/// components. Only Swagger and fragment inputs use the legacy path checks.
+fn diff_declarations(
+    old: &LowDoc,
+    cur: &LowDoc,
+    ctx: &DiffCtx<'_>,
+    wire_components: Option<&BTreeSet<String>>,
+    out: &mut Vec<BreakingChange>,
+) {
     let o = old.root();
     let c = cur.root();
 
-    if let (Some(op), Some(cp)) = (o.get("paths"), c.get("paths")) {
+    if wire_components.is_none()
+        && let (Some(op), Some(cp)) = (o.get("paths"), c.get("paths"))
+    {
         let cur_items: BTreeMap<&str, NodeRef<'_>> = cp
             .entries()
             .into_iter()
@@ -991,10 +972,11 @@ fn diff_docs(old: &LowDoc, cur: &LowDoc, ctx: &DiffCtx<'_>, out: &mut Vec<Breaki
 
     // Webhooks share the path-item shape (methods directly under the
     // entry); removals and body changes break consumers the same way.
-    if let (Some(ow), Some(cw)) = (o.get("webhooks"), c.get("webhooks")) {
-        let cur_items: BTreeMap<&str, NodeRef<'_>> = cw
-            .entries()
+    if let Some(ow) = o.get("webhooks") {
+        let cur_items: BTreeMap<&str, NodeRef<'_>> = c
+            .get("webhooks")
             .into_iter()
+            .flat_map(|node| node.entries())
             .filter_map(|e| Some((e.key, e.value?)))
             .collect();
         for oe in ow.entries() {
@@ -1014,12 +996,11 @@ fn diff_docs(old: &LowDoc, cur: &LowDoc, ctx: &DiffCtx<'_>, out: &mut Vec<Breaki
     let Some(oschemas) = o.get("components").and_then(|x| x.get("schemas")) else {
         return;
     };
-    let Some(cschemas) = c.get("components").and_then(|x| x.get("schemas")) else {
-        return;
-    };
-    let cur_schemas: BTreeMap<&str, NodeRef<'_>> = cschemas
-        .entries()
+    let cur_schemas: BTreeMap<&str, NodeRef<'_>> = c
+        .get("components")
+        .and_then(|components| components.get("schemas"))
         .into_iter()
+        .flat_map(|node| node.entries())
         .filter_map(|e| Some((e.key, e.value?)))
         .collect();
     for oe in oschemas.entries() {
@@ -1031,6 +1012,7 @@ fn diff_docs(old: &LowDoc, cur: &LowDoc, ctx: &DiffCtx<'_>, out: &mut Vec<Breaki
                 DiagnosticSeverity::ERROR,
                 format!("component schema '{}' removed", oe.key),
             ),
+            Some(_) if wire_components.is_some_and(|used| used.contains(oe.key)) => {}
             Some(cv) => diff_schema(ov, *cv, oe.key.to_owned(), ctx, out),
         }
     }
@@ -1709,6 +1691,7 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use suspect_ref::{Workspace, WorkspaceBuilder};
+    use suspect_source::Source;
 
     const MAIN: &str = r#"
 openapi: 3.1.0
@@ -2323,7 +2306,26 @@ paths:
         let changes = breaking_changes(&ws, &old);
         let c = find(&changes, "required parameter 'q' (query) removed");
         assert_eq!(c.severity, DiagnosticSeverity::ERROR);
-        find(&changes, "additionalProperties set to false");
+        assert!(
+            changes
+                .iter()
+                .all(|finding| !finding.message.contains("additionalProperties")),
+            "a stricter response still fits the old output contract"
+        );
+        let request = |text: &str| {
+            text.replace("    get:", "    post:").replace(
+                "      responses:\n        '200':\n          description: ok",
+                "      responses: {'200': {description: ok}}\n      requestBody:",
+            )
+        };
+        let workspace = WorkspaceBuilder::new().root(&dir).build().unwrap();
+        std::fs::write(dir.join("api.yaml"), request(text_new)).unwrap();
+        workspace.load_all("api.yaml").unwrap();
+        old.insert(uri.to_string(), request(text_old));
+        find(
+            &breaking_changes(&workspace, &old),
+            "additionalProperties set to false",
+        );
     }
 
     #[test]

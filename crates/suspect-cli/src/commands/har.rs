@@ -64,36 +64,35 @@ pub struct HarEntry {
 /// Builds the HAR document.
 #[must_use]
 pub fn build_archive(entries: &[HarEntry]) -> serde_json::Value {
+    let redactor = suspect_journal::Redactor::default();
     let entries: Vec<serde_json::Value> = entries
         .iter()
         .map(|e| {
-            let content = match &e.response_body {
-                Some((BodyEncoding::Utf8, text)) => serde_json::json!({
-                    "size": text.len(),
-                    "mimeType": content_type(&e.response_headers),
-                    "text": text,
-                }),
-                Some((BodyEncoding::Base64, b64)) => serde_json::json!({
-                    "size": b64.len(),
-                    "mimeType": content_type(&e.response_headers),
-                    "text": b64,
-                    "encoding": "base64",
-                }),
-                None => serde_json::json!({
-                    "size": 0,
-                    "mimeType": content_type(&e.response_headers),
-                }),
-            };
+            let url = redactor.url(&e.url);
+            let mut content = serde_json::json!({
+                "size": 0,
+                "mimeType": content_type(&e.response_headers),
+            });
+            if let Some((encoding, text)) = &e.response_body
+                && let Some(bytes) = encoding.decode(text)
+            {
+                let body = redactor.cassette_body(&e.response_headers, &bytes);
+                content["size"] = body.content.len().into();
+                content["text"] = body.content.into();
+                if body.encoding == BodyEncoding::Base64 {
+                    content["encoding"] = "base64".into();
+                }
+            }
             serde_json::json!({
                 "startedDateTime": iso8601(e.ts_ms),
                 "time": e.duration_ms,
                 "request": {
                     "method": e.method,
-                    "url": e.url,
+                    "url": url,
                     "httpVersion": "HTTP/1.1",
                     "cookies": [],
-                    "headers": pairs(&e.request_headers),
-                    "queryString": query_pairs(&e.url),
+                    "headers": pairs(&redactor.headers(&e.request_headers)),
+                    "queryString": query_pairs(&url),
                     "headersSize": -1,
                     "bodySize": -1,
                 },
@@ -102,7 +101,7 @@ pub fn build_archive(entries: &[HarEntry]) -> serde_json::Value {
                     "statusText": "",
                     "httpVersion": "HTTP/1.1",
                     "cookies": [],
-                    "headers": pairs(&e.response_headers),
+                    "headers": pairs(&redactor.headers(&e.response_headers)),
                     "content": content,
                     "redirectURL": "",
                     "headersSize": -1,

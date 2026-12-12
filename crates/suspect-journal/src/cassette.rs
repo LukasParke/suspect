@@ -41,6 +41,17 @@ pub enum BodyEncoding {
     Base64,
 }
 
+impl BodyEncoding {
+    /// Decodes the stored content, returning `None` for invalid base64.
+    #[must_use]
+    pub fn decode(self, content: &str) -> Option<Vec<u8>> {
+        match self {
+            Self::Utf8 => Some(content.as_bytes().to_vec()),
+            Self::Base64 => base64_decode(content),
+        }
+    }
+}
+
 /// A request or response body with integrity hash.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Body {
@@ -76,10 +87,7 @@ impl Body {
     /// read time; this accessor itself does not verify the hash.
     #[must_use]
     pub fn bytes(&self) -> Vec<u8> {
-        match self.encoding {
-            BodyEncoding::Utf8 => self.content.clone().into_bytes(),
-            BodyEncoding::Base64 => base64_decode(&self.content).unwrap_or_default(),
-        }
+        self.encoding.decode(&self.content).unwrap_or_default()
     }
 
     /// The body as UTF-8 text when it was stored as UTF-8.
@@ -122,18 +130,21 @@ pub struct CassetteEntry {
 /// path passes through.
 #[must_use]
 pub fn request_key(url: &str) -> String {
-    let rest = match url.find("://") {
-        Some(idx) => {
-            let after = &url[idx + 3..];
-            after.find('/').map_or("/", |s| &after[s..])
-        }
-        None => url,
+    let stripped = url.split_once('#').map_or(url, |(before, _)| before);
+    let Some((_, authority)) = stripped
+        .split_once("://")
+        .filter(|(scheme, _)| !scheme.contains(['/', '?']))
+    else {
+        return normalize_escapes(stripped);
     };
-    let stripped = match rest.split_once('#') {
-        Some((path, _)) => path,
-        None => rest,
+    let Some(start) = authority.find(['/', '?']) else {
+        return "/".to_owned();
     };
-    normalize_escapes(stripped)
+    let rest = &authority[start..];
+    if rest.starts_with('?') {
+        return format!("/{}", normalize_escapes(rest));
+    }
+    normalize_escapes(rest)
 }
 
 /// The path of a [`request_key`], without its query.
@@ -315,15 +326,12 @@ fn validate_body(what: &str, body: &Body) -> std::io::Result<()> {
             format!("{what}: sha256 must be 64 hex characters"),
         ));
     }
-    let decoded = match body.encoding {
-        BodyEncoding::Utf8 => body.content.clone().into_bytes(),
-        BodyEncoding::Base64 => base64_decode(&body.content).ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                format!("{what}: content is not valid standard base64"),
-            )
-        })?,
-    };
+    let decoded = body.encoding.decode(&body.content).ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("{what}: content is not valid standard base64"),
+        )
+    })?;
     if sha256_hex(&decoded) != body.sha256.to_ascii_lowercase() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,

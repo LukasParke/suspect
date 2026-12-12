@@ -867,12 +867,12 @@ async fn process(
                     let entry = suspect_journal::CassetteEntry {
                         id: 0,
                         method: method.clone(),
-                        url: format!("http://{host}{target}"),
+                        url: state.redactor.url(&format!("http://{host}{target}")),
                         status: reply.status,
                         request_headers: state.redactor.headers(&req_headers),
-                        request_body: redact_body(&state.redactor, &body),
+                        request_body: state.redactor.cassette_body(&req_headers, &body),
                         response_headers: state.redactor.headers(&reply.headers),
-                        response_body: redact_body(&state.redactor, &reply.body),
+                        response_body: state.redactor.cassette_body(&reply.headers, &reply.body),
                         duration_ms,
                     };
                     let response = proxy::reply_to_response(&reply);
@@ -905,7 +905,7 @@ async fn process(
         Mode::Replay { .. } => {
             let response = state.replay.as_ref().map_or_else(
                 || problem(StatusCode::NOT_FOUND, "No cassette loaded", None),
-                |index| replay::respond(index, &method, &target),
+                |index| replay::respond(index, &method, &state.redactor.url(&target)),
             );
             (response, Verdict::Pass)
         }
@@ -1059,16 +1059,6 @@ pub(crate) fn fault_roll(method: &str, path_and_query: &str) -> u64 {
     hasher.write_u8(0);
     hasher.write(path_and_query.as_bytes());
     hasher.finish() % 100
-}
-
-/// Builds a cassette body, scrubbing sensitive keys from UTF-8 JSON.
-///
-/// Non-UTF-8 payloads are stored untouched (base64 in the cassette).
-fn redact_body(redactor: &Redactor, bytes: &[u8]) -> suspect_journal::Body {
-    match std::str::from_utf8(bytes) {
-        Ok(text) => suspect_journal::Body::from_bytes(redactor.json_body(text).as_bytes()),
-        Err(_) => suspect_journal::Body::from_bytes(bytes),
-    }
 }
 
 /// Builds an RFC 7807 problem+json response.
