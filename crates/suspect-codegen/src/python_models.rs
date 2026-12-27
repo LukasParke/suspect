@@ -1252,7 +1252,7 @@ fn render(plan: &ModelPlan, codecs: bool) -> Vec<OutFile> {
         )
         .unwrap()
     ));
-    let manifest = serde_json::to_string_pretty(&serde_json::json!({
+    let manifest = crate::shared_json::evidence(&serde_json::json!({
         "package": plan.package(),
         "openapi_version": plan.openapi_version(),
         "release_ready": plan.release_ready(),
@@ -1275,8 +1275,7 @@ fn render(plan: &ModelPlan, codecs: bool) -> Vec<OutFile> {
             "nullable": f.nullable,
             "source": {"document": f.source.document().to_string(), "pointer": f.source.pointer()},
         })).collect::<Vec<_>>(),
-    }))
-    .expect("manifest JSON");
+    }));
     let init = format!(
         "\"\"\"Generated source-addressed models and exact value types.\"\"\"\n\
          \n\

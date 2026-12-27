@@ -1,5 +1,6 @@
 #include "@PACKAGE@/runtime.hpp"
 #include "number.hpp"
+#include <atomic>
 
 namespace @NAMESPACE@::detail {
 static CodecError invalid(const Source& source, const std::string& path, std::string message) {
@@ -14,13 +15,18 @@ static std::string_view kind(const JsonValue& value) {
 }
 Validation::Validation(Control control) : Validation(validation_program(), control) {}
 Validation::Validation(const Program& checked_program, Control control) : program_(checked_program), control_(control), steps_(program_.max_evaluation_steps), equality_(program_.max_equality_steps), numeric_(program_.max_evaluation_steps) {
+    // The shipped program never changes, so its whole-program checks run once.
+    static std::atomic<bool> admitted{false};
+    const bool shipped=&checked_program==&validation_program();
     resources_=program_.version=="suspect.validation.experimental.v3"&&program_.profile=="oas31-jsonschema202012-resources-dynamic";
     scoped_=resources_||(program_.version=="suspect.validation.experimental.v2"&&program_.profile=="oas31-jsonschema202012-static-applicators");
+    if(shipped&&admitted.load(std::memory_order_acquire))return;
     if(!scoped_&&(program_.version!="suspect.validation.experimental.v1"||program_.profile!="oas31-jsonschema202012-static-subset"))
         fail(CodecError::Kind::EvaluationFailure,{},"","unknown validation version/profile pair");
     if(!scoped_)for(const auto& node:program_.nodes)for(const auto& check:node.checks)if(check.op>=Op::If)
         fail(CodecError::Kind::EvaluationFailure,check.source,"","v2 opcode in a v1 program");
     check_resources();
+    if(shipped)admitted.store(true,std::memory_order_release);
 }
 void Validation::spend(std::size_t& budget, std::size_t cost, const Source& source, const std::string& path) {
     control_.check(source, path);

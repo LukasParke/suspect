@@ -29,6 +29,7 @@ pub(super) fn capabilities() -> w::Capabilities {
             ConjunctiveSecurity,
             HttpBasic,
             ApiKeys,
+            SecurityRoles,
             OAuth2,
             OpenIdConnect,
             ParameterStyles,
@@ -191,9 +192,6 @@ pub(super) fn plan(
             ..Default::default()
         },
     )?;
-    if protocol.operations().len() > 256 {
-        return Err(error(root, "at most 256 native operations are admitted"));
-    }
     let mut used = models::reserved_types();
     if credential_env.is_some() {
         used.extend(

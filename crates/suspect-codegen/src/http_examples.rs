@@ -184,10 +184,7 @@ pub(crate) fn manifest(plan: &ExamplePlan) -> String {
             "range":{"start":finding.at.start,"end":finding.at.end},
         })).collect::<Vec<_>>(),
     });
-    format!(
-        "{}\n",
-        serde_json::to_string_pretty(&value).expect("example manifest is JSON")
-    )
+    format!("{}\n", crate::shared_json::evidence(&value))
 }
 
 pub(crate) fn markdown(plan: &ExamplePlan, run: &str) -> String {

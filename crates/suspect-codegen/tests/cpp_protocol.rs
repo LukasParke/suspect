@@ -95,6 +95,7 @@ fn package_with_curl(plan: &SdkPlan, root: &Path, with_curl: bool) {
             .arg(root.join("build-sdk"))
             .arg(format!("-DCMAKE_CXX_COMPILER={}", cxx().display()))
             .arg("-DCMAKE_BUILD_TYPE=Release")
+            .arg("-DSUSPECT_SDK_WARNINGS_AS_ERRORS=ON")
             .arg(format!(
                 "-DSUSPECT_SDK_WITH_CURL={}",
                 if with_curl { "ON" } else { "OFF" }

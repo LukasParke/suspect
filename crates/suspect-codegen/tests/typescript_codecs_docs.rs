@@ -61,7 +61,7 @@ fn hostile_plan() -> CodecPlan {
 }
 
 fn manifest(files: &[OutFile]) -> Value {
-    serde_json::from_str(
+    suspect_codegen::shared_json::read(
         &files
             .iter()
             .find(|file| file.path == "typescript/docs-manifest.json")

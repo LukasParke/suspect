@@ -126,6 +126,7 @@ fn package(plan: &SdkPlan, root: &Path) {
                 tool("SUSPECT_CPP_CXX", "clang++").display()
             ))
             .arg("-DCMAKE_BUILD_TYPE=Release")
+            .arg("-DSUSPECT_SDK_WARNINGS_AS_ERRORS=ON")
             .arg(format!(
                 "-DCMAKE_INSTALL_PREFIX={}",
                 root.join("install").display()
@@ -408,7 +409,7 @@ fn actual_openrouter_credential_env_generation_contract() {
         .unwrap(),
     )
     .unwrap();
-    let manifest: Value = serde_json::from_str(
+    let manifest: Value = suspect_codegen::shared_json::read(
         &files
             .iter()
             .find(|f| f.path == "cpp/sdk-manifest.json")
@@ -457,6 +458,7 @@ fn native_credential_env_security_and_portable_controls() {
             .arg("-DSUSPECT_SDK_WITH_CURL=OFF")
             .arg("-DSUSPECT_SDK_BUILD_DOCS=OFF")
             .arg("-DCMAKE_BUILD_TYPE=Release")
+            .arg("-DSUSPECT_SDK_WARNINGS_AS_ERRORS=ON")
             .arg(format!(
                 "-DCMAKE_CXX_COMPILER={}",
                 tool("SUSPECT_CPP_CXX", "clang++").display()

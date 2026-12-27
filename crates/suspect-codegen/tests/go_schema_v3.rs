@@ -640,7 +640,7 @@ fn installed_resource_sdk_keeps_typed_fields_dynamic_wire_checks_and_examples() 
         assert!(plan.protocol().capabilities().supports(capability));
     }
     let generated = plan.render();
-    let bindings: Value = serde_json::from_str(
+    let bindings: Value = suspect_codegen::shared_json::read(
         &generated
             .iter()
             .find(|f| f.path == "go/docs/source-bindings.json")

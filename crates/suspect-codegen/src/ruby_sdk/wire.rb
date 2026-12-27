@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-require 'base64'
 module __NAMESPACE__
   # Caller-owned Basic credential; UTF-8 bytes are encoded explicitly.
   class BasicCredential

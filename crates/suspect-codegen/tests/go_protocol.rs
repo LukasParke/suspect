@@ -176,7 +176,7 @@ fn shared_descriptors_are_the_go_admission_and_codec_authority() {
             );
         }
         let files = p.render();
-        let manifest: Value = serde_json::from_str(
+        let manifest: Value = suspect_codegen::shared_json::read(
             &files
                 .iter()
                 .find(|f| f.path == "go/http-manifest.json")

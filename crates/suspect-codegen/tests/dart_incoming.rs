@@ -438,7 +438,8 @@ fn incoming_part_is_static_and_receipt_less_packages_are_unchanged() {
     assert!(part.contains("part of '../incoming_sdk.dart';"));
     // Manifest stays honest: the receipt helpers are compiled source
     // semantics, not inferred wire behavior.
-    let manifest: Value = serde_json::from_str(&source(&files, "dart/sdk-manifest.json")).unwrap();
+    let manifest: Value =
+        suspect_codegen::shared_json::read(&source(&files, "dart/sdk-manifest.json")).unwrap();
     assert_eq!(manifest["inferred_pagination"], false);
     assert_eq!(manifest["automatic_retries"], false);
 }

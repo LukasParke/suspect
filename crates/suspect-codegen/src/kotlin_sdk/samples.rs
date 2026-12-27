@@ -447,24 +447,54 @@ fn response_expression(
     ))
 }
 
+/// Every example is a function of its own: the compiler's work on one coroutine
+/// grows with the square of its size, and a JVM method holds at most 64 KiB.
 pub(super) fn examples(plan: &Plan, samples: &Samples<'_>) -> String {
-    let mut out = header(plan);
-    out.push_str("import kotlinx.coroutines.runBlocking\nimport kotlinx.coroutines.flow.toList\n\n/** Executable native constructors and protocol calls from validated source values. */\npublic object GeneratedExamples {\n    /** Run the packaged source examples. */\n    @JvmStatic public fun main(args: Array<String>) = runBlocking {\n");
+    let mut main = String::new();
+    let mut functions = String::new();
     for (i, v) in samples.values.iter().enumerate() {
-        writeln!(out,"        val value{i} = {}\n        check(Json.parse(Codecs.{}.encode(value{i})) == Json.parse({}))",v.expression.replace('\n',"\n        "),v.codec,quote(&v.json)).unwrap();
+        writeln!(main, "        value{i}()").unwrap();
+        writeln!(
+            functions,
+            "    private fun value{i}() {{\n        val value = {}\n        check(Json.parse(Codecs.{}.encode(value)) == Json.parse({}))\n    }}",
+            v.expression.replace('\n', "\n        "),
+            v.codec,
+            quote(&v.json)
+        )
+        .unwrap();
     }
     let mut count = 0;
     for (c, call) in samples.calls.iter().enumerate() {
-        if let Some(response) = &call.response {
-            let op = &plan.operations[call.operation];
-            let credentials = fixture_credentials(plan);
-            writeln!(out,"        Client({credentials}, Transport {{ {response} }}, ClientOptions(serverUrl = java.net.URI(\"http://127.0.0.1/api\"))).use {{ client ->\n            {}{}\n        }}",if op.flow{"check("}else{""},if op.flow{format!("{}.toList().isNotEmpty())",if samples.first==Some(c){"Quickstart.firstRequest(client)".into()}else{call.invocation.clone()})}else if samples.first==Some(c){"Quickstart.firstRequest(client)".into()}else{call.invocation.clone()}).unwrap();
-            count += 1;
-        }
+        let Some(response) = &call.response else {
+            continue;
+        };
+        let invocation = if samples.first == Some(c) {
+            "Quickstart.firstRequest(client)"
+        } else {
+            &call.invocation
+        };
+        let invocation = if plan.operations[call.operation].flow {
+            format!("check({invocation}.toList().isNotEmpty())")
+        } else {
+            invocation.to_owned()
+        };
+        let credentials = fixture_credentials(plan);
+        writeln!(main, "        call{c}()").unwrap();
+        writeln!(
+            functions,
+            "    private suspend fun call{c}() {{\n        Client({credentials}, Transport {{ {response} }}, ClientOptions(serverUrl = java.net.URI(\"http://127.0.0.1/api\"))).use {{ client ->\n            {invocation}\n        }}\n    }}"
+        )
+        .unwrap();
+        count += 1;
     }
-    writeln!(out,"        println(\"Kotlin protocol constructor examples passed: {count} calls\")\n    }}\n}}").unwrap();
-    out
+    header(plan)
+        + "import kotlinx.coroutines.runBlocking\nimport kotlinx.coroutines.flow.toList\n\n/** Executable native constructors and protocol calls from validated source values. */\npublic object GeneratedExamples {\n    /** Run the packaged source examples. */\n    @JvmStatic public fun main(args: Array<String>) = runBlocking {\n"
+        + &main
+        + &format!("        println(\"Kotlin protocol constructor examples passed: {count} calls\")\n    }}\n\n")
+        + &functions
+        + "}\n"
 }
+
 fn fixture_credentials(plan: &Plan) -> String {
     format!(
         "Credentials({})",

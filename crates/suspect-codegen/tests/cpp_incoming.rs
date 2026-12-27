@@ -589,7 +589,8 @@ fn native_incoming_receipts_decode_and_construct() {
         .arg("-B")
         .arg(root.path().join("build"))
         .arg(format!("-DCMAKE_CXX_COMPILER={}", cxx.display()))
-        .arg("-DCMAKE_BUILD_TYPE=Debug");
+        .arg("-DCMAKE_BUILD_TYPE=Debug")
+        .arg("-DSUSPECT_SDK_WARNINGS_AS_ERRORS=ON");
     checked(&mut configure, root.path());
     checked(
         Command::new(&cmake)

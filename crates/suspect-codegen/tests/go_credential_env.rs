@@ -12,6 +12,9 @@ use suspect_ir::contract::Contract;
 use suspect_ref::{DocumentProvider, ProvidedDocument, WorkspaceBuilder};
 use suspect_source::Uri;
 
+#[path = "support/frozen.rs"]
+mod frozen;
+
 fn supplied(uri: &str, document: Value) -> Arc<Contract> {
     let uri = Uri::parse(uri).unwrap();
     let provider = Arc::new(
@@ -104,44 +107,16 @@ fn terraform_files() -> Vec<OutFile> {
     suspect_codegen::terraform::emit_provider(&provider)
 }
 
-fn inventory_hash(value: &Value) -> String {
-    format!("{:x}", Sha256::digest(serde_json::to_vec(value).unwrap()))
-}
 #[test]
-fn no_policy_retains_pre_change_sdk_and_terraform_bytes() {
-    // Captured after the split documentation emission (go/docs/api/*.rst and
-    // go/docs/operations/*.rst pages replace the single-page api/operations
-    // bodies). This binds every path, length and SHA-256, without depending
-    // on a target/ witness at runtime.
-    let synthetic = inventory(&synthetic_files());
-    assert_eq!(synthetic.as_object().unwrap().len(), 51);
-    // Pin updated for the ADR 0035 server URL policy edit to the runtime.
-    assert_eq!(
-        inventory_hash(&synthetic),
-        "10e55e3916413153cebb7d49fb102e0dec75b4b3b8d9951690eab8a552779121"
-    );
-    let terraform = inventory(&terraform_files());
-    assert_eq!(terraform.as_object().unwrap().len(), 65);
-    // Pin updated: the provider embeds the Go runtime's ADR 0035 server URL policy edit.
-    assert_eq!(
-        inventory_hash(&terraform),
-        "3d834deae2b350e57985c01578395e0c67126de5ffe2df480727485e586743b1"
-    );
-    let sdk = json!(
-        terraform
-            .as_object()
-            .unwrap()
-            .iter()
-            .filter(|(path, _)| path.starts_with("go/"))
-            .map(|(path, value)| (path.clone(), value.clone()))
-            .collect::<BTreeMap<_, _>>()
-    );
-    assert_eq!(sdk.as_object().unwrap().len(), 51);
-    // Pin updated for the Go runtime's ADR 0035 server URL policy edit.
-    assert_eq!(
-        inventory_hash(&sdk),
-        "0178e32983733c934c1313f6d862e2e1e1a772fe8d16bec3a29472508fdf7082"
-    );
+fn frozen_output_without_a_credential_policy() {
+    for (name, files) in [("go", synthetic_files()), ("terraform", terraform_files())] {
+        frozen::assert_frozen(
+            name,
+            files
+                .iter()
+                .map(|file| (file.path.as_str(), file.content.as_bytes())),
+        );
+    }
 }
 
 fn policy() -> suspect_codegen::credential_env::CredentialEnv {
@@ -539,11 +514,6 @@ fn generator_environment_values_do_not_enter_configured_or_unconfigured_artifact
         !serde_json::to_string(configured.credential_env().unwrap())
             .unwrap()
             .contains(CANARY)
-    );
-    // Pin updated for the ADR 0035 server URL policy edit to the runtime.
-    assert_eq!(
-        inventory_hash(&inventory(&synthetic_files())),
-        "10e55e3916413153cebb7d49fb102e0dec75b4b3b8d9951690eab8a552779121"
     );
 }
 

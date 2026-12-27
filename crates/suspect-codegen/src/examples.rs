@@ -538,7 +538,18 @@ impl State<'_> {
             entries.extend(validated);
             return;
         }
-        match self.first(&slot.schema, &mut Vec::new()) {
+        let mut sample = self.first(&slot.schema, &mut Vec::new());
+        // An empty list has no form in a URL or a header, so nobody can send it.
+        if matches!(slot.role, ExampleRole::Parameter { .. })
+            && matches!(&sample, Ok(Value::Array(items)) if items.is_empty())
+        {
+            match self.one_item(&slot.schema) {
+                Ok(Some(value)) => sample = Ok(value),
+                Ok(None) | Err(Failure::Unsupported(_)) => {}
+                Err(error) => sample = Err(error),
+            }
+        }
+        match sample {
             Ok(value) => entries.push(ExampleEntry {
                 role: slot.role,
                 media_type: slot.media,
@@ -631,6 +642,26 @@ impl State<'_> {
             }
         }
         entries
+    }
+    fn one_item(&mut self, id: &SchemaId) -> Result<Option<Value>, Failure> {
+        let mut id = id.clone();
+        for _ in 0..self.config.max_depth {
+            let target = self.contract.schema(&id).and_then(|schema| {
+                schema
+                    .references()
+                    .iter()
+                    .find(|r| r.keyword == "$ref")
+                    .and_then(|r| r.target.clone())
+            });
+            let Some(target) = target else { break };
+            id = target;
+        }
+        let items = id.child("items");
+        if self.contract.schema(&items).is_none() {
+            return Ok(None);
+        }
+        let value = Value::Array(vec![self.first(&items, &mut Vec::new())?]);
+        Ok(self.valid(&id, &value)?.then_some(value))
     }
     fn first(&mut self, id: &SchemaId, stack: &mut Vec<SchemaId>) -> Result<Value, Failure> {
         for value in self.candidates(id, stack)? {

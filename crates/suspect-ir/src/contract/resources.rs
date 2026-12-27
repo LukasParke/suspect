@@ -1,6 +1,7 @@
 //! Immutable logical-resource metadata over original physical source identities.
 
 mod index;
+mod portable;
 
 use std::collections::{BTreeMap, BTreeSet};
 

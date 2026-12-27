@@ -46,7 +46,7 @@ fn manifest(plan: &ModelPlan) -> Value {
         .iter()
         .find(|f| f.path == "typescript/docs-manifest.json")
         .expect("native documentation must have a plan-derived coverage manifest");
-    serde_json::from_str(&manifest.content).unwrap()
+    suspect_codegen::shared_json::read(&manifest.content).unwrap()
 }
 
 #[ignore = "requires npm/tsc and node on the test host"]

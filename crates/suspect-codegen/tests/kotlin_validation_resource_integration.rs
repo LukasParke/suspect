@@ -57,6 +57,7 @@ fn verified_default_resource_admission_matches_explicit_v3() {
         .operations()
         .map(|op| op.source().clone())
         .collect::<Vec<_>>();
+    let (contract, selected) = suspect_codegen::backend::portable(&contract, &selected);
     let explicit = kotlin_sdk::plan_sdk_v3(contract.clone(), &selected, config(&contract)).unwrap();
     let default = kotlin_sdk::plan_sdk(contract.clone(), &selected, config(&contract)).unwrap();
     assert_eq!(

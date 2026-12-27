@@ -8,9 +8,15 @@ namespace __NAMESPACE__;
 
 // The v3 evaluator composes the frozen scoped instruction implementation with
 // this resource context. Metadata is checked and cloned before any evaluation.
+internal sealed partial class CheckedProgram
+{
+    internal readonly int[] NodeResources;
+    internal readonly (string Name, int Target)[][] DynamicAnchors;
+}
+
 internal sealed partial class ValidationSession
 {
-    private readonly JsonElement _resourceData;
+    private readonly (string Name, int Target)[][] _dynamicAnchors;
     private readonly int[] _nodeResources;
     private readonly List<int> _resourceStack = new();
     private readonly HashSet<int> _enteredResources = new();
@@ -49,16 +55,15 @@ internal sealed partial class ValidationSession
         // Empty, pointer and static-anchor fallback modes do not perform lookup.
         if (anchor.ValueKind == JsonValueKind.Null) return initial;
         var name = anchor.GetString()!;
-        var resources = _resourceData.GetProperty("resources");
         // The initial target's resource is not entered before the lookup. Only
         // resources entered on this evaluation path participate, outermost first.
         foreach (var resource in _resourceStack)
         {
             Spend(at, path);
-            foreach (var binding in resources[resource].GetProperty("dynamicAnchors").EnumerateArray())
+            foreach (var binding in _dynamicAnchors[resource])
             {
                 Spend(at, path);
-                if (binding[0].GetString() == name) return binding[2].GetInt32();
+                if (binding.Name == name) return binding.Target;
             }
         }
         return initial;

@@ -590,6 +590,7 @@ fn build_sdk(plan: &SdkPlan, root: &Path, docs: bool, curl: bool) {
         .arg(root.join("build-sdk"))
         .arg(format!("-DCMAKE_CXX_COMPILER={}", cxx().display()))
         .arg("-DCMAKE_BUILD_TYPE=Release")
+        .arg("-DSUSPECT_SDK_WARNINGS_AS_ERRORS=ON")
         .arg(format!(
             "-DCMAKE_INSTALL_PREFIX={}",
             root.join("install").display()
@@ -671,6 +672,7 @@ fn consumer(root: &Path, package: &str, source: &str) -> PathBuf {
             .arg(root.join("build-consumer"))
             .arg(format!("-DCMAKE_CXX_COMPILER={}", cxx().display()))
             .arg("-DCMAKE_BUILD_TYPE=Debug")
+            .arg("-DSUSPECT_SDK_WARNINGS_AS_ERRORS=ON")
             .arg("-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF")
             .arg(format!(
                 "-DCMAKE_PREFIX_PATH={}",

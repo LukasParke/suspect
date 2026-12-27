@@ -519,7 +519,6 @@ pub(super) fn plan_with_capabilities(
         "ScalarComparer",
         "PositionalRuntime",
         "ServerRuntime",
-        "ResourceInfo",
         "ApiUrlBase",
         "Attribution",
     ];

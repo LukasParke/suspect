@@ -26,7 +26,6 @@ internal static class Probe
             token.ThrowIfCancellationRequested();authCalls++;
             Check(context.ServerUrl==authBase&&context.UrlBase==ApiUrlBase.EffectiveServer,"Hook receives the actual effective server");
             Check(context.SchemeSource.StartsWith("https://storage.example/releases/specs/parts.json#",StringComparison.Ordinal),"Scheme physical ownership");
-            Check(context.SchemeResource!.BaseUri=="https://logical.example/catalog/parts.json","Logical scheme context remains separate");
             if(context.SchemeName=="OAuth") {Check(context.MetadataUrl=="../oauth/metadata","OAuth raw metadata URL retained");Check(context.Flows.Single().TokenUrl=="./token"&&context.Flows.Single().UrlBase==ApiUrlBase.EffectiveServer,"OAuth flow base classification");}
             else Check(context.DiscoveryUrl=="../openid/config","OIDC raw discovery URL retained");
             return ValueTask.FromResult(new AuthorizationValue("Bearer","source-token"));
@@ -82,11 +81,7 @@ internal static class Probe
         var declared=Client.Operations["DeclaredServerAsync"];var metadata=declared.Servers[0];
         Check(declared.Source=="https://entry.example/root/spec/api.json#/paths/~1declared","Use-site physical mount source");
         Check(declared.TerminalSource=="https://storage.example/releases/specs/parts.json#/components/pathItems/Declared/get","Redirected terminal physical source");
-        Check(declared.UseSiteResource!.BaseUri=="https://logical.example/catalog/api.json"&&declared.TerminalResource!.CanonicalUri=="https://logical.example/catalog/parts.json#definition","Logical metadata is read directly");
-        Check(declared.UseSiteResource.Aliases.Contains("https://requested.example/bootstrap/api.json"),"Requested redirect alias is metadata");
-        Check(declared.References.Count==declared.ReferenceResources.Count,"Reference-hop contexts stay aligned");
         Check(metadata.DocumentUrl=="https://storage.example/releases/specs/parts.json"&&metadata.DocumentSource==metadata.DocumentUrl+"#","Explicit physical server document root");
-        Check(metadata.Resource!.BaseSource==metadata.DocumentUrl+"#/$self"&&metadata.Resource.BaseUri==declared.TerminalResource!.BaseUri,"Logical declaration keeps physical source ownership");
         Check(metadata.UrlBase==ApiUrlBase.ServerDocument&&metadata.ResolveUrl()=="https://storage.example/releases/Api%2Fv1/%2e%2E/North","Metadata resolution equals native request base");
         Check(Client.Operations["DefaultServerAsync"].Servers[0].DocumentUrl=="https://entry.example/root/spec/api.json","Implicit default belongs to entry document");
         Check(Client.Operations["EmptyServerAsync"].Servers[0].DocumentUrl==metadata.DocumentUrl,"Explicit empty belongs to overriding declaration");
@@ -98,7 +93,7 @@ internal static class Probe
         {
             string Read(string path){using var reader=new StreamReader(zip.GetEntry(path)!.Open());return reader.ReadToEnd();}
             var xml=XDocument.Parse(Read("lib/net8.0/Documents.Csharp.xml")).Descendants("member").Select(m=>(string)m.Attribute("name")!).ToHashSet();
-            foreach(var name in new[]{"P:Documents.Csharp.ServerInfo.DocumentUrl","P:Documents.Csharp.ServerInfo.DocumentSource","P:Documents.Csharp.ResourceInfo.CanonicalUri","P:Documents.Csharp.CredentialContext.ServerUrl","P:Documents.Csharp.CredentialContext.UrlBase"})Check(xml.Contains(name),"Installed physical/logical/base XML docs");
+            foreach(var name in new[]{"P:Documents.Csharp.ServerInfo.DocumentUrl","P:Documents.Csharp.ServerInfo.DocumentSource","P:Documents.Csharp.CredentialContext.ServerUrl","P:Documents.Csharp.CredentialContext.UrlBase"})Check(xml.Contains(name),"Installed physical/logical/base XML docs");
             Check(Read("README.md").Contains("Physical document server bases",StringComparison.Ordinal),"Native server resolution guide");
         }
         File.WriteAllText("document-server-results.json",JsonSerializer.Serialize(new{checks,requests=server.Requests.ToArray(),framework=System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription},new JsonSerializerOptions{WriteIndented=true}));

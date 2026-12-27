@@ -261,6 +261,7 @@ pub(crate) fn plan(
     }
     let mut used: BTreeSet<_> = super::reserved_types()
         .into_iter()
+        .chain(super::implicit_types())
         .map(str::to_owned)
         .collect();
     let hints = crate::model_naming::Hints::new(contract);
@@ -269,7 +270,7 @@ pub(crate) fn plan(
         .map(|id| {
             (
                 key(id),
-                allocate(&source_name(contract, id, &hints), &mut used),
+                type_name(source_name(contract, id, &hints), &mut used),
             )
         })
         .collect();
@@ -628,6 +629,15 @@ impl Planner<'_> {
         };
         CsDecl::Record { fields, extras }
     }
+}
+/// A schema called `Directory` would be ambiguous with `System.IO.Directory` in
+/// every project that uses implicit usings, so it becomes `DirectoryModel`.
+fn type_name(name: String, used: &mut BTreeSet<String>) -> String {
+    let taken = super::reserved_types()
+        .into_iter()
+        .chain(super::implicit_types())
+        .any(|reserved| reserved == name);
+    allocate(&if taken { format!("{name}Model") } else { name }, used)
 }
 fn carrier_shape(raw: &Map<String, Value>, dialect: &SchemaDialect) -> bool {
     if raw.contains_key("$ref") && raw.keys().any(|k| k != "$ref" && !inert(k, dialect)) {

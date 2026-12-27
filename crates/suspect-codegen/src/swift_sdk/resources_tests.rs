@@ -632,7 +632,7 @@ fn native_installed_physical_document_servers() {
     }
     typing(
         &root,
-        "let _: HTTPURLBase = RootServerHTTP.metadata.servers[0].urlBase\nlet _: HTTPResourceContext? = MountedServerHTTP.metadata.source.terminalResource\nlet _: SourceLocation = MountedServerHTTP.metadata.servers[0].documentBase\n",
+        "let _: HTTPURLBase = RootServerHTTP.metadata.servers[0].urlBase\nlet _: SourceLocation = MountedServerHTTP.metadata.servers[0].documentBase\n",
         &[
             (
                 "RootServerHTTP.metadata.servers[0].documentBase = SourceLocation(document: \"https://wrong.test\", pointer: \"\")",

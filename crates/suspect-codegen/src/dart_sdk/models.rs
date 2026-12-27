@@ -686,7 +686,12 @@ fn source_name(contract: &Contract, id: &SchemaId) -> String {
                 names.push("Response".into());
                 i += 1;
                 if sole_success.as_ref() != Some(&segments[i]) {
-                    names.push(segments[i].clone());
+                    // A status stays as written; a component response has a name.
+                    names.push(if segments[i].starts_with(|c: char| c.is_ascii_digit()) {
+                        segments[i].clone()
+                    } else {
+                        exported(&segments[i])
+                    });
                 }
             }
             "parameters" => names.push("Parameter".into()),

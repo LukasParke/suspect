@@ -221,9 +221,7 @@ internal object ValidationProgram {
     val roots: Map<SourceLocation, Int>
     val limits: JsonObject
     init {
-        val bytes = ValidationProgram::class.java.getResourceAsStream("validation.json")?.use { it.readNBytes(Json.MAX_BYTES + 1) }
-            ?: error("generated validation program is missing")
-        val program = Json.parse(bytes) as JsonObject
+        val program = Json.metadata("validation.json")
         check(program.text("version") == "suspect.validation.experimental.v1") { "unknown validation program version" }
         check(program.text("profile") == "oas31-jsonschema202012-static-subset") { "unknown validation profile" }
         nodes = program.array("nodes").map { it as JsonObject }

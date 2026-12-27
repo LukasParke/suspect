@@ -114,9 +114,9 @@ impl CodecPlan {
     }
 }
 
-/// Base standalone package manifest: no required dependencies. The optional
-/// `serde-json` feature adds pinned serde/serde_json adapters; HTTP manifests
-/// splice their own optional features and dependencies onto this text.
+/// Base standalone package manifest. The optional `serde-json` feature adds
+/// serde/serde_json adapters. HTTP packages turn on a working client by default;
+/// `default-features = false` leaves models and codecs without any dependency.
 pub(crate) fn cargo_manifest(package_name: &str, version: &str, http: bool) -> String {
     let features = if http {
         "http = [\"dep:url\"]\nreqwest-rustls = [\"http\", \"dep:reqwest\", \"reqwest/rustls-tls\"]\n"
@@ -124,10 +124,11 @@ pub(crate) fn cargo_manifest(package_name: &str, version: &str, http: bool) -> S
         ""
     };
     let dependencies = if http {
-        "url = { version = \"=2.5.8\", optional = true }\nreqwest = { version = \"=0.12.28\", optional = true, default-features = false }\n"
+        "url = { version = \"2.5.8\", optional = true }\nreqwest = { version = \"0.12.28\", optional = true, default-features = false }\n"
     } else {
         ""
     };
+    let default = if http { "\"reqwest-rustls\"" } else { "" };
     let include = if http {
         "[\"src/**\", \"README.md\", \"models.md\", \"docs/**\", \"http-manifest.json\", \"examples.json\", \"examples.md\", \"examples/**\"]"
     } else {
@@ -139,7 +140,7 @@ pub(crate) fn cargo_manifest(package_name: &str, version: &str, http: bool) -> S
         ""
     };
     format!(
-        "[package]\nname = {package_name:?}\nversion = {version:?}\nedition = \"2024\"\nrust-version = \"1.88\"\npublish = false\ndescription = \"Experimental source-selected OpenAPI models and validated codecs\"\nreadme = \"README.md\"\ninclude = {include}\n\n[features]\ndefault = []\nserde-json = [\"dep:serde\", \"dep:serde_json\"]\n{features}\n[dependencies]\nserde = {{ version = \"=1.0.229\", optional = true }}\nserde_json = {{ version = \"=1.0.151\", optional = true, features = [\"raw_value\"] }}\n{dependencies}\n[workspace]\n{examples}"
+        "[package]\nname = {package_name:?}\nversion = {version:?}\nedition = \"2024\"\nrust-version = \"1.88\"\npublish = false\ndescription = \"Experimental source-selected OpenAPI models and validated codecs\"\nreadme = \"README.md\"\ninclude = {include}\n\n[features]\ndefault = [{default}]\nserde-json = [\"dep:serde\", \"dep:serde_json\"]\n{features}\n[dependencies]\nserde = {{ version = \"1.0.228\", optional = true }}\nserde_json = {{ version = \"1.0.151\", optional = true, features = [\"raw_value\"] }}\n{dependencies}\n[workspace]\n{examples}"
     )
 }
 /// Plan exact, validated codecs for every public symbol and union branch.

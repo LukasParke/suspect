@@ -8,7 +8,18 @@ import { createHash } from "node:crypto";
 
 const toolRoot = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(process.argv[2] ?? "");
-const json = async (file) => JSON.parse(await readFile(file, "utf8"));
+const json = async (file) => restore(JSON.parse(await readFile(file, "utf8")));
+// Large generated files state repeated parts once; entries refer to earlier ones.
+function restore(document) {
+  if (!Array.isArray(document?.shared) || typeof document.key !== "string") return document;
+  const { key, value } = document, shared = [];
+  const part = (item) => Array.isArray(item) ? item.map(part)
+    : item === null || typeof item !== "object" ? item
+    : Object.hasOwn(item, key) ? shared[item[key]]
+    : Object.fromEntries(Object.entries(item).map(([name, child]) => [name, part(child)]));
+  for (const entry of document.shared) shared.push(part(entry));
+  return part(value);
+}
 const own = await json(path.join(toolRoot, "package.json"));
 assert.equal(process.versions.node, own.engines.node,
   `Native docs require Node ${own.engines.node}; select the pinned toolchain`);

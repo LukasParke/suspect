@@ -9,12 +9,37 @@ using global::System.Text.Json;
 
 namespace __NAMESPACE__;
 
+// The shipped program is checked and indexed once per process. Each session
+// then only carries its own budgets.
+internal sealed class CheckedProgram
+{
+    private static readonly Lazy<CheckedProgram> _shipped = new(() => new CheckedProgram(ValidationProgram.Data));
+    internal static CheckedProgram Shipped => _shipped.Value;
+    internal readonly JsonElement[] Nodes;
+    internal readonly HashSet<int> Roots = new();
+    internal readonly int MaxDepth, MaxNumberBytes, MaxEvaluationSteps, MaxEqualitySteps;
+
+    internal CheckedProgram(JsonElement program)
+    {
+        ValidationProgramGuard.Check(program);
+        // A caller-owned JsonDocument may be disposed as soon as this returns.
+        program = program.Clone();
+        Nodes = program.GetProperty("nodes").EnumerateArray().ToArray();
+        foreach (var root in program.GetProperty("roots").EnumerateArray()) Roots.Add(root.GetProperty("target").GetInt32());
+        var limits = program.GetProperty("limits");
+        MaxDepth = limits.GetProperty("maxDepth").GetInt32();
+        MaxNumberBytes = limits.GetProperty("maxNumberBytes").GetInt32();
+        MaxEvaluationSteps = limits.GetProperty("maxEvaluationSteps").GetInt32();
+        MaxEqualitySteps = limits.GetProperty("maxEqualitySteps").GetInt32();
+    }
+}
+
 // The v2 executable profile. Emission selects this asset only for a checked v2
 // closure; the frozen v1 evaluator is a separate asset. No raw schema is executed.
 internal sealed class ValidationSession
 {
-    private readonly JsonElement _nodes;
-    private readonly HashSet<int> _roots = new();
+    private readonly JsonElement[] _nodes;
+    private readonly HashSet<int> _roots;
     private readonly HashSet<(int, Instance)> _active = new();
     private readonly int _maxDepth;
     private readonly int _maxNumberBytes;
@@ -22,18 +47,16 @@ internal sealed class ValidationSession
     private int _equalities;
     private CodecException? _first;
 
-    internal ValidationSession() : this(ValidationProgram.Data) { }
-    internal ValidationSession(JsonElement program)
+    internal ValidationSession() : this(CheckedProgram.Shipped) { }
+    internal ValidationSession(JsonElement program) : this(new CheckedProgram(program)) { }
+    private ValidationSession(CheckedProgram program)
     {
-        ValidationProgramGuard.Check(program);
-        // A caller-owned JsonDocument may be disposed as soon as this returns.
-        _nodes = program.GetProperty("nodes").Clone();
-        foreach (var root in program.GetProperty("roots").EnumerateArray()) _roots.Add(root.GetProperty("target").GetInt32());
-        var limits = program.GetProperty("limits");
-        _maxDepth = limits.GetProperty("maxDepth").GetInt32();
-        _maxNumberBytes = limits.GetProperty("maxNumberBytes").GetInt32();
-        _steps = limits.GetProperty("maxEvaluationSteps").GetInt32();
-        _equalities = limits.GetProperty("maxEqualitySteps").GetInt32();
+        _nodes = program.Nodes;
+        _roots = program.Roots;
+        _maxDepth = program.MaxDepth;
+        _maxNumberBytes = program.MaxNumberBytes;
+        _steps = program.MaxEvaluationSteps;
+        _equalities = program.MaxEqualitySteps;
     }
 
     private static string Source(JsonElement at) => at.GetProperty("document").GetString() + "#" + at.GetProperty("pointer").GetString();

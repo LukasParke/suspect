@@ -32,7 +32,7 @@ fn codec_package_has_native_models_and_checked_program() {
     ] {
         assert!(files.iter().any(|file| file.path == name), "{name}");
     }
-    let manifest: serde_json::Value = serde_json::from_str(
+    let manifest: serde_json::Value = suspect_codegen::shared_json::read(
         &files
             .iter()
             .find(|file| file.path == "go/model-manifest.json")

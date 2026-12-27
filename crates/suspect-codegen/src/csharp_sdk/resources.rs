@@ -66,8 +66,16 @@ pub(super) fn runtime() -> Vec<(&'static str, String)> {
         ),
         ("HashSet<(int, Instance)>", "HashSet<(int, Instance, int)>"),
         (
-            "_nodes = program.GetProperty(\"nodes\").Clone();",
-            "_nodes = program.GetProperty(\"nodes\").Clone();\n        _resourceData = program.GetProperty(\"resourceContext\").Clone();\n        _nodeResources = _resourceData.GetProperty(\"nodeScopes\").EnumerateArray().Select(scope => scope[0].GetInt32()).ToArray();",
+            "internal sealed class CheckedProgram",
+            "internal sealed partial class CheckedProgram",
+        ),
+        (
+            "Nodes = program.GetProperty(\"nodes\").EnumerateArray().ToArray();",
+            "Nodes = program.GetProperty(\"nodes\").EnumerateArray().ToArray();\n        var resources = program.GetProperty(\"resourceContext\");\n        NodeResources = resources.GetProperty(\"nodeScopes\").EnumerateArray().Select(scope => scope[0].GetInt32()).ToArray();\n        DynamicAnchors = resources.GetProperty(\"resources\").EnumerateArray().Select(resource => resource.GetProperty(\"dynamicAnchors\").EnumerateArray().Select(binding => (binding[0].GetString()!, binding[2].GetInt32())).ToArray()).ToArray();",
+        ),
+        (
+            "_nodes = program.Nodes;",
+            "_nodes = program.Nodes;\n        _nodeResources = program.NodeResources;\n        _dynamicAnchors = program.DynamicAnchors;",
         ),
         (
             "if (!_active.Add((index, instance))) throw Failure(source, path, \"Nonproductive recursive schema evaluation\");",

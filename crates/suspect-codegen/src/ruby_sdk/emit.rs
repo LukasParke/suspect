@@ -398,10 +398,10 @@ pub(super) fn package(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
     );
     add(
         format!("lib/{req}/http-protocol.json"),
-        serde_json::to_string(plan.protocol()).unwrap() + "\n",
+        crate::shared_json::data(&plan.protocol().runtime_data()) + "\n",
     );
     let mut program = format!(
-        "# frozen_string_literal: true\nmodule {ns}\n  # @api private\n  module Internal\n    PROGRAM = load_program(::File.binread(::File.join(__dir__, 'validation-program.json'), 16 * 1024 * 1024 + 1))\n    PROTOCOL = freeze_tree(Json.parse(::File.binread(::File.join(__dir__, 'http-protocol.json'), 16 * 1024 * 1024 + 1), max_bytes: 16 * 1024 * 1024, max_work: 128 * 1024 * 1024))\n    SCHEMA_INDICES = {{\n"
+        "# frozen_string_literal: true\nmodule {ns}\n  # @api private\n  module Internal\n    PROGRAM = load_program(::File.binread(::File.join(__dir__, 'validation-program.json'), 16 * 1024 * 1024 + 1))\n    PROTOCOL = restore_shared(::File.read(::File.join(__dir__, 'http-protocol.json'), encoding: 'UTF-8'))\n    SCHEMA_INDICES = {{\n"
     );
     for root in &plan.program().roots {
         writeln!(
@@ -442,7 +442,7 @@ pub(super) fn package(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
     add(
         format!("{}.gemspec", package.name),
         format!(
-            "# frozen_string_literal: true\nGem::Specification.new do |s|\n  s.name = {}\n  s.version = {}\n  s.summary = 'Native Ruby SDK with source-bound HTTP and exact codecs'\n  s.authors = ['SDK package maintainer']\n  s.required_ruby_version = '>= 3.3.12'\n  s.files = Dir['lib/**/*.rb', 'lib/**/*.json', 'sig/**/*.rbs', 'examples/**/*.rb'] + ['README.md','OPERATIONS.md','RUNTIME.md','EXAMPLES.md','source-map.json','examples.json','.yardopts']\n  s.require_paths = ['lib']\n  s.add_dependency 'net-http', '>= 0.4.1', '< 1.0'\n  s.add_dependency 'uri', '>= 0.13.3', '< 2.0'\n  s.add_dependency 'openssl', '>= 3.2', '< 5.0'\n  s.add_dependency 'timeout', '>= 0.4.1', '< 1.0'\n  s.add_dependency 'base64', '>= 0.2', '< 1.0'\n  s.add_dependency 'securerandom', '>= 0.3', '< 1.0'\nend\n",
+            "# frozen_string_literal: true\nGem::Specification.new do |s|\n  s.name = {}\n  s.version = {}\n  s.summary = 'Native Ruby SDK with source-bound HTTP and exact codecs'\n  s.authors = ['SDK package maintainer']\n  s.required_ruby_version = '>= 3.3.12'\n  s.files = Dir['lib/**/*.rb', 'lib/**/*.json', 'sig/**/*.rbs', 'examples/**/*.rb'] + ['README.md','OPERATIONS.md','RUNTIME.md','EXAMPLES.md','source-map.json','examples.json','.yardopts']\n  s.require_paths = ['lib']\n  s.add_dependency 'net-http', '>= 0.4.1', '< 1.0'\n  s.add_dependency 'uri', '>= 0.13.3', '< 2.0'\n  s.add_dependency 'openssl', '>= 3.2', '< 5.0'\n  s.add_dependency 'timeout', '>= 0.4.1', '< 1.0'\n  s.add_dependency 'securerandom', '>= 0.3', '< 1.0'\nend\n",
             q(&package.name),
             q(&package.version)
         ),
@@ -1392,7 +1392,7 @@ fn examples(plan: &SdkPlan, p: &PackageConfig) -> (String, Option<String>) {
     (out, quick)
 }
 fn source_map(plan: &SdkPlan, p: &PackageConfig) -> String {
-    format!("{}\n",serde_json::to_string_pretty(&json!({"version":"suspect.ruby-native-plan.v2","protocolVersion":plan.protocol().version(),"adapter":plan.protocol().capabilities(),"package":{"name":p.name,"require":p.require_name,"namespace":p.namespace},"models":plan.models().symbols().map(|s|json!({"source":src(&s.source),"schemaIndex":s.schema_index,"name":s.name,"typeName":s.type_name})).collect::<Vec<_>>(),"records":plan.records().iter().map(|r|json!({"source":src(&r.source),"name":r.name,"fields":r.fields.iter().map(|f|json!({"name":f.name,"wire":f.wire_name,"required":f.required,"type":native_type(plan,&f.value_type,true)})).collect::<Vec<_>>()})).collect::<Vec<_>>(),"operations":plan.operations().iter().map(|o|json!({"source":src(&o.source),"operationId":o.operation_id,"method":o.method_name,"body":o.body.as_ref().map(|b|b.media.iter().map(|m|json!({"media":m.wire.media_type().declared(),"type":native_type(plan,&m.value_type,true)})).collect::<Vec<_>>()),"responses":o.responses.iter().map(|r|json!({"status":r.status_key,"class":r.class_name,"errorClass":r.error_class,"type":response_type(plan,r)})).collect::<Vec<_>>()})).collect::<Vec<_>>()})).unwrap())
+    format!("{}\n",crate::shared_json::evidence(&json!({"version":"suspect.ruby-native-plan.v2","protocolVersion":plan.protocol().version(),"adapter":plan.protocol().capabilities(),"package":{"name":p.name,"require":p.require_name,"namespace":p.namespace},"models":plan.models().symbols().map(|s|json!({"source":src(&s.source),"schemaIndex":s.schema_index,"name":s.name,"typeName":s.type_name})).collect::<Vec<_>>(),"records":plan.records().iter().map(|r|json!({"source":src(&r.source),"name":r.name,"fields":r.fields.iter().map(|f|json!({"name":f.name,"wire":f.wire_name,"required":f.required,"type":native_type(plan,&f.value_type,true)})).collect::<Vec<_>>()})).collect::<Vec<_>>(),"operations":plan.operations().iter().map(|o|json!({"source":src(&o.source),"operationId":o.operation_id,"method":o.method_name,"body":o.body.as_ref().map(|b|b.media.iter().map(|m|json!({"media":m.wire.media_type().declared(),"type":native_type(plan,&m.value_type,true)})).collect::<Vec<_>>()),"responses":o.responses.iter().map(|r|json!({"status":r.status_key,"class":r.class_name,"errorClass":r.error_class,"type":response_type(plan,r)})).collect::<Vec<_>>()})).collect::<Vec<_>>()})))
 }
 /// The README's first call when no source example yields a complete
 /// quickstart: the first operation (plan order) callable with no inputs,

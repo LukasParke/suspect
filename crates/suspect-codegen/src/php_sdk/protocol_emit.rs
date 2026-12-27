@@ -45,7 +45,7 @@ pub(super) fn package(plan: &SdkPlan) -> Vec<OutFile> {
         "docs/protocol.json",
         format!(
             "{}\n",
-            serde_json::to_string_pretty(&plan.surface.protocol).unwrap()
+            crate::shared_json::evidence(&plan.surface.protocol)
         ),
     );
     put(
@@ -284,7 +284,7 @@ impl Emitter<'_> {
             "/** Immutable admitted protocol metadata. @internal */\nfinal class ProtocolData {\n",
         );
         for op in self.plan.operations() {
-            writeln!(out,"    public static function {}(): JsonValue {{\n        /** @var JsonValue|null $value */\n        static $value = null;\n        return $value ??= JsonValue::parse({});\n    }}",op.method,php(&serde_json::to_string(&op.wire).unwrap())).unwrap();
+            writeln!(out,"    public static function {}(): JsonValue {{\n        /** @var JsonValue|null $value */\n        static $value = null;\n        return $value ??= JsonValue::parse({});\n    }}",op.method,php_data(&op.wire.runtime_data().to_string())).unwrap();
         }
         out.push_str("}\n");
         out
@@ -1208,7 +1208,7 @@ Standard generation has no compatibility profiles. `LegacyBinaryStringV1` is an 
         if let Some(policy) = self.plan.credential_env() {
             value["credentialEnv"] = json!({"policy":policy.semantic_descriptor(),"factory":{"owner":"Client","name":"fromEnv","static":true,"parameters":["transport","options"],"environmentRead":"factory-time","explicitConstructorUsesEnvironment":false}});
         }
-        serde_json::to_string_pretty(&value).unwrap()
+        crate::shared_json::evidence(&value)
     }
     fn protocol_types(&self) -> Vec<Value> {
         let field = |name: &str,
@@ -1527,6 +1527,10 @@ fn location(location: wire::ParameterLocation) -> &'static str {
         wire::ParameterLocation::Header => "header",
         wire::ParameterLocation::Cookie => "cookie",
     }
+}
+/// JSON is mostly double quotes, which a single-quoted literal leaves alone.
+fn php_data(json: &str) -> String {
+    format!("'{}'", json.replace('\\', "\\\\").replace('\'', "\\'"))
 }
 pub(super) fn php(value: &str) -> String {
     let mut out = String::from("\"");

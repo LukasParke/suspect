@@ -9,16 +9,12 @@ final class PhysicalServerTests: XCTestCase {
     func testLogicalMetadataKeepsPhysicalServerOwnership() throws {
         let root = RootServerHTTP.metadata
         XCTAssertEqual(root.source.useSite.document, base + "/specs/releases/api.json")
-        XCTAssertEqual(root.source.useSiteResource?.canonicalURI, "https://logical.swift.test/api.json#revision")
         XCTAssertEqual(root.servers[0].documentBase.document, base + "/specs/releases/api.json")
         XCTAssertEqual(root.servers[0].urlBase, .serverDocument)
         XCTAssertEqual(try root.servers[0].resolve().absoluteString, base + "/specs/service/v1")
         let mounted = MountedServerHTTP.metadata
         XCTAssertEqual(mounted.source.useSite.document, base + "/specs/releases/api.json")
         XCTAssertEqual(mounted.source.terminal.document, base + "/artifacts/nested/parts.json")
-        XCTAssertEqual(mounted.source.terminalResource?.baseURI, "https://logical.swift.test/parts.json")
-        XCTAssertEqual(mounted.source.references.count, mounted.source.referenceResources.count)
-        XCTAssertFalse(mounted.source.references.isEmpty)
         XCTAssertEqual(mounted.servers[0].documentBase.document, base + "/artifacts/nested/parts.json")
         XCTAssertEqual(try mounted.servers[0].resolve().absoluteString, base + "/artifacts/owned/v1")
         XCTAssertThrowsError(try mounted.servers[0].resolve(variables: ["version":"undeclared"]))
@@ -52,7 +48,6 @@ final class PhysicalServerTests: XCTestCase {
     func testFileSourcesNeedExplicitHTTPDocumentBase() async throws {
         let server = LocalServerHTTP.metadata.servers[0]
         XCTAssertEqual(server.documentBase.document, "file:///SwiftProvided/local.json")
-        XCTAssertEqual(server.source?.terminalResource?.baseURI, "https://logical.swift.test/local.json")
         XCTAssertThrowsError(try server.resolve())
         XCTAssertEqual(try server.resolve(documentURL: base + "/explicit/specs/api.json").absoluteString, base + "/explicit/specs/local")
         do { _ = try await Client().localServer(); XCTFail("file source acquired an invented origin") }
@@ -68,7 +63,6 @@ final class PhysicalServerTests: XCTestCase {
             XCTAssertEqual(context.flows[0].urlBase, .effectiveServer)
             XCTAssertEqual(context.flows[0].tokenURL?.value, "./token")
             XCTAssertEqual(context.metadataURL?.value, "../metadata")
-            XCTAssertEqual(context.scheme.terminalResource?.baseURI, "https://logical.swift.test/api.json")
             XCTAssertEqual(URL(string: context.flows[0].tokenURL!.value, relativeTo: context.serverURL!)?.absoluteURL.absoluteString, expected.replacingOccurrences(of: "/v1", with: "/token"))
             return "Caller oauth"
         }, oidc: { context in
@@ -86,7 +80,6 @@ final class PhysicalServerTests: XCTestCase {
         let response = try await Client().linkServer()
         let link = try XCTUnwrap(response.links.first)
         XCTAssertEqual(link.source.terminal.document, base + "/artifacts/nested/links.json")
-        XCTAssertEqual(link.source.terminalResource?.baseURI, "https://logical.swift.test/links.json")
         let server = try XCTUnwrap(link.server)
         XCTAssertEqual(server.documentBase.document, base + "/artifacts/nested/links.json")
         XCTAssertEqual(try server.resolve().absoluteString, base + "/artifacts/linked")

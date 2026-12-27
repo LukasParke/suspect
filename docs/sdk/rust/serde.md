@@ -15,17 +15,17 @@ default = []
 serde-json = ["dep:serde", "dep:serde_json"]
 
 [dependencies]
-serde = { version = "=1.0.229", optional = true }
-serde_json = { version = "=1.0.151", optional = true, features = ["raw_value"] }
+serde = { version = "1.0.228", optional = true }
+serde_json = { version = "1.0.151", optional = true, features = ["raw_value"] }
 ```
 
-Versions are the reviewed workspace pins (`Cargo.lock`: serde 1.0.229, serde_json
-1.0.151). `raw_value` preserves original JSON tokens. The package leaves the
+These are lowest supported versions, not exact pins, so the package resolves
+alongside other crates in the caller's workspace. `raw_value` preserves original JSON tokens. The package leaves the
 caller's `arbitrary_precision` choice alone; native consumers exercise both
 settings under Cargo feature unification.
 
 HTTP packages (`rust_http::emit_http`) add `http`/`reqwest-rustls` features and the
-pinned `url`/`reqwest` dependencies onto this same base manifest; `serde-json` stays
+`url`/`reqwest` dependencies onto this same base manifest; `serde-json` stays
 independent of HTTP. Enabling the adapter does not enable a transport; transports
 do not enable these codec adapters (their own dependency graphs can use Serde).
 

@@ -12,6 +12,9 @@ use suspect_ir::contract::{Contract, SourceId};
 use suspect_ref::{DocumentProvider, ProvidedDocument, WorkspaceBuilder};
 use suspect_source::Uri;
 
+#[path = "support/frozen.rs"]
+mod frozen;
+
 const ENTRY: &str = "https://physical.example/credential-env.json";
 fn document() -> Value {
     let mut paths = serde_json::Map::new();
@@ -77,23 +80,13 @@ fn files(plan: &HttpPlan, name: &str) -> Vec<suspect_codegen::OutFile> {
 }
 
 #[test]
-fn rust_no_policy_artifacts_match_pre_env_checkpoint() {
+fn frozen_output_without_a_credential_policy() {
     let files = files(&plan(Default::default()), "credential-env-sdk");
-    let hashes = files
-        .iter()
-        .map(|file| {
-            (
-                file.path.clone(),
-                format!("{:x}", Sha256::digest(file.content.as_bytes())),
-            )
-        })
-        .collect::<BTreeMap<_, _>>();
-    // Pin (servers.rs, http.rs, execution-contract.md) updated for the ADR 0035 server URL policy.
-    let expected: BTreeMap<String, String> =
-        serde_json::from_str(include_str!("fixtures/rust-credential-env-no-policy.json")).unwrap();
-    assert_eq!(
-        hashes, expected,
-        "unconfigured output must match the pre-env artifact checkpoint"
+    frozen::assert_frozen(
+        "rust",
+        files
+            .iter()
+            .map(|file| (file.path.as_str(), file.content.as_bytes())),
     );
 }
 
@@ -180,7 +173,7 @@ fn rust_credential_env_is_source_bound_and_reserves_only_configured_helpers() {
         "from_env"
     );
     let files = files(&configured, "credential-env-sdk");
-    let manifest: Value = serde_json::from_str(
+    let manifest: Value = suspect_codegen::shared_json::read(
         &files
             .iter()
             .find(|f| f.path == "rust/http-manifest.json")

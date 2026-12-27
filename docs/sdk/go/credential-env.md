@@ -114,21 +114,16 @@ when a fixture `-server-url` is supplied without `-token`. An explicitly supplie
 example's default invocation still performs local codec checks only.
 
 No-policy generation emits the established artifacts and names byte-for-byte.
-The pre-change witness covers 34 synthetic Go SDK files and all 48 Terraform
-fixture artifacts, including its 34-file Go SDK dependency. Inventory hashes bind
-each path, byte length and SHA-256:
-
-| Inventory | SHA-256 |
-| --- | --- |
-| Synthetic SDK | `0724e1c4c26a8861ae87b3d5a9028ee1502feca87f7f317c061be9b3c3f62336` |
-| Terraform provider and SDK | `eb880b0850550fa8b69d2852e988414699376e750b7b55486e3688078a50dcf6` |
-| Terraform's Go SDK only | `2a4ea978860555651e64491ef0aee742fd551e2837ae519f0a7cceb9ae374d63` |
+The hashes of every file, for the synthetic SDK and for the Terraform provider
+with its Go SDK, are in `tests/fixtures/frozen/go.json` and
+`tests/fixtures/frozen/terraform.json`. `cargo xtask bless` updates them after an
+intended change.
 
 ## Maintained verification
 
 `crates/suspect-codegen/tests/go_credential_env.rs` contains these selectors:
 
-1. `no_policy_retains_pre_change_sdk_and_terraform_bytes`
+1. `frozen_output_without_a_credential_policy`
 2. `policy_binds_actual_sources_and_allocates_factory_without_changing_explicit_api`
 3. `unsupported_env_attachment_is_refused_by_shared_binder_before_artifacts`
 4. `generator_environment_values_do_not_enter_configured_or_unconfigured_artifacts`

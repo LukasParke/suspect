@@ -869,8 +869,6 @@ try{
     badResponse=true;await assert.rejects(client.strict({body:{value:1n}}),error=>operations.isSdkError(error)&&error.kind==='response-decoding');
     const metadata=operations.operationMetadata.strict.body.media[0].source;
     assert.equal(metadata.terminal.source.document,'https://physical.test/api.json');
-    assert.equal(metadata.terminal_resource.canonical_uri,'https://logical.test/catalog/api.json#revision');
-    assert.ok(Object.isFrozen(metadata.terminal_resource));
     console.log('resource SDK models/http/examples/docs',process.version);
 }finally{await new Promise(resolve=>server.close(resolve));}
 "#;
@@ -1254,12 +1252,9 @@ fn browser_v3_executes_official_sources_dynamic_sdk_calls_and_contextual_codecs(
 
 const PHYSICAL_TYPES: &str = r#"
 import {createClient} from '@fixture/resource-sdk';
-import type {CredentialContext,ResourceContext,ServerPlan} from '@fixture/resource-sdk/operations';
+import type {CredentialContext,ServerPlan} from '@fixture/resource-sdk/operations';
 export function credentials(context:CredentialContext){
     const apiBase:string=context.effectiveServerURL;
-    const metadata:ResourceContext|null|undefined=context.requirement.scheme.terminal_resource;
-    // @ts-expect-error logical names are immutable metadata
-    if(metadata)metadata.canonical_uri='https://rewritten.test';
     return {authorization:'Custom native'};
 }
 export async function calls(){const client=createClient({auth:{auth:credentials}});await client.fromDocument();await client.empty();await client.fromDocument({}, {server:{variables:{region:'us'},documentURL:'https://physical.test/spec.json'}});
@@ -1285,7 +1280,7 @@ const rawFetch=(input,init)=>new Promise((resolve,reject)=>{
     const match=/^http:\/\/([^/]+)(\/.*)$/.exec(String(input));assert.ok(match,'physical HTTP URI');
     const request=httpRequest({hostname:'127.0.0.1',port:server.address().port,method:init.method,path:match[2],headers:{...Object.fromEntries(init.headers),host:match[1]}},response=>{response.resume();response.on('end',()=>resolve(new Response(null,{status:response.statusCode})));});request.on('error',reject);request.end();
 });
-const auth={auth:context=>{contexts.push(context.effectiveServerURL);assert.equal(context.requirement.credential.metadata_url.value,'../oauth-metadata');assert.equal(context.requirement.credential.flows[0].token_url.value,'token');assert.equal(context.requirement.scheme.terminal.source.document,'http://effective.test/cdn/spec/paths.json');assert.equal(context.requirement.scheme.terminal_resource.canonical_uri,'https://logical.test/catalog/paths.json#revision');return {authorization:'Custom native'};}};
+const auth={auth:context=>{contexts.push(context.effectiveServerURL);assert.equal(context.requirement.credential.metadata_url.value,'../oauth-metadata');assert.equal(context.requirement.credential.flows[0].token_url.value,'token');assert.equal(context.requirement.scheme.terminal.source.document,'http://effective.test/cdn/spec/paths.json');return {authorization:'Custom native'};}};
 try{
     const client=createClient({auth,fetch:rawFetch});
     await client.fromDocument();await client.fromDocument({}, {server:{variables:{region:'us'}}});await client.absent();await client.empty();await client.encoded();
@@ -1302,7 +1297,6 @@ try{
     assert.equal(received.length,6,'normalization/invalid overrides never reach transport; metadata endpoints are not acquired');
     const origin=operations.operationMetadata.fromDocument.source;
     assert.equal(origin.use_site.source.document,'http://entry.test/specs/api.json');assert.equal(origin.terminal.source.document,'http://effective.test/cdn/spec/paths.json');
-    assert.equal(origin.terminal_resource.canonical_uri,'https://logical.test/catalog/paths.json#revision');
     assert.equal(operations.operationMetadata.absent.servers.candidates[0].document_base.source.document,'http://entry.test/specs/api.json');
     console.log('physical document server bases and exact wire paths',process.version);
 }finally{await new Promise(resolve=>server.close(resolve));}

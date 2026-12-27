@@ -322,12 +322,21 @@ func httpBind[T any](codec Codec[T]) httpValueCodec {
 		return codec.EncodeValue(value)
 	}, decode: func(v Value) (any, error) { return codec.DecodeValue(v) }}
 }
-func httpLoadOperation(text string) httpOperation {
-	var result httpOperation
-	if err := json.Unmarshal([]byte(text), &result); err != nil {
-		panic(err)
-	}
-	return result
+// httpLazyOperation parses its description on first use. A program pays nothing
+// at startup, and the linker can drop the operations it never calls.
+type httpLazyOperation struct {
+	once  sync.Once
+	text  string
+	value httpOperation
+}
+
+func (o *httpLazyOperation) load() httpOperation {
+	o.once.Do(func() {
+		if err := json.Unmarshal([]byte(o.text), &o.value); err != nil {
+			panic(err)
+		}
+	})
+	return o.value
 }
 func httpCopy[T any](value T) T {
 	data, err := json.Marshal(value)

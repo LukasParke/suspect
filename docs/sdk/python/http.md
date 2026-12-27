@@ -36,7 +36,7 @@ emitted Python to rediscover an API or maintains a second signature table.
 Distribution name, exact SemVer input (also required to satisfy Python PEP 440)
 and import identifier are checked before
 emission, including explicit reserved import names. The package uses Python
-3.11+, hatchling 1.29.0 and httpx 0.28.1. Output paths are rooted at `python/`:
+3.11+, hatchling 1.29.0 and httpx 0.28 (0.28.1 or newer). Output paths are rooted at `python/`:
 
 - `pyproject.toml`, `README.md`.
 - `src/<import>/__init__.py`, `py.typed`, `_client.py`, `_runtime.py`.

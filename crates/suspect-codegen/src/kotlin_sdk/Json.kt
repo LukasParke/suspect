@@ -125,9 +125,12 @@ public data class JsonLimits(
     }
 }
 
-internal class JsonBudget(val limits: JsonLimits, val checkpoint: () -> Unit) {
-    private var remaining = limits.maxValues
-    private var work = limits.maxWorkBytes
+internal class JsonBudget(
+    val limits: JsonLimits,
+    val checkpoint: () -> Unit,
+    private var remaining: Int = limits.maxValues,
+    private var work: Int = limits.maxWorkBytes,
+) {
     fun value(depth: Int) {
         checkpoint()
         if (depth >= limits.maxDepth || remaining-- <= 0) resource("JSON nesting/value limit exceeded")
@@ -143,6 +146,16 @@ internal class JsonBudget(val limits: JsonLimits, val checkpoint: () -> Unit) {
 /** Strict, finite exact JSON I/O. Duplicate keys and trailing data are rejected. */
 public object Json {
     internal const val MAX_BYTES: Int = 4 * 1024 * 1024
+    // The generator refuses to write larger package metadata.
+    private const val MAX_METADATA_BYTES: Int = 16 * 1024 * 1024
+
+    /** Reads metadata that ships in this package. The limits for data from callers and servers don't apply to it. */
+    internal fun metadata(name: String): JsonObject {
+        val bytes = Json::class.java.getResourceAsStream(name)?.use { it.readNBytes(MAX_METADATA_BYTES + 1) }
+            ?: error("generated $name is missing")
+        check(bytes.size <= MAX_METADATA_BYTES) { "generated $name is too large" }
+        return Parser(bytes.toString(Charsets.UTF_8), JsonBudget(JsonLimits(), {}, Int.MAX_VALUE, Int.MAX_VALUE)).document() as JsonObject
+    }
 
     /** Parse a document, retaining exact numbers and distinct Unicode keys. */
     public fun parse(text: String, limits: JsonLimits = JsonLimits()): JsonValue = parseChecked(text, limits) {}

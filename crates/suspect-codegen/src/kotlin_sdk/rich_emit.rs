@@ -71,10 +71,9 @@ pub(super) fn package(plan: &Plan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>> 
         format!("src/main/kotlin/{prefix}/Models.kt"),
         emit::models(plan),
     );
-    add(
-        format!("src/main/kotlin/{prefix}/Codecs.kt"),
-        emit::codecs(plan),
-    );
+    for (name, content) in emit::codecs(plan) {
+        add(format!("src/main/kotlin/{prefix}/{name}.kt"), content);
+    }
     add(
         format!("src/main/kotlin/{prefix}/Attribution.kt"),
         emit::attribution(plan),
@@ -102,7 +101,7 @@ pub(super) fn package(plan: &Plan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>> 
         format!("src/main/resources/{prefix}/validation.json"),
         serde_json::to_string(&plan.program).unwrap(),
     );
-    let protocol = serde_json::to_string(plan.protocol()).unwrap();
+    let protocol = crate::shared_json::data(&plan.protocol().runtime_data());
     if protocol.len() > 16 * 1024 * 1024 {
         return Err(vec![diagnostic(
             &plan.contract,
@@ -113,9 +112,12 @@ pub(super) fn package(plan: &Plan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>> 
     }
     add(
         format!("src/main/resources/{prefix}/protocol.json"),
-        protocol.clone(),
+        protocol,
     );
-    add("docs/protocol.json".into(), protocol);
+    add(
+        "docs/protocol.json".into(),
+        crate::shared_json::evidence(plan.protocol()),
+    );
     add(
         format!("src/test/kotlin/{prefix}/GeneratedExamples.kt"),
         samples::examples(plan, &samples),
@@ -157,7 +159,7 @@ pub(super) fn package(plan: &Plan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>> 
         crate::http_examples::markdown(&plan.examples, "mvn test-compile exec:exec@examples"),
     );
     add("docs/symbols.json".into(), manifest(plan));
-    add("docs/coverage.json".into(),format!("{}\n",serde_json::to_string_pretty(&json!({"format":"suspect-kotlin-sdk-coverage-v2","kotlin":KOTLIN_VERSION,"dokka":DOKKA_VERSION,"operations":plan.operations.len(),"schemas":plan.models.symbols().len(),"exampleFindings":plan.examples.diagnostics().len(),"capabilities":plan.protocol.capabilities()})).unwrap()));
+    add("docs/coverage.json".into(),format!("{}\n",crate::shared_json::evidence(&json!({"format":"suspect-kotlin-sdk-coverage-v2","kotlin":KOTLIN_VERSION,"dokka":DOKKA_VERSION,"operations":plan.operations.len(),"schemas":plan.models.symbols().len(),"exampleFindings":plan.examples.diagnostics().len(),"capabilities":plan.protocol.capabilities()}))));
     add("docs/reference.md".into(), reference(plan));
     add("README.md".into(), readme(plan, &samples));
     files.sort_by(|a, b| a.path.cmp(&b.path));
@@ -792,7 +794,7 @@ fn encode_request_media(
     }
 }
 fn manifest(plan: &Plan) -> String {
-    serde_json::to_string_pretty(&json!({"format":"suspect-kotlin-sdk-symbols-v2","operations":plan.operations.iter().map(|op|json!({"operationId":op.operation_id,"source":{"document":op.source.document().as_str(),"pointer":op.source.pointer()},"method":op.method_name,"input":op.input_type,"constructor":op.constructor,"result":op.result_type,"resultDataType":op.result_data_type,"flow":op.flow,"apiException":op.error_type,"responses":op.responses.iter().map(|r|json!({"status":r.status_key,"success":r.success,"constructor":r.constructor,"type":r.kotlin_type,"stream":r.stream,"headers":r.headers_type})).collect::<Vec<_>>()})).collect::<Vec<_>>(),"schemas":plan.models.symbols().iter().map(|s|json!({"name":s.name,"type":s.kotlin_type,"codec":s.codec_name,"source":{"document":s.source.document().as_str(),"pointer":s.source.pointer()}})).collect::<Vec<_>>()})).unwrap()
+    crate::shared_json::evidence(&json!({"format":"suspect-kotlin-sdk-symbols-v2","operations":plan.operations.iter().map(|op|json!({"operationId":op.operation_id,"source":{"document":op.source.document().as_str(),"pointer":op.source.pointer()},"method":op.method_name,"input":op.input_type,"constructor":op.constructor,"result":op.result_type,"resultDataType":op.result_data_type,"flow":op.flow,"apiException":op.error_type,"responses":op.responses.iter().map(|r|json!({"status":r.status_key,"success":r.success,"constructor":r.constructor,"type":r.kotlin_type,"stream":r.stream,"headers":r.headers_type})).collect::<Vec<_>>()})).collect::<Vec<_>>(),"schemas":plan.models.symbols().iter().map(|s|json!({"name":s.name,"type":s.kotlin_type,"codec":s.codec_name,"source":{"document":s.source.document().as_str(),"pointer":s.source.pointer()}})).collect::<Vec<_>>()}))
 }
 fn reference(plan: &Plan) -> String {
     let mut out = String::from("# Kotlin native reference\n\n");

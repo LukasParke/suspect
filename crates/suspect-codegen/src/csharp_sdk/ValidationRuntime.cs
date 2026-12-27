@@ -9,12 +9,39 @@ using global::System.Text.Json;
 
 namespace __NAMESPACE__;
 
+// The shipped program is checked and indexed once per process. Each session
+// then only carries its own budgets.
+internal sealed class CheckedProgram
+{
+    private static readonly Lazy<CheckedProgram> _shipped = new(() => new CheckedProgram(ValidationProgram.Data));
+    internal static CheckedProgram Shipped => _shipped.Value;
+    internal readonly JsonElement[] Nodes;
+    internal readonly HashSet<int> Roots = new();
+    internal readonly int MaxDepth, MaxNumberBytes, MaxEvaluationSteps, MaxEqualitySteps;
+
+    internal CheckedProgram(JsonElement program)
+    {
+        if (program.GetProperty("version").GetString() != "suspect.validation.experimental.v1" ||
+            program.GetProperty("profile").GetString() != "oas31-jsonschema202012-static-subset")
+            throw new CodecException(CodecErrorKind.EvaluationFailure, "Unsupported validation program version/profile");
+        // A caller-owned JsonDocument may be disposed as soon as this returns.
+        program = program.Clone();
+        Nodes = program.GetProperty("nodes").EnumerateArray().ToArray();
+        foreach (var root in program.GetProperty("roots").EnumerateArray()) Roots.Add(root.GetProperty("target").GetInt32());
+        var limits = program.GetProperty("limits");
+        MaxDepth = limits.GetProperty("maxDepth").GetInt32();
+        MaxNumberBytes = limits.GetProperty("maxNumberBytes").GetInt32();
+        MaxEvaluationSteps = limits.GetProperty("maxEvaluationSteps").GetInt32();
+        MaxEqualitySteps = limits.GetProperty("maxEqualitySteps").GetInt32();
+    }
+}
+
 // Executes only the checked portable program. Raw schemas are documentation,
 // never another independently implemented source-schema interpreter.
 internal sealed class ValidationSession
 {
-    private readonly JsonElement _nodes;
-    private readonly HashSet<int> _roots = new();
+    private readonly JsonElement[] _nodes;
+    private readonly HashSet<int> _roots;
     private readonly HashSet<(int, string)> _active = new();
     private readonly int _maxDepth;
     private readonly int _maxNumberBytes;
@@ -22,19 +49,16 @@ internal sealed class ValidationSession
     private int _equalities;
     private CodecException? _first;
 
-    internal ValidationSession() : this(ValidationProgram.Data) { }
-    internal ValidationSession(JsonElement program)
+    internal ValidationSession() : this(CheckedProgram.Shipped) { }
+    internal ValidationSession(JsonElement program) : this(new CheckedProgram(program)) { }
+    private ValidationSession(CheckedProgram program)
     {
-        if (program.GetProperty("version").GetString() != "suspect.validation.experimental.v1" ||
-            program.GetProperty("profile").GetString() != "oas31-jsonschema202012-static-subset")
-            throw new CodecException(CodecErrorKind.EvaluationFailure, "Unsupported validation program version/profile");
-        _nodes = program.GetProperty("nodes");
-        foreach (var root in program.GetProperty("roots").EnumerateArray()) _roots.Add(root.GetProperty("target").GetInt32());
-        var limits = program.GetProperty("limits");
-        _maxDepth = limits.GetProperty("maxDepth").GetInt32();
-        _maxNumberBytes = limits.GetProperty("maxNumberBytes").GetInt32();
-        _steps = limits.GetProperty("maxEvaluationSteps").GetInt32();
-        _equalities = limits.GetProperty("maxEqualitySteps").GetInt32();
+        _nodes = program.Nodes;
+        _roots = program.Roots;
+        _maxDepth = program.MaxDepth;
+        _maxNumberBytes = program.MaxNumberBytes;
+        _steps = program.MaxEvaluationSteps;
+        _equalities = program.MaxEqualitySteps;
     }
     private static string Source(JsonElement at) => at.GetProperty("document").GetString() + "#" + at.GetProperty("pointer").GetString();
     private static CodecException Failure(JsonElement at, string path, string message) => new(CodecErrorKind.EvaluationFailure, message, Source(at), path);
@@ -72,7 +96,7 @@ internal sealed class ValidationSession
     }
     private bool Evaluate(int index, JsonElement value, string path, int depth)
     {
-        if ((uint)index >= (uint)_nodes.GetArrayLength()) throw new CodecException(CodecErrorKind.EvaluationFailure, "Invalid validation target", path: path);
+        if ((uint)index >= (uint)_nodes.Length) throw new CodecException(CodecErrorKind.EvaluationFailure, "Invalid validation target", path: path);
         var node = _nodes[index]; var at = node.GetProperty("source");
         if (depth >= _maxDepth) throw Failure(at, path, "Schema evaluation depth budget exhausted");
         if (!_active.Add((index, path))) throw Failure(at, path, "Nonproductive recursive schema evaluation");

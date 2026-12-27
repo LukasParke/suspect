@@ -164,6 +164,7 @@ fn public_backend_uses_maven_coordinates_and_real_kotlin_package_identity() {
     // The shared backend registry plans this exact ua/v1 attribution descriptor
     // from the same target identity, so both paths must emit identical bytes.
     let shared = target();
+    let (contract, selected) = suspect_codegen::backend::portable(&contract, &selected);
     let direct = kotlin_sdk::plan_sdk(
         contract.clone(),
         &selected,

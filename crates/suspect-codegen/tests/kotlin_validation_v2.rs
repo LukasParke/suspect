@@ -13,6 +13,9 @@ use suspect_ref::WorkspaceBuilder;
 use suspect_schema::{Config, OwnedProgram, ProgramInstruction};
 use suspect_source::Uri;
 
+#[path = "support/frozen.rs"]
+mod frozen;
+
 fn root() -> PathBuf {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/sdk-kotlin-applicators");
     std::fs::create_dir_all(&base).unwrap();
@@ -369,8 +372,7 @@ fn invalid_programs(root: &Path) -> Vec<Value> {
 }
 
 #[test]
-fn v1_program_and_runtime_bytes_remain_frozen() {
-    use sha2::{Digest, Sha256};
+fn v1_programs_are_the_same_through_v2() {
     let root = root();
     let (contract, id) = load(
         &root,
@@ -386,24 +388,27 @@ fn v1_program_and_runtime_bytes_remain_frozen() {
         validation::emit_validation(&v1, "example.base").unwrap(),
         validation::emit_validation(&v2, "example.base").unwrap()
     );
-    let hashes: Value =
-        serde_json::from_str(include_str!("kotlin_support/v1-runtime-hashes.json")).unwrap();
-    for (name, bytes) in [
-        (
-            "Json.kt",
-            include_bytes!("../src/kotlin_sdk/Json.kt").as_slice(),
-        ),
-        (
-            "Validation.kt",
-            include_bytes!("../src/kotlin_sdk/Validation.kt").as_slice(),
-        ),
-    ] {
-        assert_eq!(
-            format!("{:x}", Sha256::digest(bytes)),
-            hashes[name].as_str().unwrap(),
-            "frozen v1 runtime asset {name}"
-        );
-    }
+}
+
+#[test]
+fn frozen_runtime_sources() {
+    frozen::assert_frozen(
+        "kotlin-runtime",
+        [
+            (
+                "Json.kt",
+                include_bytes!("../src/kotlin_sdk/Json.kt").as_slice(),
+            ),
+            (
+                "Validation.kt",
+                include_bytes!("../src/kotlin_sdk/Validation.kt").as_slice(),
+            ),
+            (
+                "ValidationV2.kt",
+                include_bytes!("../src/kotlin_sdk/ValidationV2.kt").as_slice(),
+            ),
+        ],
+    );
 }
 
 #[test]

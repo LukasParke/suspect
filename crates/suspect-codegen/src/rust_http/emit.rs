@@ -291,7 +291,7 @@ pub(super) fn package(plan: &HttpPlan, package: &PackageConfig, crate_name: &str
         .collect::<Vec<_>>();
     let mut manifest = json!({
         "format":"suspect-rust-http-v1","protocolPlanVersion":plan.protocol.version(),"releaseReady":false,"capabilities":plan.protocol.capabilities(),"diagnostics":plan.protocol.diagnostics(),
-        "package":{"name":package.name,"version":package.version,"crate":crate_name},"features":{"default":[],"customTransport":"http","recommendedTransport":"reqwest-rustls"},
+        "package":{"name":package.name,"version":package.version,"crate":crate_name},"features":{"default":["reqwest-rustls"],"customTransport":"http","recommendedTransport":"reqwest-rustls"},
         "maxRequestBytes":plan.config.max_request_bytes,"maxResponseBytes":plan.config.max_response_bytes,"maxPartBytes":plan.config.max_part_bytes,"maxStreamItemBytes":plan.config.max_stream_item_bytes,"maxChunkBytes":plan.config.max_chunk_bytes,"maxHeaderBytes":plan.config.max_header_bytes,
         "operations":operations,"credentials":plan.credentials.iter().map(|(source,c)|json!({"source":source_json(source),"constructor":c.constructor,"requirement":c.requirement})).collect::<Vec<_>>(),
         "models":plan.codecs.models().symbols().iter().map(|s|json!({"name":s.name(),"codec":format!("{}Codec",s.name()),"source":source_json(s.source()),"role":format!("{:?}",s.role())})).collect::<Vec<_>>()
@@ -301,7 +301,7 @@ pub(super) fn package(plan: &HttpPlan, package: &PackageConfig, crate_name: &str
     }
     files.insert(
         "rust/http-manifest.json".into(),
-        serde_json::to_string_pretty(&manifest).expect("native manifest"),
+        crate::shared_json::evidence(&manifest),
     );
     files
         .into_iter()
@@ -318,7 +318,7 @@ fn root(
     incoming: Option<&incoming::Emission>,
 ) -> String {
     let mut code = String::from(
-        "//! Exact OpenAPI models and codecs with source-selected native async HTTP operations.\n//!\n//! Enable `http` for a custom transport or `reqwest-rustls` for the recommended adapter.\n//! The default model-only package has no required dependencies.\n#![forbid(unsafe_code)]\npub mod models;\npub mod codecs;\npub mod validation;\nmod support;\nmod json;\npub use support::{ExtraFieldError,JsonInteger,JsonNonNullValue,JsonNumber,JsonValue,Never,Nullable,NumberError,Presence};\npub use json::{JsonError,JsonErrorKind,JsonLimits,parse_json,parse_json_bytes,stringify_json};\n#[cfg(feature=\"http\")]\npub mod http;\n#[cfg(feature=\"http\")]\nmod attribution;\n#[cfg(feature=\"http\")]\npub mod operations;\n",
+        "//! Exact OpenAPI models and codecs with source-selected native async HTTP operations.\n//!\n//! The client is on by default, with the `reqwest-rustls` adapter. Use `default-features = false`\n//! for models and codecs without any dependency, and add `http` for a custom transport.\n#![forbid(unsafe_code)]\npub mod models;\npub mod codecs;\npub mod validation;\nmod support;\nmod json;\npub use support::{ExtraFieldError,JsonInteger,JsonNonNullValue,JsonNumber,JsonValue,Never,Nullable,NumberError,Presence};\npub use json::{JsonError,JsonErrorKind,JsonLimits,parse_json,parse_json_bytes,stringify_json};\n#[cfg(feature=\"http\")]\npub mod http;\n#[cfg(feature=\"http\")]\nmod attribution;\n#[cfg(feature=\"http\")]\npub mod operations;\n",
     );
     if pagination.is_some() {
         code.push_str("#[cfg(feature=\"http\")]\npub mod pagination;\n");

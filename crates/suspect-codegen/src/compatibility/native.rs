@@ -750,7 +750,7 @@ fn manifest(files: &[OutFile], path: &str) -> Result<Value, Vec<PlanFinding>> {
         .iter()
         .find(|file| file.path == path)
         .ok_or_else(|| package_error(format!("missing plan manifest {path}")))?;
-    serde_json::from_str(&file.content).map_err(package_error)
+    crate::shared_json::read(&file.content).map_err(package_error)
 }
 
 pub(super) fn compare(

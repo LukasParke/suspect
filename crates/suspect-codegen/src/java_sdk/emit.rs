@@ -109,7 +109,7 @@ pub(crate) fn render(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>
         format!("{resources}/validation-program.json"),
         serde_json::to_string(plan.program()).expect("checked program"),
     );
-    let protocol = serde_json::to_string(plan.protocol()).expect("protocol data");
+    let protocol = crate::shared_json::data(&plan.protocol().runtime_data());
     if protocol.len() > 32 * 1024 * 1024 {
         return Err(vec![super::plan_diag(
             plan.contract(),
@@ -156,7 +156,7 @@ pub(crate) fn render(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>
     }
     files.insert(
         format!("{resources}/sdk-manifest.json"),
-        serde_json::to_string_pretty(&manifest).expect("native manifest"),
+        crate::shared_json::evidence(&manifest),
     );
     let examples = crate::http_examples::manifest(plan.examples());
     let coverage = super::docs::coverage(plan);

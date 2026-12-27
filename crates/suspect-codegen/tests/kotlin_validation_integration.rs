@@ -156,6 +156,7 @@ fn verified_default_sdk_adoption_matches_the_backend_registry() {
             Backend::KotlinHttp.language_tag(),
         )),
     };
+    let (contract, selected) = suspect_codegen::backend::portable(&contract, &selected);
     let default = kotlin_sdk::plan_sdk(contract.clone(), &selected, config).unwrap();
     assert_eq!(
         backend::generate(contract, &selected, &target()).unwrap(),

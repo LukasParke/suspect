@@ -404,7 +404,8 @@ fn build_and_measure(
         .arg("-B")
         .arg(&build)
         .arg(format!("-DCMAKE_CXX_COMPILER={}", cxx().display()))
-        .arg("-DCMAKE_BUILD_TYPE=Release");
+        .arg("-DCMAKE_BUILD_TYPE=Release")
+        .arg("-DSUSPECT_SDK_WARNINGS_AS_ERRORS=ON");
     for flag in extra_flags {
         configure.arg(flag);
     }

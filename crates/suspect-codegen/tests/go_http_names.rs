@@ -213,7 +213,8 @@ fn allocated_names_are_stable_and_retained_in_the_manifest() {
         Some("WithBody")
     );
 
-    let manifest: Value = serde_json::from_str(&artifacts(&plan)["go/http-manifest.json"]).unwrap();
+    let manifest: Value =
+        suspect_codegen::shared_json::read(&artifacts(&plan)["go/http-manifest.json"]).unwrap();
     for op in plan.operations() {
         let entry = manifest["operations"]
             .as_array()

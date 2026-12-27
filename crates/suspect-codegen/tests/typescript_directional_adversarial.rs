@@ -61,7 +61,7 @@ fn program_files(plan: &CodecPlan) -> Vec<String> {
 }
 
 fn manifest(plan: &CodecPlan) -> Value {
-    serde_json::from_str(
+    suspect_codegen::shared_json::read(
         &plan
             .render()
             .iter()

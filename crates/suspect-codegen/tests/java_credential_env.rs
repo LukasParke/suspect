@@ -4,7 +4,6 @@
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
     path::{Path, PathBuf},
     process::Command,
     sync::Arc,
@@ -14,6 +13,9 @@ use suspect_codegen::java_sdk::{self, MavenConfig, PackageConfig, ProtocolConfig
 use suspect_ir::contract::{Contract, SourceId};
 use suspect_ref::{DocumentProvider, ProvidedDocument, WorkspaceBuilder};
 use suspect_source::Uri;
+
+#[path = "support/frozen.rs"]
+mod frozen;
 
 const FIXTURE_URI: &str = "https://fixtures.example/java/credential-env-v1.json";
 fn root() -> PathBuf {
@@ -123,40 +125,20 @@ fn configured() -> SdkPlan {
 }
 
 #[test]
-fn no_policy_emission_is_byte_stable() {
+fn frozen_output_without_a_credential_policy() {
     let plan = plan(ProtocolConfig::default());
     let files = plan.render().unwrap();
     assert!(plan.credential_env().is_none());
-    let hashes = files
-        .iter()
-        .map(|f| {
-            (
-                f.path.clone(),
-                format!("{:x}", Sha256::digest(f.content.as_bytes())),
-            )
-        })
-        .collect::<BTreeMap<_, _>>();
-    let hash = format!("{:x}", Sha256::digest(serde_json::to_vec(&hashes).unwrap()));
-    assert_eq!(
-        hash,
-        "e9d62df39ac3fe2657bfdc8cda1d330fac0415e82145c309b31177c8901c7796"
-    );
     assert!(
         !files
             .iter()
             .any(|f| f.content.contains("public static Client fromEnv("))
     );
-    let path = root();
-    std::fs::write(
-        path.join("no-policy-hashes.json"),
-        serde_json::to_vec_pretty(&hashes).unwrap(),
-    )
-    .unwrap();
-    println!(
-        "JAVA_CREDENTIAL_ENV_BASELINE {} {} {}",
-        files.len(),
-        hash,
-        path.display()
+    frozen::assert_frozen(
+        "java",
+        files
+            .iter()
+            .map(|file| (file.path.as_str(), file.content.as_bytes())),
     );
 }
 

@@ -126,11 +126,11 @@ pub(super) fn package(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic
     }
     add(
         "docs/protocol-plan.json".into(),
-        serde_json::to_string_pretty(plan.protocol()).unwrap() + "\n",
+        crate::shared_json::evidence(plan.protocol()) + "\n",
     );
     add(
         "docs/validation-program.json".into(),
-        serde_json::to_string_pretty(&plan.program).unwrap() + "\n",
+        crate::shared_json::evidence(&plan.program) + "\n",
     );
     if plan.examples.operations().iter().any(|op| {
         op.entries
@@ -169,7 +169,7 @@ pub(super) fn package(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic
     }
     add(
         "sdk-manifest.json".into(),
-        serde_json::to_string_pretty(&manifest).unwrap() + "\n",
+        crate::shared_json::evidence(&manifest) + "\n",
     );
     files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(files)
@@ -865,7 +865,7 @@ fn coverage(plan: &SdkPlan) -> String {
         "unsupported":["directional model views", "general native allOf intersections", "multi-type unions other than nullable", "native tuples", "positional/streamed multipart", "legacy SSE schema/sentinel inference", "callbacks/webhooks as outgoing operations"],
         "formatPolicy":"annotation-only unless compilation explicitly admits assertion semantics"
     });
-    serde_json::to_string_pretty(&value).unwrap() + "\n"
+    crate::shared_json::evidence(&value) + "\n"
 }
 /// A generated documentation file: path relative to the package root and content.
 struct DocFile {

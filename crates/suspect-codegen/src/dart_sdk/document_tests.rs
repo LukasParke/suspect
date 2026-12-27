@@ -117,10 +117,6 @@ fn document_server_sources_are_physical_and_schema_resources_stay_fenced() {
         relative.descriptor["servers"][0]["documentBase"]["source"]["document"],
         "https://parts.example/retrieved/fragments/parts.json"
     );
-    assert_eq!(
-        relative.descriptor["servers"][0]["resource"]["canonical_uri"],
-        "https://logical.example/catalog/parts.json"
-    );
     for (name, url) in [
         ("inherited", "https://entry.example/"),
         ("empty", "https://parts.example/"),
