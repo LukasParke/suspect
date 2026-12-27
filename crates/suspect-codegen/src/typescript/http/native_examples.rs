@@ -234,6 +234,24 @@ fn field<'a>(
         _ => None,
     }
 }
+/// Whether a member adds nothing to an intersection. An object that allows
+/// additional properties says this about the properties of its siblings.
+fn accepts_anything(expression: &Expr, definitions: &BTreeMap<&str, &Expr>, depth: usize) -> bool {
+    if depth > 128 {
+        return false;
+    }
+    match expression {
+        Expr::Any => true,
+        Expr::At(_, expression) => accepts_anything(expression, definitions, depth + 1),
+        Expr::Reference(name) => definitions
+            .get(name.as_str())
+            .is_some_and(|target| accepts_anything(target, definitions, depth + 1)),
+        Expr::Intersection(members) => members
+            .iter()
+            .all(|member| accepts_anything(member, definitions, depth + 1)),
+        _ => false,
+    }
+}
 fn native_value(
     value: &Value,
     expression: &Expr,
@@ -333,7 +351,7 @@ fn native_value(
         }
         Expr::Intersection(members) => members
             .iter()
-            .filter(|member| !matches!(member, Expr::Any))
+            .filter(|member| !accepts_anything(member, definitions, depth + 1))
             .find_map(|member| native_value(value, member, definitions, depth + 1))
             .or_else(|| Some(any_value(value))),
         _ => None,

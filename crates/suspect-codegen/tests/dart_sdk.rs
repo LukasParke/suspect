@@ -160,7 +160,7 @@ fn selected_source_controls_admission_without_extensions_or_business_inference()
     let mut document = schema_api(json!({"type":"number"}));
     document["paths"]["/value"]["get"]["operationId"] = json!("streamRetryPaginateAuthenticate");
     let plan = plan_document(&document, DartConfig::default());
-    let manifest: Value = serde_json::from_str(
+    let manifest: Value = suspect_codegen::shared_json::read(
         &plan
             .render()
             .into_iter()

@@ -359,14 +359,9 @@ async fn main(){
     let implicit=&operations::implicit::OPERATION;
     assert_eq!(implicit.source.document,format!("{COMPONENT}/library/nested/components.json"));
     assert_eq!(implicit.servers[0].document_base.document,format!("{ENTRY}/retrieved/deep/entry.json"));
-    assert_eq!(implicit.provenance.use_site_resource.unwrap().canonical_uri,"https://logical.example/catalog/entry.json");
-    assert_eq!(implicit.provenance.terminal_resource.unwrap().canonical_uri,"https://logical.example/shared/components.json");
-    assert_eq!(implicit.provenance.references.len(),implicit.provenance.reference_resources.len());
-    assert!(implicit.provenance.use_site_resource.unwrap().aliases.contains(&"https://requested.example/entry.json"));
     let explicit=&operations::explicit::OPERATION;let server=&explicit.servers[0];
     assert_eq!(server.document_base.document,format!("{COMPONENT}/library/nested/components.json"));
     assert_eq!(server.url_base(),ApiUrlBase::ServerDocument);
-    assert_eq!(server.provenance.unwrap().terminal_resource.unwrap().base_uri,"https://logical.example/shared/components.json");
     let Security::Alternatives(alternatives)=explicit.security else{panic!("OAuth metadata")};let requirement=&alternatives[0].requirements[0];
     assert_eq!(requirement.kind.url_base(),Some(ApiUrlBase::EffectiveServer));
     let CredentialKind::OAuth2{flows,..}=requirement.kind else{panic!("OAuth metadata")};

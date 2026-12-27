@@ -366,6 +366,7 @@ fn typed_events_are_static_and_untyped_operations_are_unchanged() {
     assert!(client.contains("part of '../typed_streams_sdk.dart';"));
     // Manifest stays honest: the typed events members are compiled source
     // semantics, not inferred wire behavior.
-    let manifest: Value = serde_json::from_str(&source(&files, "dart/sdk-manifest.json")).unwrap();
+    let manifest: Value =
+        suspect_codegen::shared_json::read(&source(&files, "dart/sdk-manifest.json")).unwrap();
     assert_eq!(manifest["inferred_pagination"], false);
 }

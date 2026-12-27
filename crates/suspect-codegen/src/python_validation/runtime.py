@@ -47,15 +47,25 @@ def _kind(value: Any) -> str:
     if type(value) in (int, _json.JsonNumber): return 'number'
     return 'invalid'
 
+_Admitted = tuple[dict[str, Any], frozenset[int], dict[str, int]]
+
+def _admit(program: dict[str, Any]) -> _Admitted:
+    if program['version'] != 'suspect.validation.experimental.v1' or program['profile'] != 'oas31-jsonschema202012-static-subset':
+        raise ValueError('unsupported program profile')
+    roots = frozenset(_int(root['target']) for root in program['roots'])
+    return program, roots, {key: _int(value) for key, value in program['limits'].items()}
+
+@functools.lru_cache(maxsize=1)
+def _shipped() -> _Admitted:
+    return _admit(_load())
+
 class ValidationSession:
     """One work/equality/numeric budget shared by every root and branch trial."""
     def __init__(self, program: dict[str, Any] | None = None) -> None:
-        self.program = _load() if program is None else program
-        if self.program['version'] != 'suspect.validation.experimental.v1' or self.program['profile'] != 'oas31-jsonschema202012-static-subset':
-            raise ValueError('unsupported program profile')
+        # The shipped program never changes, so its roots and limits are read once.
+        self.program, self.roots, limits = _shipped() if program is None else _admit(program)
         self.nodes = self.program['nodes']
-        self.roots = {_int(root['target']) for root in self.program['roots']}
-        self.limits = {key: _int(value) for key, value in self.program['limits'].items()}
+        self.limits = dict(limits)
         self.steps = self.limits['maxEvaluationSteps']
         self.equalities = self.limits['maxEqualitySteps']
         self.numeric = self.limits['maxEvaluationSteps']

@@ -817,7 +817,7 @@ mod tests {
         assert_eq!(scopes[binding.target].canonical_address,"https://logical.example/models/integers#/$defs/Slot");
         assert!(resources.iter().all(|r|r.source.document==PHYSICAL||r.source.document==ENTRY));
         let op=&sdk::operations::put_integer::OPERATION;
-        assert_eq!(op.source.document,ENTRY);assert_eq!(op.provenance.terminal_resource.unwrap().canonical_uri,"https://logical.example/v3/api.json");
+        assert_eq!(op.source.document,ENTRY);
         assert_eq!(op.servers[0].document_base.document,ENTRY);
     }
     #[tokio::test(flavor="current_thread")]

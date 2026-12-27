@@ -11,10 +11,26 @@ final class Protocol {
     private static JsonObject load() {
         try (var stream = Protocol.class.getResourceAsStream("protocol-program.json")) {
             if (stream == null) throw new IllegalStateException("missing HTTP protocol program");
-            JsonObject value = object(JsonRuntime.parseProgram(stream.readNBytes(MAX_PROGRAM_BYTES + 1)));
+            JsonObject value = object(restore(object(JsonRuntime.parseProgram(stream.readNBytes(MAX_PROGRAM_BYTES + 1)))));
             if (number(get(value,"version")) != 1) throw new IllegalStateException("unsupported HTTP protocol program");
             return value;
         } catch (IOException error) { throw new IllegalStateException("cannot load HTTP protocol program"); }
+    }
+    /** Put back the parts that the program states once. An entry only refers to earlier entries. */
+    private static JsonValue restore(JsonObject document) {
+        String key = text(document,"key");
+        List<JsonValue> shared = new ArrayList<>();
+        for (JsonValue entry : array(get(document,"shared"))) shared.add(restore(entry,key,shared));
+        return restore(get(document,"value"),key,shared);
+    }
+    private static JsonValue restore(JsonValue value,String key,List<JsonValue> shared) {
+        if (value instanceof JsonArray array) return new JsonArray(array.values().stream().map(item -> restore(item,key,shared)).toList());
+        if (!(value instanceof JsonObject object)) return value;
+        JsonValue place = object.values().get(key);
+        if (place != null) return shared.get((int)number(place));
+        Map<String,JsonValue> members = new LinkedHashMap<>();
+        object.values().forEach((name,member) -> members.put(name,restore(member,key,shared)));
+        return new JsonObject(members);
     }
     static JsonValue at(String pointer) {
         JsonValue value = DATA;

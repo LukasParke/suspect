@@ -92,7 +92,7 @@ fn native_http_gate_rejects_manifest_export_prose_and_type_binding_mutations() {
         let mut files = fixture().render();
         match mutation {
             "query-erased-alias" | "query-erased-intrinsic" => {
-                let manifest: Value = serde_json::from_str(
+                let manifest: Value = suspect_codegen::shared_json::read(
                     &files
                         .iter()
                         .find(|file| file.path == "typescript/http-manifest.json")
@@ -136,7 +136,7 @@ fn native_http_gate_rejects_manifest_export_prose_and_type_binding_mutations() {
             }
             "manifest" => files.retain(|f| f.path != "typescript/http-manifest.json"),
             "export" => {
-                let manifest: Value = serde_json::from_str(
+                let manifest: Value = suspect_codegen::shared_json::read(
                     &files
                         .iter()
                         .find(|x| x.path == "typescript/http-manifest.json")
@@ -165,7 +165,7 @@ fn native_http_gate_rejects_manifest_export_prose_and_type_binding_mutations() {
                     .replacen("Literal &lt;/script&gt;", "Changed prose", 1)
             }
             "binding" => {
-                let manifest: Value = serde_json::from_str(
+                let manifest: Value = suspect_codegen::shared_json::read(
                     &files
                         .iter()
                         .find(|x| x.path == "typescript/http-manifest.json")
@@ -186,7 +186,7 @@ fn native_http_gate_rejects_manifest_export_prose_and_type_binding_mutations() {
                 )
             }
             "swapped-responses" => {
-                let manifest: Value = serde_json::from_str(
+                let manifest: Value = suspect_codegen::shared_json::read(
                     &files
                         .iter()
                         .find(|x| x.path == "typescript/http-manifest.json")
@@ -225,7 +225,7 @@ fn native_http_gate_rejects_manifest_export_prose_and_type_binding_mutations() {
                     );
             }
             "guard-predicate" => {
-                let manifest: Value = serde_json::from_str(
+                let manifest: Value = suspect_codegen::shared_json::read(
                     &files
                         .iter()
                         .find(|x| x.path == "typescript/http-manifest.json")

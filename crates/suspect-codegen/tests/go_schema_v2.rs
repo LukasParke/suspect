@@ -95,7 +95,7 @@ fn ordinary_media_examples_have_one_entry_binding_and_rich_recipes_remain_explic
         .collect::<Vec<_>>();
     let plan = go_http::plan_http(c, &selected, Default::default()).unwrap();
     let files = plan.render();
-    let docs: Value = serde_json::from_str(
+    let docs: Value = suspect_codegen::shared_json::read(
         &files
             .iter()
             .find(|f| f.path == "go/docs/source-bindings.json")
@@ -384,7 +384,7 @@ fn scoped_models_codecs_and_sdk_operations_preserve_native_data() {
     )
     .unwrap();
     assert_eq!(metadata["models"]["Record"]["extras"]["name"], "Value");
-    let bindings: Value = serde_json::from_str(
+    let bindings: Value = suspect_codegen::shared_json::read(
         &output
             .iter()
             .find(|f| f.path == "go/docs/source-bindings.json")

@@ -32,6 +32,8 @@ mod generation_session;
 mod http_admission;
 #[path = "../http_protocol.rs"]
 mod http_protocol;
+#[path = "../large_packages.rs"]
+mod large_packages;
 #[path = "../m2_browser.rs"]
 mod m2_browser;
 #[path = "../m2_vertical.rs"]
@@ -42,6 +44,8 @@ mod m3_native_docs;
 mod mcp;
 #[path = "../pinned_generation.rs"]
 mod pinned_generation;
+#[path = "../portable_packages.rs"]
+mod portable_packages;
 #[path = "../protocol_examples.rs"]
 mod protocol_examples;
 #[path = "../scoped_compile.rs"]

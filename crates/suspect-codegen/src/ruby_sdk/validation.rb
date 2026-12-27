@@ -17,7 +17,7 @@ module __NAMESPACE__
     # Numbers in literal enum/const operands stay JsonNumber. Only instruction
     # indices/cardinalities of the compiled metadata become Ruby Integers.
     def load_program(text)
-      program = Json.parse(text, max_bytes: 16 * 1024 * 1024, max_depth: 128, max_work: 128 * 1024 * 1024)
+      program = exact_numbers(metadata(text))
       ProgramGuard.new(program).check
     rescue JsonError => error
       raise EvaluationFailure.new('invalid exact JSON program metadata', source: error.source), cause: error

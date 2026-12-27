@@ -197,7 +197,7 @@ fn protocol_plan_retains_real_roots_and_public_native_bindings() {
         == "/paths/~1bytes/put/requestBody/content/application~1octet-stream/schema"));
     assert!(plan.protocol().codec_roots().iter().any(|id| id.pointer()
         == "/paths/~1events/get/responses/200/content/text~1event-stream/itemSchema"));
-    let manifest: Value = serde_json::from_str(
+    let manifest: Value = suspect_codegen::shared_json::read(
         &files
             .iter()
             .find(|f| f.path == format!("python/src/{IMPORT}/http-manifest.json"))
@@ -525,7 +525,7 @@ fn canonical_generation_options_match_python_compatibility_capture() {
     let generated =
         suspect_codegen::backend::generate_with_options(contract, &selected, &target, &options)
             .unwrap();
-    let manifest: Value = serde_json::from_str(
+    let manifest: Value = suspect_codegen::shared_json::read(
         &generated
             .iter()
             .find(|file| file.path == format!("python/src/{IMPORT}/http-manifest.json"))

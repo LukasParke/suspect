@@ -276,6 +276,7 @@ fn public_backend_uses_the_dart_package_identity_and_the_actual_plan() {
     assert_eq!(config.backend.name(), "dart-http");
     assert_eq!(config.backend.artifact_directory(), "dart");
     let files = backend::generate(contract.clone(), &selected, &config).unwrap();
+    let (contract, selected) = suspect_codegen::backend::portable(&contract, &selected);
     let direct = dart_sdk::plan_sdk(
         contract,
         &selected,

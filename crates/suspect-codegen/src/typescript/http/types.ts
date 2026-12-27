@@ -15,22 +15,10 @@ export type Credential<T> = T | CredentialProvider<T>;
 /** Runtime credential vocabulary; generated Credentials types narrow each source scheme. */
 export type CredentialValue = Credential<string | BasicCredential | AuthorizationCredential>;
 
-/** Original source location including its byte span. */
-export interface SourceLocation { readonly source: ValidationSource; readonly span: { readonly start: number; readonly end: number } }
-/** Separate source declaration, terminal definition and reference hops. */
-export interface Provenance {
-    readonly use_site: SourceLocation; readonly terminal: SourceLocation; readonly references: readonly SourceLocation[];
-    readonly use_site_resource?: ResourceContext | null; readonly terminal_resource?: ResourceContext | null;
-    readonly reference_resources?: readonly (ResourceContext | null)[];
-}
-/** Logical addresses are metadata beside physical source ownership and spans. */
-export interface ResourceContext {
-    readonly source: SourceLocation; readonly resource: SourceLocation;
-    readonly kind: 'document' | 'open-api-document' | 'schema';
-    readonly canonical_uri: string; readonly base_uri: string; readonly scope_address: string;
-    readonly base_source: SourceLocation | null; readonly schema_root: SourceLocation | null;
-    readonly aliases: readonly string[];
-}
+/** Original source location. */
+export interface SourceLocation { readonly source: ValidationSource }
+/** Separate source declaration and terminal definition. */
+export interface Provenance { readonly use_site: SourceLocation; readonly terminal: SourceLocation }
 /** Source-located metadata value. */
 export interface Located<T> { readonly source: SourceLocation; readonly value: T }
 /** Metadata passed to caller credential hooks, including scopes versus roles. */

@@ -174,16 +174,43 @@ pub(super) fn models(plan: &Plan) -> String {
     out
 }
 
-pub(super) fn codecs(plan: &Plan) -> String {
+/// Every top-level function of a Kotlin file goes into one JVM class, which holds
+/// at most 65,535 constants. Large packages spread their codecs over several files.
+const CODECS_PER_FILE: usize = 400;
+
+/// The codec files, as names without the extension and their contents.
+pub(super) fn codecs(plan: &Plan) -> Vec<(String, String)> {
     let mut out = header(plan);
     out.push_str(
         "/** Source-validating codecs for actual JSON/text roots. */\npublic object Codecs {\n",
     );
     for s in plan.models.symbols() {
-        writeln!(out,"    /** Source: {} */\n    public val {}: ModelCodec<{}> get() = ModelCodec({}, source{}(), ::read{}, ::write{})",source(&s.source),s.codec_name,s.kotlin_type,s.index,s.index,s.index,s.index).unwrap();
+        writeln!(out,"    /** Source: {} */\n    public val {}: ModelCodec<{}> get() = codec{}()",source(&s.source),s.codec_name,s.kotlin_type,s.index).unwrap();
     }
     out.push_str("}\n");
-    for s in plan.models.symbols() {
+    let symbols = plan.models.symbols();
+    if symbols.len() <= CODECS_PER_FILE {
+        out.push_str(&codec_functions(plan, symbols));
+        return vec![("Codecs".into(), out)];
+    }
+    let mut files = vec![("Codecs".to_owned(), out)];
+    for (index, chunk) in symbols.chunks(CODECS_PER_FILE).enumerate() {
+        files.push((
+            format!("Codecs{}", index + 1),
+            header(plan) + &codec_functions(plan, chunk),
+        ));
+    }
+    files
+}
+fn codec_functions(plan: &Plan, symbols: &[Symbol]) -> String {
+    let mut out = String::new();
+    for s in symbols {
+        writeln!(
+            out,
+            "internal fun codec{0}(): ModelCodec<{1}> = ModelCodec({0}, source{0}(), ::read{0}, ::write{0})",
+            s.index, s.kotlin_type
+        )
+        .unwrap();
         writeln!(
             out,
             "internal fun source{}(): SourceLocation = {}",

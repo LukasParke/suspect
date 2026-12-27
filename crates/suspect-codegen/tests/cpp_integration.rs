@@ -161,6 +161,7 @@ fn public_backend_is_the_same_cpp_plan_with_the_configured_package_identity() {
         contract.openapi_version(),
         Backend::CppHttp.language_tag(),
     );
+    let (contract, selected) = suspect_codegen::backend::portable(&contract, &selected);
     let direct = cpp_sdk::plan_sdk(
         contract,
         &selected,
@@ -188,7 +189,7 @@ fn public_backend_is_the_same_cpp_plan_with_the_configured_package_identity() {
             "missing public artifact {path}"
         );
     }
-    let manifest: Value = serde_json::from_str(
+    let manifest: Value = suspect_codegen::shared_json::read(
         &files
             .iter()
             .find(|file| file.path == "cpp/sdk-manifest.json")
@@ -252,6 +253,7 @@ fn explicit_generation_profile_drives_the_public_backend_and_native_snapshot() {
         contract.openapi_version(),
         Backend::CppHttp.language_tag(),
     );
+    let (contract, selected) = suspect_codegen::backend::portable(&contract, &selected);
     let direct = cpp_sdk::plan_sdk(
         contract,
         &selected,

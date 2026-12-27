@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 from collections.abc import Generator
 from typing import Any, TYPE_CHECKING
 
@@ -33,21 +34,35 @@ class _Frame:
     started: bool = False
 
 
+def _admit(program: dict[str, Any], own: bool = True) -> _v1._Admitted | None:
+    """Check a program; None means it is a valid v1 or v2 program."""
+    limits = check_program(program)
+    if (program['version'], program['profile']) != V3:
+        return None
+    program = snapshot(program) if own else program
+    return program, frozenset(integer(root['target']) for root in program['roots']), limits
+
+
+@functools.lru_cache(maxsize=1)
+def _shipped() -> _v1._Admitted | None:
+    return _admit(_v1._load(), own=False)
+
+
 class ValidationSession(_v2.ValidationSession):
     """Shared finite budgets with an exact, ordered, actually-entered resource stack."""
     def __init__(self, program: dict[str, Any] | None = None) -> None:
-        program = _v1._load() if program is None else program
-        limits = check_program(program)
+        # Checking walks the whole program. The shipped one is checked once per
+        # process; only a program the caller passes in is checked again.
+        admitted = _shipped() if program is None else _admit(program)
         self.resources: dict[str, Any] | None = None
         self._scope: tuple[int, ...] = ()
-        if (program['version'], program['profile']) != V3:
+        if admitted is None:
             super().__init__(program)
             return
-        self.program = snapshot(program)
+        self.program, self.roots, limits = admitted
         self.resources = self.program['resourceContext']
         self.nodes = self.program['nodes']
-        self.roots = {integer(root['target']) for root in self.program['roots']}
-        self.limits = limits
+        self.limits = dict(limits)
         self.steps = limits['maxEvaluationSteps']
         self.equalities = limits['maxEqualitySteps']
         self.numeric = limits['maxEvaluationSteps']

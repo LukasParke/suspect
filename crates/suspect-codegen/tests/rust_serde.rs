@@ -118,7 +118,7 @@ fn native(plan: &CodecPlan, consumer_lib: &str) {
     std::fs::create_dir_all(consumer.join("src")).unwrap();
     std::fs::write(
         consumer.join("Cargo.toml"),
-        "[package]\nname=\"serde-consumer\"\nversion=\"0.0.0\"\nedition=\"2024\"\n[workspace]\n[features]\ncaller-precision=[\"serde_json/arbitrary_precision\"]\n[dependencies]\nserde-generated={package=\"generated-models\",path=\"../rust\",features=[\"serde-json\"]}\nserde={version=\"=1.0.229\",features=[\"derive\"]}\nserde_json={version=\"=1.0.151\",features=[\"raw_value\"]}\n",
+        "[package]\nname=\"serde-consumer\"\nversion=\"0.0.0\"\nedition=\"2024\"\n[workspace]\n[features]\ncaller-precision=[\"serde_json/arbitrary_precision\"]\n[dependencies]\nserde-generated={package=\"generated-models\",path=\"../rust\",features=[\"serde-json\"]}\nserde={version=\"1.0.228\",features=[\"derive\"]}\nserde_json={version=\"1.0.151\",features=[\"raw_value\"]}\n",
     )
     .unwrap();
     std::fs::write(

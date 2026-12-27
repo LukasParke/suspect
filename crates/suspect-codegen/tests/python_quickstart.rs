@@ -154,7 +154,8 @@ fn native_availability_retains_source_roles_union_proofs_and_limits() {
         .collect::<Vec<_>>();
     let (_, files) = generated(contract.clone(), &selected, Default::default());
     let bindings: Value =
-        serde_json::from_str(file(&files, "python/docs/source-bindings.json")).unwrap();
+        suspect_codegen::shared_json::read(file(&files, "python/docs/source-bindings.json"))
+            .unwrap();
     assert_eq!(bindings["recipes"]["quickstart"]["method"], "create_probe");
     assert_eq!(
         bindings["recipes"]["presence"]["variants"]
@@ -209,7 +210,8 @@ fn native_availability_retains_source_roles_union_proofs_and_limits() {
     config.codecs.schema.max_evaluation_steps = 0;
     let (_, limited) = generated(contract, &selected, config);
     let bindings: Value =
-        serde_json::from_str(file(&limited, "python/docs/source-bindings.json")).unwrap();
+        suspect_codegen::shared_json::read(file(&limited, "python/docs/source-bindings.json"))
+            .unwrap();
     assert_eq!(bindings["examples"][0]["available"], true);
     assert_eq!(bindings["examples"][0]["nativeAvailable"], false);
     assert_eq!(
@@ -237,7 +239,8 @@ fn unrepresentable_integer_examples_are_explicitly_unavailable() {
         .collect::<Vec<_>>();
     let (_, files) = generated(contract, &selected, Default::default());
     let bindings: Value =
-        serde_json::from_str(file(&files, "python/docs/source-bindings.json")).unwrap();
+        suspect_codegen::shared_json::read(file(&files, "python/docs/source-bindings.json"))
+            .unwrap();
     assert_eq!(bindings["examples"][0]["available"], true);
     assert_eq!(bindings["examples"][0]["nativeAvailable"], false);
     let body = bindings["examples"][0]["entries"]
@@ -314,7 +317,8 @@ fn native_gate(root: &Path, plan: &HttpPlan, files: &[OutFile], config: Value) {
     suspect_codegen::write_files(files, root).unwrap();
     let package = root.join("python");
     let bindings: Value =
-        serde_json::from_str(file(files, "python/docs/source-bindings.json")).unwrap();
+        suspect_codegen::shared_json::read(file(files, "python/docs/source-bindings.json"))
+            .unwrap();
     assert!(
         bindings["examples"]
             .as_array()

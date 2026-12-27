@@ -4,16 +4,15 @@ use codegen::credential_env::{CredentialEnv, CredentialEnvKind};
 use codegen::dart_sdk::{self, DartConfig, PackageConfig};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{collections::BTreeMap, path::Path, sync::Arc};
 use suspect_codegen as codegen;
 use suspect_ir::contract::Contract;
 use suspect_ref::{DocumentProvider, ProvidedDocument, WorkspaceBuilder};
 use suspect_source::Uri;
+
 mod dart_support;
+#[path = "support/frozen.rs"]
+mod frozen;
 use dart_support as support;
 
 fn document() -> Value {
@@ -100,84 +99,19 @@ fn plan(c: Arc<Contract>, config: DartConfig) -> dart_sdk::Plan {
         .collect::<Vec<_>>();
     dart_sdk::plan_sdk(c, &selected, config).unwrap()
 }
-fn hashes(files: &[codegen::OutFile]) -> BTreeMap<String, String> {
-    files
-        .iter()
-        .map(|f| {
-            (
-                f.path.clone(),
-                format!("{:x}", Sha256::digest(f.content.as_bytes())),
-            )
-        })
-        .collect()
-}
-
 #[test]
-fn no_policy_output_bytes_are_preserved() {
-    let plan = plan(
+fn frozen_output_without_a_credential_policy() {
+    let files = plan(
         contract(&document(), "https://credential.example/openapi.json"),
         config(),
-    );
-    let hashes = hashes(&plan.render());
-    let mut expected: BTreeMap<String, String> =
-        serde_json::from_str(include_str!("fixtures/dart-credential-env-no-policy.json")).unwrap();
-    // The separately witnessed Host/TLS transport repairs change only this IO asset.
-    // Preserve the original 25-file env baseline as historical evidence.
-    assert_eq!(
-        expected.insert(
-            "dart/lib/openrouter_io.dart".into(),
-            include_str!("fixtures/dart-transport-tls-io.sha256")
-                .trim()
-                .into()
-        ),
-        // Updated with the ua/v1 constructor fix to the shared transport runtime
-        // (final-field initialization), which this IO asset also contains.
-        Some("04bd75a2e2f31d1e40cc25ca4a5401076b9899a755509acdc5fdb91fd161c58f".into())
-    );
-    // The shared transport runtime validates response framing (Content-Length
-    // / Transfer-Encoding) before media selection; only this asset changes.
-    assert_eq!(
-        expected.insert(
-            "dart/lib/src/transport.dart".into(),
-            "d868f12f7cc6141a876f9fdeccba47f9f0e81797b9f82db13b3f80d6fcb4514a".into()
-        ),
-        Some("9fc65305de06159b00cf04bd2328fdbe7ee70ca7f62cc2ecd5300cb07156809e".into())
-    );
-    // The README states how OpenAPI 3.0 sources are lowered (they are now
-    // admitted) instead of listing 3.0 among the refused inputs.
-    assert_eq!(
-        expected.insert(
-            "dart/README.md".into(),
-            "dc24243c74f1115ffcdf2a4d00566c80412c4fb16b8d625d81f3316552fa4895".into()
-        ),
-        Some("70899b25d02b895ac9f65f11f4dbec93b66cfc760b3b128c52403ff3d60cae91".into())
-    );
-    // auth.dart and client.dart apply the ADR 0035 server URL policy (override
-    // loopback/allowInsecureHttp opt-in, literal dot refusal).
-    assert_eq!(
-        expected.insert(
-            "dart/lib/src/auth.dart".into(),
-            "86ea3bc5c3fc1c5cfbce3ec319d53e9bb3fecb67dd5e53e9ecc31646fbd46236".into()
-        ),
-        Some("2fa2065c1e0ef6280f9336d64e35f125dce10436b278ce36c0939ef398c39ff3".into())
-    );
-    assert_eq!(
-        expected.insert(
-            "dart/lib/src/client.dart".into(),
-            "2741ad1ea7a17f7695763c3f9dc426b4d6cbdad36ed05530caa9aa7c0d89d3c4".into()
-        ),
-        Some("5d2c75a029ec03f184227336804dc4d77230cad2c6655ca0951fe9b8cd91f74a".into())
-    );
-    assert_eq!(hashes, expected);
-    if let Some(path) = std::env::var_os("SUSPECT_DART_ENV_RECORD_NO_POLICY") {
-        let path = PathBuf::from(path);
-        assert!(!path.exists());
-        std::fs::write(path, serde_json::to_vec_pretty(&hashes).unwrap()).unwrap();
-    }
-    assert!(
-        plan.render()
+    )
+    .render();
+    assert!(files.iter().all(|file| !file.path.contains("environment")));
+    frozen::assert_frozen(
+        "dart",
+        files
             .iter()
-            .all(|f| !f.path.contains("environment"))
+            .map(|file| (file.path.as_str(), file.content.as_bytes())),
     );
 }
 

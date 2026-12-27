@@ -90,8 +90,8 @@ read.
 | Feature | Interface and dependencies |
 | --- | --- |
 | Defaults | Models, exact JSON, validation and codecs; no external dependencies |
-| `http` | Generic `Transport` / `ResponseBody` async seam; pinned `url = 2.5.8` |
-| `reqwest-rustls` | Recommended reqwest 0.12.28 adapter, default features disabled, rustls TLS; caller-owned Tokio runtime |
+| `http` | Generic `Transport` / `ResponseBody` async seam; `url` 2.5.8 or newer 2.x |
+| `reqwest-rustls` | Recommended reqwest adapter (0.12.28 or newer 0.12), default features disabled, rustls TLS; caller-owned Tokio runtime |
 | `serde-json` | Optional `serialize`/`deserialize` functions on each codec for `#[serde(with = ...)]`, running the validated codec ([ADR 0018](../../adr/0018-no-serde-derives-in-generated-rust.md)) |
 
 `Client::with_transport` accepts a native transport. `ClientOptions` holds an

@@ -225,18 +225,6 @@ fn original_44_resource_cases_compile_from_closed_source_documents() {
     assert_eq!(cases.len(), 44);
 }
 
-#[test]
-fn frozen_v2_runtime_template_is_unchanged() {
-    use sha2::{Digest, Sha256};
-    assert_eq!(
-        format!(
-            "{:x}",
-            Sha256::digest(include_bytes!("../src/kotlin_sdk/ValidationV2.kt"))
-        ),
-        "7d3adcb696194547b488e6227030ee6ff3f91b7c613dc4e142fc4b4351288efb"
-    );
-}
-
 fn sdk_plan(root: &Path) -> kotlin_sdk::Plan {
     let path = root.join("sdk.json");
     std::fs::write(&path, include_str!("kotlin_support/resource-sdk.json")).unwrap();

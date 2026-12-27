@@ -2,7 +2,7 @@
 use crate::{OutFile, http_contract::HttpDiagnostic};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use suspect_ir::contract::{Contract, SourceId};
+use suspect_ir::contract::{Contract, LocalRoot, SourceId};
 
 mod options;
 pub use options::GenerationOptions;
@@ -296,6 +296,22 @@ pub fn generate(
     generate_with_options(contract, operations, config, &GenerationOptions::default())
 }
 
+/// The contract and operations as [`generate`] hands them to a backend, with
+/// local documents under names that don't depend on this machine.
+#[must_use]
+pub fn portable(
+    contract: &Arc<Contract>,
+    operations: &[SourceId],
+) -> (Arc<Contract>, Vec<SourceId>) {
+    match LocalRoot::of(contract) {
+        Some(root) => (
+            Arc::new(contract.with_portable_documents(&root)),
+            operations.iter().map(|id| root.portable(id)).collect(),
+        ),
+        None => (contract.clone(), operations.to_vec()),
+    }
+}
+
 /// Plan with explicit versioned interpretation choices through the same native
 /// adapter used by generation, sessions and compatibility. No source is rewritten.
 ///
@@ -310,7 +326,18 @@ pub fn generate_with_options(
 ) -> Result<Vec<OutFile>, Vec<BackendDiagnostic>> {
     let backend = config.backend;
     crate::guard::catch(backend.name(), || {
-        generate_unguarded(contract, operations, config, options)
+        // Generated files name each source document, so give local ones names
+        // that are the same on every machine and don't publish its folders.
+        let Some(root) = LocalRoot::of(&contract) else {
+            return generate_unguarded(contract, operations, config, options);
+        };
+        let (contract, operations) = portable(&contract, operations);
+        generate_unguarded(contract, &operations, config, options).map_err(|mut errors| {
+            for error in &mut errors {
+                error.source = error.source.as_ref().map(|source| root.original(source));
+            }
+            errors
+        })
     })
     .unwrap_or_else(|message| {
         Err(vec![BackendDiagnostic {

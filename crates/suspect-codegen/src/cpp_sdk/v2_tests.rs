@@ -263,6 +263,7 @@ pub(super) fn package_files(files: Vec<crate::OutFile>, root: &Path) {
             .arg(root.join("build"))
             .arg(format!("-DCMAKE_CXX_COMPILER={}", cxx().display()))
             .arg("-DCMAKE_BUILD_TYPE=Debug")
+            .arg("-DSUSPECT_SDK_WARNINGS_AS_ERRORS=ON")
             .arg(format!(
                 "-DCMAKE_INSTALL_PREFIX={}",
                 root.join("install").display()

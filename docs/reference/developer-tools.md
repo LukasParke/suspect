@@ -50,7 +50,7 @@ Run `cargo xtask --help` from the repository root (source:
 | Command | Purpose |
 |---|---|
 | `cargo xtask ci [JOB...] [--list] [--skip-missing]` | Runs the exact CI jobs locally (`fmt`, `clippy`, `test`, `docs`, `links`, `bench-smoke`, `corpus-validation`, `platform-smoke`, `vscode-extension`, `zed-extension`, `rules-runtime`, `check-versions`, etc.). |
-| `cargo xtask bless` | Regenerates all checked-in generated files (`docs/reference/cli.md`, `diagnostics.md`, `config.md`, `environment.md`, `sdk-features.md`, `editors/vscode/schemas/*.schema.json`, and CLI/LSP goldens) under `SUSPECT_BLESS=1`. |
+| `cargo xtask bless` | Regenerates all checked-in generated files (`docs/reference/cli.md`, `diagnostics.md`, `config.md`, `environment.md`, `sdk-features.md`, `editors/vscode/schemas/*.schema.json`, CLI/LSP goldens, and the hashes of generated packages in `crates/suspect-codegen/tests/fixtures/frozen/`) under `SUSPECT_BLESS=1`. |
 | `cargo xtask adr <slug>` | Scaffolds the next numbered ADR under `docs/adr/NNNN-<slug>.md` and reminds you to add it to `docs/adr/README.md`. |
 | `cargo xtask verify-sdk [options]` | Runs the maintained twelve-language SDK verification plan (`--check-syntax` checks doc and suite path wiring). |
 | `cargo xtask verify-sdk-demo [options]` | Verifies the five-backend M3/M6 demo scope (`examples/sdk-demo.json`). |

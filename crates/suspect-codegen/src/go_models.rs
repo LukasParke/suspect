@@ -2028,7 +2028,7 @@ fn render_mode(plan: &ModelPlan, codecs: bool) -> Result<Vec<OutFile>, Vec<Model
         },
         OutFile {
             path: "go/model-manifest.json".into(),
-            content: serde_json::to_string_pretty(&manifest).expect("manifest JSON"),
+            content: crate::shared_json::evidence(&manifest),
         },
     ])
 }

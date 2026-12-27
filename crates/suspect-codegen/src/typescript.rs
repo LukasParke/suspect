@@ -259,7 +259,7 @@ impl ModelPlan {
                 path: DOC_FILE.into(),
                 content: docs,
             },
-            OutFile { path: "typescript/docs-manifest.json".into(), content: serde_json::to_string_pretty(&manifest).expect("manifest JSON") },
+            OutFile { path: "typescript/docs-manifest.json".into(), content: crate::shared_json::evidence(&manifest) },
             OutFile { path: "typescript/typedoc.json".into(), content: serde_json::to_string_pretty(&json!({
                 "entryPoints": if implemented {vec!["models.ts", "model-codecs.ts"]} else {vec!["models.ts"]}, "entryPointStrategy": "resolve",
                 "tsconfig": "tsconfig.docs.json", "readme": "docs-readme.md",

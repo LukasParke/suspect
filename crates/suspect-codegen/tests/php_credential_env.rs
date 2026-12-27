@@ -298,7 +298,8 @@ fn canonical_generation_capture_and_policy_reverts_preserve_php_semantics() {
         credential_env: Some(policy()),
         ..Default::default()
     };
-    let direct = plan(contract.clone(), config(Some(policy()))).unwrap();
+    let (portable, _) = backend::portable(&contract, &selected);
+    let direct = plan(portable, config(Some(policy()))).unwrap();
     let generated =
         backend::generate_with_options(contract.clone(), &selected, &target, &options).unwrap();
     assert_eq!(
@@ -418,9 +419,12 @@ fn canonical_generation_capture_and_policy_reverts_preserve_php_semantics() {
     );
     assert_eq!(
         backend::generate_with_options(contract, &selected, &target, &ordinary).unwrap(),
-        plan(before.contract().clone(), config(None))
-            .unwrap()
-            .render()
+        plan(
+            backend::portable(before.contract(), &selected).0,
+            config(None)
+        )
+        .unwrap()
+        .render()
     );
     fs::write(
         root.join("canonical-capture.json"),

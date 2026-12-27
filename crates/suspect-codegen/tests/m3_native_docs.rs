@@ -88,7 +88,7 @@ fn file<'a>(files: &'a [OutFile], path: &str) -> &'a str {
 }
 
 fn json_file(files: &[OutFile], path: &str) -> Value {
-    serde_json::from_str(file(files, path)).unwrap()
+    suspect_codegen::shared_json::read(file(files, path)).unwrap()
 }
 
 fn assert_source(contract: &Contract, source: &Value) {
@@ -402,9 +402,10 @@ fn sphinx(package: &Path, installed: Option<&Path>) -> Command {
 }
 
 fn html_coverage(package: &Path, language: &str, hostile_prose: bool) {
-    let bindings: Value =
-        serde_json::from_slice(&std::fs::read(package.join("docs/source-bindings.json")).unwrap())
-            .unwrap();
+    let bindings: Value = suspect_codegen::shared_json::read(
+        &std::fs::read_to_string(package.join("docs/source-bindings.json")).unwrap(),
+    )
+    .unwrap();
     // The API reference is `api.html` plus the bounded per-group pages under
     // `api/` (doc_split); a symbol's anchor lives on its group page.
     let built = package.join("docs/_build/html");

@@ -175,7 +175,7 @@ fn public_backend_and_snapshot_use_the_same_composer_namespace_and_symbols() {
     .unwrap();
     assert_eq!(manifest["name"], "acme/widgets-sdk");
     assert_eq!(manifest["version"], "1.0.0");
-    let coverage: Value = serde_json::from_str(
+    let coverage: Value = suspect_codegen::shared_json::read(
         &files
             .iter()
             .find(|f| f.path == "php/docs/coverage.json")
@@ -191,6 +191,7 @@ fn public_backend_and_snapshot_use_the_same_composer_namespace_and_symbols() {
         contract.openapi_version(),
         "php",
     );
+    let (contract, selected) = suspect_codegen::backend::portable(&contract, &selected);
     let plan = php_sdk::plan_sdk(
         contract,
         &selected,

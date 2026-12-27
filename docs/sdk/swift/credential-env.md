@@ -155,8 +155,8 @@ and wrong argument forms, and convert DocC with warnings as errors.
 Both gates pass on both declared tiers: **12 native consumer cases + 2 generated
 example tests + 4 negative type probes per tier**, plus positive type controls
 and DocC. The generator-process canary and source-binding/refusal host controls
-also pass. The unconfigured fixture matches **all 27 pre-change artifact hashes**
-in `tests/fixtures/swift-credential-env-no-policy.json`.
+also pass. Unconfigured output is frozen: every artifact hash must match
+`tests/fixtures/frozen/swift.json`.
 
 ### Receipts and support contract
 
@@ -207,7 +207,7 @@ crates/suspect-codegen/src/compatibility/native.rs::swift
 
 Helpers are emitted into configured `Client.swift` files. There is no new
 standalone production runtime asset. New test-only files are
-`tests/swift_credential_env.rs`, `tests/fixtures/swift-credential-env-no-policy.json`,
+`tests/swift_credential_env.rs`, `tests/fixtures/frozen/swift.json`,
 `swift_sdk/credential_env_native.swift`, and `swift_sdk/credential_env_openrouter.swift`.
 They reuse `swift_sdk/validation_v2_support.rs` for physical toolchain selection,
 retained command logs, typechecking and DocC. Existing v1/v2/v3, HTTP and aggregate

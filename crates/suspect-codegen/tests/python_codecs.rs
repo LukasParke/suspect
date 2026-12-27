@@ -90,7 +90,7 @@ fn plans_preserve_source_identities_and_validate_every_public_root() {
                 .any(|root| root["source"]["pointer"] == symbol.source().pointer())
         );
     }
-    let manifest: Value = serde_json::from_str(
+    let manifest: Value = suspect_codegen::shared_json::read(
         &files
             .iter()
             .find(|file| file.path == "python/manifest.json")

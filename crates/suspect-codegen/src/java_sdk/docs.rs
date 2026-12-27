@@ -585,12 +585,12 @@ fn source(id: &SourceId) -> Value {
     json!({"document":id.document().as_str(),"pointer":id.pointer()})
 }
 pub(crate) fn coverage(plan: &SdkPlan) -> String {
-    serde_json::to_string_pretty(&json!({"format":"suspect-java-doc-coverage-v2","package":plan.package().package,
+    crate::shared_json::evidence(&json!({"format":"suspect-java-doc-coverage-v2","package":plan.package().package,
         "models":plan.models().symbols().iter().map(|s|json!({"name":s.name(),"source":source(s.source()),"href":format!("{}.html",s.name()),"codecHref":format!("{}.html#CODEC",s.name()),"members":plan.models().fields().iter().filter(|f|f.model==s.name()).map(|f|json!({"name":f.field,"href":format!("{}.html#{}()",s.name(),f.field)})).collect::<Vec<_>>()})).collect::<Vec<_>>(),
         "operations":plan.operations().iter().zip(plan.native_examples()).map(|(op,e)|json!({"operationId":op.operation_id,"source":source(&op.source),"method":op.method_name,"asyncMethod":op.async_method_name,"inputHref":format!("{}.{}.html",plan.package().api_name,op.input_type),
             "inputAvailable":e.input_expression.is_some(),"synthesizedNativeBytes":e.synthesized_native_bytes,"examples":e.entries.iter().map(|v|json!({"schema":source(&v.schema),"container":source(&v.container),"origin":crate::http_examples::origin(&v.origin),"role":crate::http_examples::role(&v.role),"available":v.expression.is_some()})).collect::<Vec<_>>(),
             "responses":op.responses.iter().map(|r|json!({"status":r.wire.status_key(),"type":r.variant_name,"href":format!("{}.{}.html",plan.package().api_name,r.variant_name)})).collect::<Vec<_>>() })).collect::<Vec<_>>()
-    })).expect("coverage JSON")
+    }))
 }
 pub(crate) fn quickstart(plan: &SdkPlan) -> String {
     let chosen = plan

@@ -405,7 +405,7 @@ pub fn plan_codecs_with_views(
                 serde_json::from_str(&file.content).expect("model docs manifest");
             manifest["validationVersion"] = json!(program.version);
             manifest["validationProfile"] = json!(program.profile);
-            file.content = serde_json::to_string_pretty(&manifest).unwrap();
+            file.content = crate::shared_json::evidence(&manifest);
         }
         if program.version == OwnedProgram::V2_VERSION
             && matches!(

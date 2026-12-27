@@ -131,7 +131,7 @@ fn public_backend_and_snapshot_share_package_defaults_and_erased_native_types() 
         .collect::<Vec<_>>();
     let files = backend::generate(contract, &selected, &target()).unwrap();
     assert!(files.iter().all(|file| file.path.starts_with("csharp/")));
-    let manifest: Value = serde_json::from_str(
+    let manifest: Value = suspect_codegen::shared_json::read(
         &files
             .iter()
             .find(|file| file.path == "csharp/http-manifest.json")

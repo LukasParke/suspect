@@ -94,11 +94,10 @@ bound source metadata and variable names. Native capture writes the typed
 is excluded from semantic equality.
 
 Unconfigured generation keeps the old constructor and emits no environment
-helper/import/branch. All **37** output files of the retained no-policy fixture
-match the pre-change SHA-256 map in
-`tests/fixtures/typescript-credential-env-no-policy-v1.json`. The original files
-and source input remain at
-`target/sdk-typescript-credential-env-no-policy-before-01/`.
+helper/import/branch. All output files of the retained no-policy fixture
+match the SHA-256 map in
+`tests/fixtures/frozen/typescript.json`. `cargo xtask bless`
+updates the map after an intended change.
 Controlled generator-process canaries are absent from generated artifacts.
 
 ## Native evidence and exact selectors
@@ -107,7 +106,7 @@ All selectors below are under `--test typescript_credential_env`:
 
 | Selector | Passing evidence under `target/` |
 | --- | --- |
-| `no_policy_http_package_keeps_its_baseline_bytes` | `sdk-typescript-credential-env-host-01.log` |
+| `frozen_output_without_a_credential_policy` | `sdk-typescript-credential-env-host-01.log` |
 | `environment_plan_retains_source_binding_and_semantic_metadata` | same log |
 | `environment_binding_refuses_invalid_unbound_and_unsupported_policies` | same log |
 | `installed_environment_defaults_preserve_creation_snapshot_explicit_auth_and_security_choices` | `sdk-typescript-credential-env-native-02.log` |

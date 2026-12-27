@@ -451,14 +451,7 @@ fn ruby_consumers_eliminate_unrelated_operations() {
         .collect();
     assert_eq!(
         declared,
-        vec![
-            "net-http",
-            "uri",
-            "openssl",
-            "timeout",
-            "base64",
-            "securerandom"
-        ],
+        vec!["net-http", "uri", "openssl", "timeout", "securerandom"],
         "ruby-http gemspec must declare exactly the documented dependency set; found {declared:?}"
     );
 

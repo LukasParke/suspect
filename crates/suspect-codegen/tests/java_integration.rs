@@ -191,6 +191,7 @@ fn java_registry_generation_and_separate_maven_import_identity() {
     let (_, contract) = fixture(&api());
     let selected = selected(&contract);
     let files = backend::generate(contract.clone(), &selected, &target()).unwrap();
+    let (contract, selected) = suspect_codegen::backend::portable(&contract, &selected);
     let direct = java_sdk::plan_sdk_with_protocol(
         contract.clone(),
         &selected,
@@ -232,7 +233,7 @@ fn java_registry_generation_and_separate_maven_import_identity() {
             .iter()
             .any(|f| f.path == "java/src/main/java/example/sdk/Client.java")
     );
-    let manifest: Value = serde_json::from_str(
+    let manifest: Value = suspect_codegen::shared_json::read(
         &files
             .iter()
             .find(|f| f.path.ends_with("/sdk-manifest.json"))

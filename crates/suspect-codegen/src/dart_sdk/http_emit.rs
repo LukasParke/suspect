@@ -1257,5 +1257,5 @@ pub(super) fn manifest(plan: &Plan) -> String {
     if let Some(attribution) = &plan.config.attribution {
         manifest["attribution"] = serde_json::to_value(attribution).unwrap();
     }
-    format!("{}\n", serde_json::to_string_pretty(&manifest).unwrap())
+    format!("{}\n", crate::shared_json::evidence(&manifest))
 }

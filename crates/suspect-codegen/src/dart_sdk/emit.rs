@@ -296,7 +296,7 @@ pub(super) fn package(plan: &Plan) -> Vec<OutFile> {
     }
     push(
         "doc/validation-program.json",
-        format!("{}\n", serde_json::to_string_pretty(&plan.program).unwrap()),
+        format!("{}\n", crate::shared_json::evidence(&plan.program)),
     );
     push("example/source_examples.dart", http_emit::examples(plan));
     push("example/quickstart.dart", http_emit::quickstart(plan));

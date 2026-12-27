@@ -341,6 +341,7 @@ fn dart_pagination_walkers_are_static_and_no_policy_is_unchanged() {
     assert!(client.contains("part of '../pagination_sdk.dart';"));
     // Manifest stays honest: pagination helpers are configured behavior, not
     // inferred wire semantics.
-    let manifest: Value = serde_json::from_str(&source(&files, "dart/sdk-manifest.json")).unwrap();
+    let manifest: Value =
+        suspect_codegen::shared_json::read(&source(&files, "dart/sdk-manifest.json")).unwrap();
     assert_eq!(manifest["inferred_pagination"], false);
 }

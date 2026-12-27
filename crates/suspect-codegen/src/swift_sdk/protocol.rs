@@ -82,7 +82,6 @@ pub(super) const RUNTIME_NAMES: &[&str] = &[
     "HTTPServer",
     "HTTPServerVariable",
     "HTTPProvenance",
-    "HTTPResourceContext",
     "HTTPURLBase",
     "HTTPLocated",
     "HTTPLink",

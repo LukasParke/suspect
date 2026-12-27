@@ -1,5 +1,5 @@
 //! Source-bound, creation-time Python environment defaults over the real SDK.
-use serde_json::{Value, json};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -17,10 +17,12 @@ use suspect_ir::contract::Contract;
 use suspect_ref::{DocumentProvider, ProvidedDocument, WorkspaceBuilder};
 use suspect_source::Uri;
 
+#[path = "support/frozen.rs"]
+mod frozen;
+
 const IMPORT: &str = "credential_python_sdk";
 // Captured after the split documentation emission (docs/api/*.rst and
 // docs/operations/*.rst pages replace the single-page api/operations bodies).
-const NO_POLICY_SHA256: &str = "b68bc1e74ee4badb3a64c417dc4eb22b5d31a74618d27ea683344f7da858d59c";
 
 fn root(label: &str) -> PathBuf {
     tempfile::Builder::new()
@@ -83,14 +85,14 @@ fn fingerprint(files: &[OutFile]) -> String {
 }
 
 #[test]
-fn no_policy_python_output_retains_pre_feature_bytes() {
-    let root = root("no-policy");
+fn frozen_output_without_a_credential_policy() {
     let (_, files) = package(fixture(), Default::default(), IMPORT);
-    suspect_codegen::write_files(&files, &root).unwrap();
-    let hash = fingerprint(&files);
-    fs::write(root.join("result.json"),serde_json::to_vec_pretty(&json!({"artifacts":files.len(),"sha256":hash,"files":files.iter().map(|file|json!({"path":file.path,"sha256":format!("{:x}",Sha256::digest(file.content.as_bytes()))})).collect::<Vec<Value>>()})).unwrap()).unwrap();
-    assert_eq!(hash, NO_POLICY_SHA256, "unconfigured output bytes changed");
-    println!("Python no-policy bytes: {hash}; {}", root.display());
+    frozen::assert_frozen(
+        "python",
+        files
+            .iter()
+            .map(|file| (file.path.as_str(), file.content.as_bytes())),
+    );
 }
 
 fn configured() -> HttpConfig {
@@ -145,7 +147,6 @@ fn python_credential_env_binds_source_schemes_and_emits_only_configured_defaults
             .all(|operation| operation.snake_name != "__init__")
     );
     let (_, ordinary) = package(fixture(), Default::default(), IMPORT);
-    assert_eq!(fingerprint(&ordinary), NO_POLICY_SHA256);
     assert!(
         !ordinary
             .iter()
@@ -406,7 +407,7 @@ fn installed_python_credential_env_snapshots_and_explicit_auth_precedence() {
         include_str!("python_credential_env/consumer.py"),
         include_str!("python_credential_env/negative.py"),
     );
-    fs::write(root.join("result.json"),serde_json::to_vec_pretty(&json!({"status":"passed","interpreters":["3.11","3.14"],"artifacts":files.len(),"generatedSha256":fingerprint(&files),"noPolicySha256":NO_POLICY_SHA256})).unwrap()).unwrap();
+    fs::write(root.join("result.json"),serde_json::to_vec_pretty(&json!({"status":"passed","interpreters":["3.11","3.14"],"artifacts":files.len(),"generatedSha256":fingerprint(&files)})).unwrap()).unwrap();
     println!("Python credential env native evidence: {}", root.display());
 }
 

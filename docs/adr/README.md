@@ -100,3 +100,4 @@ index. Git preserves the history; gaps in numbers are expected.
 - [0039](0039-external-references-become-snapshot-components.md) — References into other files become components of the IR snapshot
 - [0040](0040-unique-items-groups-by-fingerprint.md) — `uniqueItems` compares only items that share a fingerprint
 - [0041](0041-a-step-is-counted-once.md) — A workflow step is counted once, and failed if any run of it failed
+- [0042](0042-packages-state-shared-data-once.md) — A generated package states shared data once and nothing about its origin machine

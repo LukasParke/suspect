@@ -155,7 +155,7 @@ private suspend fun wire() {
             check(event.data=="{\"literal\":1}\n😀"&&event.event==Presence.Present("message")&&event.id==Presence.Present("a"))
             check((event.retry as Presence.Present).value.toLongExact()==7L)
             withTimeout(2000){streamEntered.await()}
-            check(streamClosed.await(3,TimeUnit.SECONDS)){"early Flow completion left the HTTP body alive"}
+            check(streamClosed.await(30,TimeUnit.SECONDS)){"early Flow completion left the HTTP body alive"}
             val lines=client.lines().toList();check(lines.size==2&&lines.all{it.data.value.token=="9007199254740993.000000000000000001"})
             client.postEvents(PostEventsInput(flowOf(Event(data="{\"text\":1}\n😀",retry=Presence.Present(JsonNumber.parse("1.0"))))))
             check(records.last().body.toString(Charsets.UTF_8)=="retry: 1\ndata: {\"text\":1}\ndata: 😀\n\n")

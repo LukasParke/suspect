@@ -11,30 +11,6 @@ pub struct Source {
 pub struct Provenance {
     pub use_site: Source,
     pub terminal: Source,
-    pub references: &'static [Source],
-    pub use_site_resource: Option<ResourceContext>,
-    pub terminal_resource: Option<ResourceContext>,
-    pub reference_resources: &'static [Option<ResourceContext>],
-}
-/// Logical reference metadata beside physical source ownership. These values
-/// never replace a Source or select a schema/dynamic-reference execution target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ResourceContext {
-    pub source: Source,
-    pub resource: Source,
-    pub kind: ResourceKind,
-    pub canonical_uri: &'static str,
-    pub base_uri: &'static str,
-    pub base_source: Option<Source>,
-    pub scope_address: &'static str,
-    pub schema_root: Option<Source>,
-    pub aliases: &'static [&'static str],
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ResourceKind {
-    Document,
-    OpenApiDocument,
-    Schema,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApiUrlBase {
