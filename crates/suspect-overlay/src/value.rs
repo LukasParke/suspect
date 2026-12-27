@@ -423,8 +423,16 @@ fn write_yaml(v: &Value, out: &mut String, depth: usize, in_flow_parent: bool) {
             for item in items {
                 out.push('\n');
                 pad(out, depth);
-                out.push_str("- ");
+                let start = out.len();
                 write_yaml(item, out, depth + 1, false);
+                // A nested block starts on the line of its dash.
+                let nested = out[start..].starts_with('\n');
+                let text = if nested {
+                    start + 1 + 2 * (depth + 1)
+                } else {
+                    start
+                };
+                out.replace_range(start..text, "- ");
             }
             let _ = in_flow_parent;
         }

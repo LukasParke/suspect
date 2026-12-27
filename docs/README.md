@@ -32,6 +32,7 @@ Each directory holds one kind of page:
 - [Mutation testing](guide/mutation-testing.md): measure which changes an offline suite would detect
 - [Fuzz regressions](guide/fuzz-regressions.md): save, shrink and replay failing inputs against a test service
 - [Gateway, recording, and replay](guide/gateway.md)
+- [Auditing a spec against real traffic](guide/spec-audit.md)
 - [Load testing](guide/load-testing.md): `suspect test load` profiles, schedules, and SLO gates
 - [Test credentials](guide/test-credentials.md)
 - [Documentation generation](guide/docs-generation.md): `gen docs` and custom templates

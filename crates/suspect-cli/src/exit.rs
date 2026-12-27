@@ -257,6 +257,11 @@ pub const DOCUMENTED: &[(&str, &[Exit], &str)] = &[
         "1 (`--check`): undeclared endpoints or parameters",
     ),
     (
+        "traffic audit",
+        &[Clean, Findings, Usage],
+        "1 (`--check`): traffic contradicts the spec, or nothing was audited",
+    ),
+    (
         "traffic har",
         &[Clean, Usage],
         "2: the traffic file cannot be read",
