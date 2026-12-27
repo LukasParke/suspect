@@ -624,3 +624,95 @@ big: 18446744073709551615
     }
     assert!(yaml.contains("literal: |-\n    # Heading\n"), "{yaml}");
 }
+
+/// Applies an overlay that touches nothing the test looks at, and reads the
+/// result back from both serializations.
+fn untouched(src: &str) -> (String, [LowDoc; 2]) {
+    let overlay = parse_yaml(
+        "overlay: 1.0.0\ninfo: {title: t, version: '1'}\nactions:\n  - target: $.info\n    update: {x-new: 1}\n",
+    );
+    let overlay = suspect_overlay::OverlayDoc::parse(&overlay).unwrap();
+    let target = parse_yaml(src);
+    let applied = suspect_overlay::apply(&overlay, target.root()).unwrap();
+    let yaml = applied.output.to_yaml();
+    let docs = [parse_yaml(&yaml), parse_yaml(&applied.output.to_json())];
+    (yaml, docs)
+}
+
+#[test]
+fn text_survives_with_its_meaning() {
+    let src = r#"info:
+  literal: |-
+    First line
+
+      indented: "quoted" # not a comment
+    last
+  clipped: |
+    one
+    two
+  folded: >-
+    joined
+    lines
+  escaped: "tab\there, \u00e9 and a \"quote\"\nnew line"
+  single: 'it''s'
+  "key \"with\" quotes": 1
+  list:
+    - |-
+      a
+      b
+"#;
+    let (yaml, docs) = untouched(src);
+    assert!(
+        yaml.contains("literal: |-\n    First line\n\n      indented"),
+        "text with several lines stays readable:\n{yaml}"
+    );
+    for doc in &docs {
+        assert!(doc.syntax_errors().is_empty(), "{yaml}");
+        let info = doc.root().get("info").unwrap();
+        let text = |key: &str| {
+            String::from_utf8(info.get(key).unwrap().decoded_scalar().into_owned()).unwrap()
+        };
+        assert_eq!(
+            text("literal"),
+            "First line\n\n  indented: \"quoted\" # not a comment\nlast"
+        );
+        assert_eq!(text("clipped"), "one\ntwo\n");
+        assert_eq!(text("folded"), "joined lines");
+        assert_eq!(text("escaped"), "tab\there, é and a \"quote\"\nnew line");
+        assert_eq!(text("single"), "it's");
+        assert_eq!(text("key \"with\" quotes"), "1");
+        let item = info.get("list").unwrap().items()[0].decoded_scalar();
+        assert_eq!(item.as_ref(), b"a\nb");
+    }
+}
+
+#[test]
+fn text_that_a_literal_block_would_change_is_quoted() {
+    for text in [
+        " starts with a space\nb",
+        "\nstarts with a line break",
+        "ends with two\n\n",
+        "a\n   \nb",
+        "tab\tand\nbreak",
+        "carriage\r\nreturn",
+        "\n",
+    ] {
+        let tree = suspect_overlay::Value::Object(vec![
+            ("k".into(), suspect_overlay::Value::Str(text.into())),
+            ("z".into(), suspect_overlay::Value::Int(1)),
+        ]);
+        let nested = suspect_overlay::Value::Object(vec![("o".into(), tree)]);
+        let yaml = nested.to_yaml();
+        let doc = parse_yaml(&yaml);
+        let value = doc.root().get("o").unwrap().get("k").unwrap();
+        assert_eq!(value.decoded_scalar().as_ref(), text.as_bytes(), "{yaml}");
+    }
+}
+
+#[test]
+fn integers_beyond_64_bits_keep_their_digits() {
+    let (yaml, _) =
+        untouched("info: {}\nmaximum: 18446744073709551615\nminimum: -9223372036854775809\n");
+    assert!(yaml.contains("maximum: 18446744073709551615"), "{yaml}");
+    assert!(yaml.contains("minimum: -9223372036854775809"), "{yaml}");
+}
