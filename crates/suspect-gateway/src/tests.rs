@@ -2222,3 +2222,22 @@ fn a_nullable_union_beside_properties_ends_a_recursion_in_null() {
     );
     assert_eq!(example["child"]["node"]["child"], json!(null), "{example}");
 }
+
+/// The router can't express two parameters in one path segment, but the
+/// gateway still serves such an operation and knows its methods.
+#[tokio::test]
+async fn paths_with_two_parameters_in_a_segment_are_served() {
+    let (base, _sink, _dir) = gateway_over(
+        "openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths:\n  /streams/{id}.{ext}:\n    get:\n      operationId: getStream\n      parameters:\n        - {name: id, in: path, required: true, schema: {type: integer}}\n        - {name: ext, in: path, required: true, schema: {type: string}}\n      responses:\n        '200':\n          description: ok\n          content: {application/json: {schema: {type: object, example: {found: true}}}}\n",
+        Mode::Mock,
+    )
+    .await;
+    let (status, _, body) = request(&base, "GET", "/streams/4.srt").await;
+    assert_eq!(status, 200);
+    let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(parsed, serde_json::json!({"found": true}));
+    let (status, _, _) = request(&base, "DELETE", "/streams/4.srt").await;
+    assert_eq!(status, 405);
+    let (status, _, _) = request(&base, "GET", "/streams/4").await;
+    assert_eq!(status, 404);
+}

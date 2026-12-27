@@ -736,7 +736,8 @@ pub fn segment_for(template: &str, path: &str, name: &str) -> Option<String> {
     template
         .iter()
         .zip(&actual)
-        .filter_map(|(expected, got)| suspect_ir::path_capture(expected, got))
+        .filter_map(|(expected, got)| suspect_ir::path_captures(expected, got))
+        .flatten()
         .find_map(|(parameter, value)| (parameter == name).then(|| percent_decode(value)))
 }
 
