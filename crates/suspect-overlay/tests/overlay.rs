@@ -570,3 +570,57 @@ fn values_that_yaml_would_misread_are_quoted() {
         );
     }
 }
+
+/// Applying an overlay changes only what its actions target.
+#[test]
+fn untouched_values_keep_their_exact_content() {
+    let target = parse_yaml(
+        r#"info:
+  title: T
+  literal: |-
+    # Heading
+
+      indented
+    end
+  folded: >
+    one
+    two
+
+    three
+  kept: |+
+    text
+
+  version: "1.10"
+  yes: "no"
+  "esc\"aped\n": 1
+big: 18446744073709551615
+"#,
+    );
+    let overlay = parse_yaml(
+        "overlay: 1.0.0\ninfo: { title: O, version: '1' }\nactions:\n  - target: $.info\n    update: { x-new: true }\n",
+    );
+    let doc = OverlayDoc::parse(&overlay).unwrap();
+    let applied = apply(&doc, target.root()).unwrap().output;
+    let expected = [
+        ("literal", "# Heading\n\n  indented\nend"),
+        ("folded", "one two\nthree\n"),
+        ("kept", "text\n\n"),
+        ("version", "1.10"),
+        ("yes", "no"),
+    ];
+    let yaml = applied.to_yaml();
+    let reread = suspect_overlay::Value::from_node(parse_yaml(&yaml).root());
+    for value in [&applied, &reread] {
+        let info = value.get("info").unwrap();
+        for (key, text) in expected {
+            assert_eq!(
+                info.get(key),
+                Some(&suspect_overlay::Value::Str(text.into())),
+                "{key} in:\n{yaml}"
+            );
+        }
+        assert!(info.get("esc\"aped\n").is_some(), "{yaml}");
+        assert_eq!(value.get("big").unwrap().to_json(), "18446744073709551615");
+    }
+    assert!(yaml.contains("literal: |-\n    # Heading\n"), "{yaml}");
+}

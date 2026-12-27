@@ -33,7 +33,7 @@ mod scalar;
 pub use doc::{Edit, Point, SourceDoc, SyntaxError};
 pub use fast::{FastValue, try_parse_fast};
 pub use node::SNode;
-pub use scalar::decode_quoted_scalar;
+pub use scalar::{decode_block_scalar, decode_quoted_scalar};
 
 use std::fmt;
 

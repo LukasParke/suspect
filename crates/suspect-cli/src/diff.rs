@@ -48,6 +48,7 @@ pub fn render_scalar(v: &Value) -> String {
         Value::Null => "null".into(),
         Value::Bool(b) => b.to_string(),
         Value::Int(i) => i.to_string(),
+        Value::BigInt(digits) => digits.to_string(),
         Value::Float(f) => f.to_string(),
         other => other.to_json(),
     }
