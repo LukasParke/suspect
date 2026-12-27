@@ -251,3 +251,37 @@ fn deep_nesting_does_not_overflow() {
     );
     let _ = String::from_utf8_lossy(node.scalar_bytes());
 }
+
+/// Both YAML readers must see the same text in a block scalar.
+#[test]
+fn block_scalars_read_the_same_in_the_fast_and_cst_readers() {
+    use suspect_syntax::fast::FastValue;
+    for (block, expected) in [
+        ("|\n  a\n\n  b\n", "a\n\nb\n"),
+        (">-\n  a\n  b\n\n  c\n", "a b\nc"),
+        ("|+\n  a\n\n\n", "a\n\n\n"),
+        (">\n  a\n    more\n  b\n", "a\n  more\nb\n"),
+        ("|\n\n  a\n", "\na\n"),
+        ("|1\n  a\n", " a\n"),
+    ] {
+        for next in ["", "z: 1\n"] {
+            let text = format!("k: {block}{next}");
+            let doc = LowDoc::parse(
+                "mem://block.yaml".into(),
+                Source::from_vec(text.clone().into_bytes()),
+            );
+            let cst = doc
+                .root()
+                .get("k")
+                .expect("k")
+                .decoded_scalar()
+                .into_owned();
+            assert_eq!(String::from_utf8(cst).unwrap(), expected, "CST: {text:?}");
+            let fast = suspect_syntax::fast::try_parse_fast(text.as_bytes()).expect("fast reader");
+            let Some(FastValue::Scalar { raw, .. }) = fast.get("k") else {
+                panic!("no scalar in {text:?}");
+            };
+            assert_eq!(raw, expected, "fast: {text:?}");
+        }
+    }
+}

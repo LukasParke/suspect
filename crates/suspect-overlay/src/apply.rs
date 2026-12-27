@@ -214,24 +214,27 @@ fn apply_action(
                 Value::Object(_) | Value::Null | Value::Bool(_) => {
                     items.push(update.clone());
                 }
-                Value::Int(_) | Value::Float(_) | Value::Str(_) => {
+                Value::Int(_) | Value::BigInt(_) | Value::Float(_) | Value::Str(_) => {
                     items.push(update.clone());
                 }
             },
             // Overlay 1.1: primitive targets are replaced by a primitive
             // update value.
-            Value::Null | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Str(_) => {
-                match &update {
-                    Value::Object(_) | Value::Array(_) => {
-                        return Err(OverlayError::MergeConflict {
-                            index,
-                            path: action.target.to_owned(),
-                            detail: "object or array update on a primitive target".into(),
-                        });
-                    }
-                    _ => *node = update.clone(),
+            Value::Null
+            | Value::Bool(_)
+            | Value::Int(_)
+            | Value::BigInt(_)
+            | Value::Float(_)
+            | Value::Str(_) => match &update {
+                Value::Object(_) | Value::Array(_) => {
+                    return Err(OverlayError::MergeConflict {
+                        index,
+                        path: action.target.to_owned(),
+                        detail: "object or array update on a primitive target".into(),
+                    });
                 }
-            }
+                _ => *node = update.clone(),
+            },
         }
     }
     Ok(true)
@@ -264,8 +267,18 @@ fn merge_checked(
             Ok(())
         }
         (
-            slot @ (Value::Null | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Str(_)),
-            Value::Null | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Str(_),
+            slot @ (Value::Null
+            | Value::Bool(_)
+            | Value::Int(_)
+            | Value::BigInt(_)
+            | Value::Float(_)
+            | Value::Str(_)),
+            Value::Null
+            | Value::Bool(_)
+            | Value::Int(_)
+            | Value::BigInt(_)
+            | Value::Float(_)
+            | Value::Str(_),
         ) => {
             *slot = update.clone();
             Ok(())

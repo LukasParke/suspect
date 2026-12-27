@@ -355,7 +355,7 @@ impl<'d> NodeRef<'d> {
             style @ (ScalarStyle::SingleQuoted | ScalarStyle::DoubleQuoted) => {
                 suspect_syntax::decode_quoted_scalar(node.text(), style, self.format())?
             }
-            ScalarStyle::Block => std::borrow::Cow::Owned(decode_block_scalar(node.text())),
+            ScalarStyle::Block => std::borrow::Cow::Owned(decode_block_scalar(node)?),
         })
     }
 
@@ -525,93 +525,49 @@ fn is_merge_key(node: suspect_syntax::SNode<'_>) -> bool {
         && node.scalar_bytes() == b"<<"
 }
 
-/// Decodes a `|`/`>` block scalar: strips the header, removes indentation,
-/// applies folding and chomping.
-fn decode_block_scalar(text: &[u8]) -> Vec<u8> {
-    let split = text
+/// Decodes a `|`/`>` block scalar node.
+///
+/// The syntax node ends with its last visible text, but the blank lines after
+/// it belong to the scalar too: `+` keeps them.
+fn decode_block_scalar(node: suspect_syntax::SNode<'_>) -> Option<Vec<u8>> {
+    let source = node.doc().bytes();
+    let range = node.byte_range();
+    let blank = source[range.end..]
         .iter()
-        .position(|&b| b == b'\n')
-        .map_or(text.len(), |i| i + 1);
-    let header = &text[..split.min(text.len())];
-    let body = &text[split..];
-    let folded = header.first() == Some(&b'>');
-    let chomp = header.iter().skip(1).find(|b| **b == b'-' || **b == b'+');
+        .take_while(|byte| matches!(byte, b' ' | b'\r' | b'\n'))
+        .count();
+    let blank = &source[range.end..range.end + blank];
+    // Spaces after the last line break indent whatever comes next.
+    let end = if range.end + blank.len() == source.len() {
+        source.len()
+    } else {
+        let through_break = blank.iter().rposition(|&byte| byte == b'\n');
+        range.end + through_break.map_or(0, |index| index + 1)
+    };
+    let mut lines = source[range.start..end].split(|&byte| byte == b'\n');
+    let header = lines.next()?;
+    let mut lines: Vec<&[u8]> = lines.collect();
+    // The text after the final line break is not a line of its own.
+    if lines.last().is_some_and(|line| line.is_empty()) {
+        lines.pop();
+    }
+    suspect_syntax::decode_block_scalar(header, lines, owner_indent(node))
+}
 
-    // content indent = leading spaces of the first non-empty line
-    let mut indent = None;
-    for line in body.split_inclusive(|&b| b == b'\n') {
-        let nonspace = line.iter().take_while(|&&b| b == b' ').count();
-        if nonspace < line.len() {
-            indent = Some(nonspace);
-            break;
+/// The column of the mapping key or `-` that owns a block scalar.
+fn owner_indent(node: suspect_syntax::SNode<'_>) -> usize {
+    let mut current = node;
+    while let Some(parent) = current.parent() {
+        if matches!(
+            parent.raw_kind(),
+            "block_mapping_pair" | "block_sequence_item"
+        ) {
+            let before = &parent.doc().bytes()[..parent.byte_range().start];
+            return before.iter().rev().take_while(|&&b| b != b'\n').count();
         }
+        current = parent;
     }
-    let indent = indent.unwrap_or(0);
-
-    let mut out: Vec<u8> = Vec::with_capacity(body.len());
-    let mut lines = body
-        .split(|&b| b == b'\n')
-        .filter(|l| !l.is_empty())
-        .peekable();
-    // Re-split preserving structure: iterate raw lines without dropping empties.
-    let mut raw_lines: Vec<&[u8]> = body.split_inclusive(|&b| b == b'\n').collect();
-    if raw_lines.last().is_some_and(|l| l.ends_with(b"\n"))
-        && let Some(last) = raw_lines.last_mut()
-    {
-        *last = &last[..last.len() - 1];
-    }
-    let mut prev_folded_break = false;
-    let mut wrote_any = false;
-    for line in &mut raw_lines {
-        let bare: &[u8] = if line.ends_with(b"\n") {
-            &line[..line.len() - 1]
-        } else {
-            line
-        };
-        let dedented: &[u8] =
-            bare.get(indent..)
-                .unwrap_or(if bare.is_empty() { b"" } else { bare });
-        let is_blank = dedented.iter().all(|&b| b == b' ');
-        if folded && !is_blank && wrote_any && !prev_folded_break {
-            // fold: single break between two non-empty lines becomes a space
-            out.push(b' ');
-        } else if wrote_any {
-            out.push(b'\n');
-        }
-        if is_blank {
-            prev_folded_break = true;
-            continue;
-        }
-        prev_folded_break = false;
-        out.extend_from_slice(dedented);
-        wrote_any = true;
-        let _ = lines.next();
-    }
-
-    // chomping: clip (default) keeps exactly one trailing break if any content;
-    // strip removes all trailing breaks; keep preserves them.
-    match chomp {
-        Some(b'-') => {
-            while out.last() == Some(&b'\n') || out.last() == Some(&b' ') {
-                if out.last() == Some(&b' ')
-                    && !out.ends_with(b"\n ")
-                    && !out.iter().all(|&b| b == b' ')
-                {
-                    break;
-                }
-                out.pop();
-            }
-        }
-        Some(b'+') => {}
-        _ => {
-            while matches!(out.last(), Some(b'\n') | Some(b' ')) {
-                out.pop();
-            }
-            out.push(b'\n');
-        }
-    }
-    let _ = lines;
-    out
+    0
 }
 
 fn append_merge<'d>(

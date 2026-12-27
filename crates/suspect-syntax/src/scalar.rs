@@ -1,8 +1,99 @@
-//! Quoted scalar decoding shared by the CST and fast readers.
+//! Quoted and block scalar decoding shared by the CST and fast readers.
 
 use std::borrow::Cow;
 
 use crate::{Format, ScalarStyle};
+
+/// Decodes the content of a YAML 1.2 `|` (literal) or `>` (folded) block scalar.
+///
+/// `header` is the indicator line from `|` or `>` on, `lines` the raw content
+/// lines without their line breaks, and `owner_indent` the column of the
+/// mapping key or `-` that owns the scalar, which an explicit indentation
+/// indicator (`|2`) counts from.
+///
+/// Returns `None` when the header is not a valid block scalar header.
+#[must_use]
+pub fn decode_block_scalar<'l>(
+    header: &[u8],
+    lines: impl IntoIterator<Item = &'l [u8]>,
+    owner_indent: usize,
+) -> Option<Vec<u8>> {
+    let folded = match header.first()? {
+        b'|' => false,
+        b'>' => true,
+        _ => return None,
+    };
+    let mut chomp = None;
+    let mut explicit_indent = None;
+    for (index, &byte) in header.iter().enumerate().skip(1) {
+        match byte {
+            b'-' | b'+' if chomp.is_none() => chomp = Some(byte),
+            b'1'..=b'9' if explicit_indent.is_none() => {
+                explicit_indent = Some(owner_indent + usize::from(byte - b'0'));
+            }
+            b' ' | b'\t' | b'\r' | b'\n' => {
+                // Only a comment, separated by whitespace, may follow.
+                let rest = header[index..].trim_ascii();
+                if !rest.is_empty() && rest[0] != b'#' {
+                    return None;
+                }
+                break;
+            }
+            _ => return None,
+        }
+    }
+
+    let lines: Vec<&[u8]> = lines
+        .into_iter()
+        .map(|line| line.strip_suffix(b"\r").unwrap_or(line))
+        .collect();
+    let leading_spaces = |line: &[u8]| line.iter().take_while(|&&byte| byte == b' ').count();
+    let indent = explicit_indent.unwrap_or_else(|| {
+        lines
+            .iter()
+            .find(|line| leading_spaces(line) < line.len())
+            .map_or(usize::MAX, |line| leading_spaces(line))
+    });
+
+    let mut out = Vec::with_capacity(lines.iter().map(|line| line.len() + 1).sum());
+    // Line breaks seen since the last content line, not yet written.
+    let mut empty_lines = 0_usize;
+    // Whether the last content line starts with whitespace; `None` before any.
+    let mut previous_spaced = None;
+    for line in lines {
+        // A line no longer than the indentation holds no content.
+        let content = line.get(leading_spaces(line).min(indent)..).unwrap_or(b"");
+        if content.is_empty() {
+            empty_lines += 1;
+            continue;
+        }
+        let spaced = matches!(content[0], b' ' | b'\t');
+        let breaks = match previous_spaced {
+            None => empty_lines,
+            // Folding drops the break between two plain text lines. Text that
+            // is indented further keeps every break around it.
+            Some(false) if folded && !spaced => {
+                if empty_lines == 0 {
+                    out.push(b' ');
+                }
+                empty_lines
+            }
+            Some(_) => empty_lines + 1,
+        };
+        out.extend(std::iter::repeat_n(b'\n', breaks));
+        out.extend_from_slice(content);
+        empty_lines = 0;
+        previous_spaced = Some(spaced);
+    }
+    let has_content = previous_spaced.is_some();
+    let trailing = match chomp {
+        Some(b'-') => 0,
+        Some(_) => empty_lines + usize::from(has_content),
+        None => usize::from(has_content),
+    };
+    out.extend(std::iter::repeat_n(b'\n', trailing));
+    Some(out)
+}
 
 /// Decodes a complete quoted JSON or YAML scalar, including its outer quotes.
 ///
@@ -153,5 +244,63 @@ fn skip_indent(bytes: &[u8], offset: &mut usize) {
         .is_some_and(|b| matches!(b, b' ' | b'\t'))
     {
         *offset += 1;
+    }
+}
+
+#[cfg(test)]
+mod block_tests {
+    use super::decode_block_scalar;
+
+    /// Every expectation is what PyYAML reads for the same text.
+    #[test]
+    fn block_scalars_follow_yaml_1_2() {
+        let cases: &[(&str, &[&str], &str)] = &[
+            ("|", &["  a", "", "  b"], "a\n\nb\n"),
+            ("|-", &["  a", "  b"], "a\nb"),
+            ("|+", &["  a", "", ""], "a\n\n\n"),
+            (">", &["  a", "  b"], "a b\n"),
+            (">-", &["  a", "  b", "", "  c"], "a b\nc"),
+            (">", &["  a", "", "", "  b"], "a\n\nb\n"),
+            (">", &["  a", "   more", "  b"], "a\n more\nb\n"),
+            (">", &["  a", "", "   more", "", "  b"], "a\n\n more\n\nb\n"),
+            ("|", &["", "  a"], "\na\n"),
+            (">", &["", "", "  a"], "\n\na\n"),
+            ("|2", &["   lead", "  b"], " lead\nb\n"),
+            (">2-", &["   lead", "  b"], " lead\nb"),
+            ("|+", &["", ""], "\n\n"),
+            ("|", &["", ""], ""),
+            (">+", &["  a", "  b", "", ""], "a b\n\n\n"),
+            ("|- # note", &["  a"], "a"),
+        ];
+        for (header, lines, expected) in cases {
+            let decoded = decode_block_scalar(
+                header.as_bytes(),
+                lines.iter().map(|line| line.as_bytes()),
+                0,
+            )
+            .expect("valid header");
+            assert_eq!(
+                String::from_utf8(decoded).unwrap(),
+                *expected,
+                "{header} {lines:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn explicit_indentation_counts_from_the_owner() {
+        let decoded = decode_block_scalar(b"|2", [b"      a".as_slice()], 2).unwrap();
+        assert_eq!(decoded, b"  a\n");
+    }
+
+    #[test]
+    fn malformed_headers_are_refused() {
+        for header in ["", "a", "|x", "|--", "|22", "|0", "| text"] {
+            assert_eq!(
+                decode_block_scalar(header.as_bytes(), [], 0),
+                None,
+                "{header}"
+            );
+        }
     }
 }

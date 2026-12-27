@@ -261,7 +261,7 @@ const BOM: &[u8] = b"\xEF\xBB\xBF";
 /// Large buffers are prepared in parallel over newline-aligned chunks.
 fn scan_lines(bytes: &[u8]) -> Option<Vec<Line<'_>>> {
     if bytes.len() < SCAN_PAR_THRESHOLD {
-        return scan_lines_chunk(bytes, true, true);
+        return scan_lines_chunk(bytes, true);
     }
     // Newline-aligned split points, roughly four chunks per worker.
     let target = (bytes.len() / rayon::current_num_threads().max(1)).max(SCAN_PAR_THRESHOLD) / 4;
@@ -289,11 +289,10 @@ fn scan_lines(bytes: &[u8]) -> Option<Vec<Line<'_>>> {
         )
         .map(|(&s, e)| &bytes[s..e])
         .collect();
-    let last = chunks.len() - 1;
     let parts: Option<Vec<Vec<Line<'_>>>> = chunks
         .par_iter()
         .enumerate()
-        .map(|(idx, chunk)| scan_lines_chunk(chunk, idx == 0, idx == last))
+        .map(|(idx, chunk)| scan_lines_chunk(chunk, idx == 0))
         .collect();
     let parts = parts?;
     let total: usize = parts.iter().map(Vec::len).sum();
@@ -307,9 +306,8 @@ fn scan_lines(bytes: &[u8]) -> Option<Vec<Line<'_>>> {
 /// Prepares one newline-aligned chunk of source lines.
 ///
 /// `at_file_start` marks the chunk containing byte 0, where a leading
-/// `---` document marker is permitted. `is_last` marks the chunk holding
-/// EOF, whose final line has no trailing newline of its own.
-fn scan_lines_chunk(chunk: &[u8], at_file_start: bool, is_last: bool) -> Option<Vec<Line<'_>>> {
+/// `---` document marker is permitted.
+fn scan_lines_chunk(chunk: &[u8], at_file_start: bool) -> Option<Vec<Line<'_>>> {
     let mut lines = Vec::with_capacity(chunk.len() / 24 + 1);
     for (lineno, raw) in chunk.split(|&b| b == b'\n').enumerate() {
         if at_file_start && lineno == 0 && raw == b"---" {
@@ -339,9 +337,9 @@ fn scan_lines_chunk(chunk: &[u8], at_file_start: bool, is_last: bool) -> Option<
             raw,
         });
     }
-    // Non-final chunks end with a completed newline; `split` then yields a
-    // phantom empty last "line" that must not leak into the stream.
-    if !is_last && chunk.ends_with(b"\n") {
+    // After a completed newline `split` yields a phantom empty last "line",
+    // which a `|+` block scalar would otherwise keep as content.
+    if chunk.ends_with(b"\n") {
         lines.pop();
     }
     Some(lines)
@@ -860,31 +858,14 @@ fn quoted_inner(text: &[u8], quote: u8, double: bool) -> Option<&[u8]> {
 /// Parses a `|` / `>` block scalar starting on the key line (header in
 /// `header`), consuming its content lines from `lines[*i]`.
 ///
-/// Folding, indentation detection, and chomping mirror `suspect-low`'s CST
-/// decoder byte-for-byte so both pipelines agree.
+/// Decoding is shared with the CST reader (`decode_block_scalar`), so both
+/// pipelines agree.
 fn block_scalar(
     lines: &[Line<'_>],
     i: &mut usize,
     owner_col: u32,
     header: &[u8],
 ) -> Option<FastValue> {
-    let folded = header[0] == b'>';
-    // Header may carry an explicit indentation digit and/or chomping
-    // indicator; anything else declines.
-    let mut chomp = b' ';
-    for &b in &header[1..] {
-        match b {
-            b'-' | b'+' => {
-                if chomp != b' ' {
-                    return None;
-                }
-                chomp = b;
-            }
-            b'0'..=b'9' => {} // explicit indent: content detection below wins
-            _ => return None,
-        }
-    }
-
     // Content: every following line until a non-blank line at or above the
     // owner's column. Blank and comment-looking lines are content here.
     let start = *i;
@@ -899,68 +880,8 @@ fn block_scalar(
     let body = &lines[start..end];
     *i = end;
 
-    // Content indent = leading spaces of the first non-empty line.
-    let mut indent = None;
-    for line in body {
-        let nonspace = line.raw.iter().take_while(|&&b| b == b' ').count();
-        if nonspace < line.raw.len() {
-            indent = Some(nonspace);
-            break;
-        }
-    }
-    let indent = indent.unwrap_or(0);
-
-    let mut out: Vec<u8> = Vec::new();
-    let mut prev_folded_break = false;
-    let mut wrote_any = false;
-    for line in body {
-        // Dedent by the block indent only; deeper indentation survives
-        // (mirrors the CST decoder operating on raw source lines).
-        let bare = line.raw;
-        let dedented: &[u8] = if indent <= bare.len() {
-            &bare[indent..]
-        } else if bare.is_empty() {
-            b""
-        } else {
-            bare
-        };
-        let is_blank = dedented.iter().all(|&b| b == b' ');
-        if folded && !is_blank && wrote_any && !prev_folded_break {
-            out.push(b' '); // fold: single break between non-empty lines
-        } else if wrote_any {
-            out.push(b'\n');
-        }
-        if is_blank {
-            prev_folded_break = true;
-            continue;
-        }
-        prev_folded_break = false;
-        out.extend_from_slice(dedented);
-        wrote_any = true;
-    }
-
-    // Chomping: clip keeps exactly one trailing break, strip removes all,
-    // keep preserves (byte-compatible with the CST decoder).
-    match chomp {
-        b'-' => {
-            while out.last() == Some(&b'\n') || out.last() == Some(&b' ') {
-                if out.last() == Some(&b' ')
-                    && !out.ends_with(b"\n ")
-                    && !out.iter().all(|&b| b == b' ')
-                {
-                    break;
-                }
-                out.pop();
-            }
-        }
-        b'+' => {}
-        _ => {
-            while matches!(out.last(), Some(b'\n') | Some(b' ')) {
-                out.pop();
-            }
-            out.push(b'\n');
-        }
-    }
+    let out =
+        crate::decode_block_scalar(header, body.iter().map(|line| line.raw), owner_col as usize)?;
     // Block content may contain arbitrary non-UTF-8 bytes; stay lossy here
     // (the CST decoder is lossy too).
     Some(FastValue::Scalar {
@@ -1369,10 +1290,9 @@ p: {q: 1, r: s}
         let folded = "description: >-\n  a\n  b\n\n  c\n";
         assert_eq!(
             v(folded.as_bytes()).get("description").unwrap(),
-            // One embedded blank line: the fold break plus the blank break,
-            // byte-compatible with suspect-low's CST decoder.
+            // One embedded blank line folds to one line break.
             &FastValue::Scalar {
-                raw: "a b\n\nc".into(),
+                raw: "a b\nc".into(),
                 quoted: true
             }
         );
