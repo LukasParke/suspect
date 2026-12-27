@@ -7,6 +7,7 @@ pub mod admission;
 pub mod application_cmd;
 pub mod arazzo_diff;
 pub mod arazzo_gen;
+pub mod audit;
 pub mod auth;
 pub mod bench;
 pub mod breaking;

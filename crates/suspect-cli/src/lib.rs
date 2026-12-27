@@ -617,6 +617,31 @@ pub enum TrafficCmd {
         #[command(flatten)]
         findings: Findings,
     },
+    /// Measure every response field of the spec against recorded traffic:
+    /// required fields that go missing, wrong types, unlisted enum values,
+    /// undocumented fields, and fields nothing has exercised.
+    Audit {
+        /// Entry OpenAPI document.
+        spec: PathBuf,
+        /// Suspect Cassettes (gateway `--mode record`).
+        #[arg(required = true)]
+        traffic: Vec<PathBuf>,
+        /// Write suggested corrections to this file as an OpenAPI Overlay,
+        /// for review.
+        #[arg(long, value_name = "FILE")]
+        suggest: Option<PathBuf>,
+        /// Objects a pattern must be seen in before a correction is
+        /// suggested for it.
+        #[arg(long, value_name = "N", default_value_t = 20)]
+        min_samples: u64,
+        /// Exit with status 1 when the traffic contradicts the spec, or when
+        /// no response could be audited. Undocumented fields do not fail.
+        #[arg(long)]
+        check: bool,
+        /// Output format for the audit.
+        #[command(flatten)]
+        findings: Findings,
+    },
     /// Export recorded traffic as an HTTP Archive (HAR 1.2) — the
     /// interchange format profiling and debugging tools read. Accepts a
     /// Suspect Cassette or a Suspect Journal.
@@ -1133,6 +1158,21 @@ fn traffic_cmd(cmd: TrafficCmd) -> anyhow::Result<i32> {
             check,
             commands::conformance(conformance.name()),
             strict_format,
+            findings.format,
+        ),
+        TrafficCmd::Audit {
+            spec,
+            traffic,
+            suggest,
+            min_samples,
+            check,
+            findings,
+        } => commands::audit::run(
+            &spec,
+            &traffic,
+            min_samples,
+            suggest.as_deref(),
+            check,
             findings.format,
         ),
         TrafficCmd::Har { traffic, output } => commands::har::har(&traffic, output.as_deref()),

@@ -279,11 +279,7 @@ pub fn drift_report_checked(
                     path,
                     method: exchange.method.clone(),
                     status,
-                    violations: check
-                        .violations
-                        .iter()
-                        .map(suspect_runtime::Violation::located)
-                        .collect(),
+                    violations: located(&check.violations),
                 });
             }
         }
@@ -342,6 +338,21 @@ pub fn drift_report_checked(
         query_param_gaps,
         response_violations,
     }
+}
+
+/// The located violations, saying so when the validator stopped looking.
+fn located(violations: &[suspect_runtime::Violation]) -> Vec<String> {
+    let mut located: Vec<String> = violations
+        .iter()
+        .map(suspect_runtime::Violation::located)
+        .collect();
+    let limit = suspect_schema::Config::default().max_errors;
+    if located.len() >= limit {
+        located.push(format!(
+            "stopped after {limit} violations; `suspect traffic audit` counts them all by field"
+        ));
+    }
+    located
 }
 
 /// The report's gaps as findings, for SARIF: each missing endpoint and

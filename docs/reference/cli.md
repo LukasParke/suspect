@@ -963,6 +963,7 @@ Usage: suspect traffic <COMMAND>
 Commands:
   gateway  Serve a spec as a mock or scripted scenario, proxy/validate/record against an upstream, or replay a recorded cassette
   drift    Cross-reference recorded traffic against the spec: endpoints the traffic exercised that the spec does not declare, undeclared query parameters, and declared operations the traffic never touched
+  audit    Measure every response field of the spec against recorded traffic: required fields that go missing, wrong types, unlisted enum values, undocumented fields, and fields nothing has exercised
   har      Export recorded traffic as an HTTP Archive (HAR 1.2) — the interchange format profiling and debugging tools read. Accepts a Suspect Cassette or a Suspect Journal
   help     Print this message or the help of the given subcommand(s)
 
@@ -1015,6 +1016,25 @@ Options:
       --strict-format              Assert JSON Schema `format` keywords when validating cassette responses
       --format <FORMAT>            Output format for the finding list [default: text] [possible values: text, json, sarif, junit]
   -h, --help                       Print help (see more with '--help')
+```
+
+## `suspect traffic audit`
+
+```text
+Measure every response field of the spec against recorded traffic: required fields that go missing, wrong types, unlisted enum values, undocumented fields, and fields nothing has exercised
+
+Usage: suspect traffic audit [OPTIONS] <SPEC> <TRAFFIC>...
+
+Arguments:
+  <SPEC>        Entry OpenAPI document
+  <TRAFFIC>...  Suspect Cassettes (gateway `--mode record`)
+
+Options:
+      --suggest <FILE>   Write suggested corrections to this file as an OpenAPI Overlay, for review
+      --min-samples <N>  Objects a pattern must be seen in before a correction is suggested for it [default: 20]
+      --check            Exit with status 1 when the traffic contradicts the spec, or when no response could be audited. Undocumented fields do not fail
+      --format <FORMAT>  Output format for the finding list [default: text] [possible values: text, json, sarif, junit]
+  -h, --help             Print help (see more with '--help')
 ```
 
 ## `suspect traffic har`
@@ -1475,6 +1495,7 @@ Options:
 | `suspect test replay` | `0`, `1`, `2` | 1: a replayed exchange drifted |
 | `suspect traffic gateway` | `0`, `2` | server: 0 on Ctrl-C |
 | `suspect traffic drift` | `0`, `1`, `2` | 1 (`--check`): undeclared endpoints or parameters |
+| `suspect traffic audit` | `0`, `1`, `2` | 1 (`--check`): traffic contradicts the spec, or nothing was audited |
 | `suspect traffic har` | `0`, `2` | 2: the traffic file cannot be read |
 | `suspect release plan` | `0`, `2` | 2: an input cannot be loaded |
 | `suspect release publish` | `0`, `1`, `2` | 1: preflight blocked or a publish step failed |

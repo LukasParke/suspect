@@ -276,6 +276,48 @@ async fn record_mode_writes_readable_cassette() {
     assert_eq!(entries[0].response_body.text(), Some(r#"{"ok":true}"#));
 }
 
+/// A compressed body can be neither checked nor redacted by field, so the
+/// modes that read bodies ask for a plain one whatever the client accepts.
+#[tokio::test]
+async fn modes_that_read_bodies_ask_for_uncompressed_replies() {
+    let app = Router::new().fallback(|headers: axum::http::HeaderMap| async move {
+        let asked: Vec<_> = headers
+            .get_all("accept-encoding")
+            .iter()
+            .map(|value| value.to_str().unwrap().to_owned())
+            .collect();
+        axum::Json(serde_json::json!({ "asked": asked }))
+    });
+    let upstream = spawn_app(app).await;
+    let dir = tempfile::tempdir().expect("tempdir");
+    for mode in [
+        Mode::Record {
+            upstream: upstream.clone(),
+            cassette: dir.path().join("rec.cassette"),
+        },
+        Mode::Validate {
+            upstream: upstream.clone(),
+            enforce: false,
+        },
+    ] {
+        let cfg = GatewayConfig {
+            mode,
+            spec: write_spec(dir.path()),
+            port: 0,
+            faults: FaultConfig::default(),
+            redact_headers: Vec::new(),
+            redact_json_keys: Vec::new(),
+            enforce_mock: false,
+        };
+        let base = serve_gateway(&cfg).await;
+        let headers = [("Accept-Encoding".to_owned(), "gzip, br".to_owned())];
+        let reply = crate::proxy::fetch_upstream(&base, "GET", "/pets/42", &headers, Bytes::new())
+            .await
+            .expect("request");
+        assert_eq!(&reply.body[..], br#"{"asked":["identity"]}"#);
+    }
+}
+
 #[tokio::test]
 async fn replay_serves_recorded_entry_binary_safe() {
     // A non-UTF-8 payload forces base64 encoding in the cassette; replay
@@ -2179,4 +2221,23 @@ fn a_nullable_union_beside_properties_ends_a_recursion_in_null() {
         }),
     );
     assert_eq!(example["child"]["node"]["child"], json!(null), "{example}");
+}
+
+/// The router can't express two parameters in one path segment, but the
+/// gateway still serves such an operation and knows its methods.
+#[tokio::test]
+async fn paths_with_two_parameters_in_a_segment_are_served() {
+    let (base, _sink, _dir) = gateway_over(
+        "openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths:\n  /streams/{id}.{ext}:\n    get:\n      operationId: getStream\n      parameters:\n        - {name: id, in: path, required: true, schema: {type: integer}}\n        - {name: ext, in: path, required: true, schema: {type: string}}\n      responses:\n        '200':\n          description: ok\n          content: {application/json: {schema: {type: object, example: {found: true}}}}\n",
+        Mode::Mock,
+    )
+    .await;
+    let (status, _, body) = request(&base, "GET", "/streams/4.srt").await;
+    assert_eq!(status, 200);
+    let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(parsed, serde_json::json!({"found": true}));
+    let (status, _, _) = request(&base, "DELETE", "/streams/4.srt").await;
+    assert_eq!(status, 405);
+    let (status, _, _) = request(&base, "GET", "/streams/4").await;
+    assert_eq!(status, 404);
 }

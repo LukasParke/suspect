@@ -36,18 +36,17 @@ fn request<'spec>(
         .context("no matching operation; check the description and recording")?;
     let mut parameters = Vec::new();
     for (segment, actual) in operation.path.split('/').zip(path.split('/')) {
-        let Some((name, actual)) = suspect_ir::path_capture(segment, actual) else {
-            continue;
-        };
-        ensure!(
-            !redactor.is_secret_name(name) && actual != REDACTED,
-            "credential-bearing path cannot be replayed"
-        );
-        parameters.push(Parameter {
-            name: name.to_owned(),
-            location: ParamIn::Path,
-            value: actual.to_owned(),
-        });
+        for (name, actual) in suspect_ir::path_captures(segment, actual).unwrap_or_default() {
+            ensure!(
+                !redactor.is_secret_name(name) && actual != REDACTED,
+                "credential-bearing path cannot be replayed"
+            );
+            parameters.push(Parameter {
+                name: name.to_owned(),
+                location: ParamIn::Path,
+                value: actual.to_owned(),
+            });
+        }
     }
     if let Some((_, query)) = key.split_once('?') {
         for pair in query.split('&') {

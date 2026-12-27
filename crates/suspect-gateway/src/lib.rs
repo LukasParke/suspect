@@ -448,8 +448,8 @@ fn router_for_state(state: Arc<GatewayState>) -> Router {
         // 405 instead of axum's silent default.
         let method_router = method_router.fallback(method_not_allowed);
         // Some real-world specs have paths that matchit cannot express
-        // (e.g. `{channel}.json` mixes a capture with a literal suffix).
-        // Skip those; requests to them fall through to the 404 handler.
+        // (e.g. `{id}.{ext}` has two captures in one segment). Leave those
+        // out; `fallback_dispatch` resolves requests to them.
         let registrable = !path.split('/').any(|seg| {
             let inner = seg.trim_start_matches('{').trim_end_matches('}');
             seg.starts_with('{')
@@ -460,8 +460,6 @@ fn router_for_state(state: Arc<GatewayState>) -> Router {
         });
         if registrable {
             router = router.route(path, method_router);
-        } else {
-            eprintln!("[gw] skipping unregistrable path: {path}");
         }
     }
     // The running mock is self-describing: any HTTP client can fetch the
@@ -530,13 +528,33 @@ async fn dispatch(
     process(&state, request, Some(matched.as_str())).await
 }
 
-/// Fallback handler: replay lookup in replay mode, and off-spec
-/// observation (forwarded upstream, journaled as drift) in the
-/// proxy-family modes; the mock answers a plain journaled 404.
+/// Fallback handler: paths the router cannot express, then replay lookup in
+/// replay mode, and off-spec observation (forwarded upstream, journaled as
+/// drift) in the proxy-family modes; the mock answers a plain journaled 404.
 async fn fallback_dispatch(
     State(state): State<Arc<GatewayState>>,
     request: AxumRequest,
 ) -> Response {
+    let path = request.uri().path();
+    if let Some(template) = state.spec.template_for_path(path) {
+        let declared = state.spec.operations.iter().any(|op| {
+            op.path == template
+                && op
+                    .method
+                    .as_str()
+                    .eq_ignore_ascii_case(request.method().as_str())
+        });
+        if declared || state.mode.proxies_upstream() {
+            return process(&state, request, Some(template)).await;
+        }
+        return process_rejection(
+            &state,
+            request,
+            StatusCode::METHOD_NOT_ALLOWED,
+            "Method not allowed",
+        )
+        .await;
+    }
     if matches!(state.mode, Mode::Replay { .. }) || state.mode.proxies_upstream() {
         return process(&state, request, None).await;
     }
@@ -859,9 +877,8 @@ async fn process(
             }
         }
         Mode::Record { upstream, .. } => {
-            match proxy::fetch_upstream(upstream, &method, &target, &req_headers, body.clone())
-                .await
-            {
+            let headers = proxy::uncompressed(&req_headers);
+            match proxy::fetch_upstream(upstream, &method, &target, &headers, body.clone()).await {
                 Ok(reply) => {
                     let duration_ms = started.elapsed().as_secs_f64() * 1000.0;
                     let entry = suspect_journal::CassetteEntry {

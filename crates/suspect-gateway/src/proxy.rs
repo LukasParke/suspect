@@ -48,6 +48,21 @@ fn is_hop_by_hop_response(name: &str) -> bool {
     )
 }
 
+/// Asks the upstream for an uncompressed reply.
+///
+/// Validation and recording read the response body. A compressed body can be
+/// neither checked against a schema nor redacted field by field, so the
+/// caller's `accept-encoding` is not passed on. The caller still gets a valid
+/// reply, because every client accepts `identity`.
+pub(crate) fn uncompressed(headers: &[(String, String)]) -> Vec<(String, String)> {
+    headers
+        .iter()
+        .filter(|(name, _)| !name.eq_ignore_ascii_case("accept-encoding"))
+        .cloned()
+        .chain([("accept-encoding".to_owned(), "identity".to_owned())])
+        .collect()
+}
+
 /// Parses `http://host[:port]` into connectable parts.
 ///
 /// TLS upstreams are rejected explicitly rather than silently downgrade.
@@ -376,7 +391,8 @@ pub(crate) async fn validate_forward(
         );
     }
 
-    let reply = match fetch_upstream(upstream, ctx.method, ctx.target, ctx.headers, body).await {
+    let headers = uncompressed(ctx.headers);
+    let reply = match fetch_upstream(upstream, ctx.method, ctx.target, &headers, body).await {
         Ok(reply) => reply,
         Err(err) => {
             return (

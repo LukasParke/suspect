@@ -27,6 +27,8 @@ entry is a summary rather than a generated list.
   counterexamples, recorded traffic, SDK recommendations, and opt-in local
   TypeScript and Arazzo impact analysis with reviewable migration patches.
   Editor comparisons and release plans use the same resolved wire changes.
+- `suspect traffic audit` measures every response field of a spec against
+  recorded traffic and writes suggested corrections as an overlay.
 - `suspect test gaps` measures behavior on changed operations and generates
   focused tests. `test mutate` probes recorded responses offline. Import
   recordings with `gen arazzo --cassette` or save live fuzz regression recipes.

@@ -183,7 +183,7 @@ error, `130` interrupted.
   [projects & CI](docs/guide/projects-and-ci.md),
   [editors](docs/guide/editors.md),
   [contract testing](docs/guide/contract-testing.md),
-  [gateway](docs/guide/gateway.md), [load testing](docs/guide/load-testing.md),
+  [gateway](docs/guide/gateway.md), [spec audit](docs/guide/spec-audit.md), [load testing](docs/guide/load-testing.md),
   [docs generation](docs/guide/docs-generation.md),
   [SDK generation](docs/guide/sdk-generation.md),
   [releasing SDKs](docs/guide/releasing-sdks.md).

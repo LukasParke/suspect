@@ -70,6 +70,9 @@ Use `--redact-header NAME` for another header or `--redact-json-key KEY` for
 another sensitive name suffix (headers, query, form and JSON fields). Both
 options are repeatable.
 
+The `record` and `validate` modes ask the upstream for an uncompressed reply,
+because a compressed body can be neither checked nor redacted by field.
+
 **Review recordings before sharing them.** The denylist cannot identify
 every secret or personal detail. Paths, arbitrary values and opaque payloads
 can still contain sensitive data. `traffic har` reapplies the default
@@ -81,6 +84,7 @@ the recorded bytes, not the exchange forwarded to the upstream.
 ```console
 $ suspect test run flows.arazzo.yaml --cassette rec.scj    # contract tests, offline
 $ suspect traffic drift api.yaml rec.scj --check            # traffic the spec does not describe
+$ suspect traffic audit api.yaml rec.scj --suggest fix.yaml # which fields the traffic proves wrong
 $ suspect traffic har rec.scj -o rec.har                    # HTTP Archive 1.2
 $ suspect diff impact old.yaml new.yaml rec.scj             # request rejections and historical reply mismatches
 $ suspect test replay rec.scj --upstream http://staging:80  # re-issue traffic and report drift
@@ -100,6 +104,9 @@ with optional `--strict-format`), and declared operations the traffic never
 touched. `--check` exits `1` on undeclared endpoints, undeclared parameters, or
 response contract violations. `--ignore-param` skips a parameter, such as the
 auth token CI passes. `--format` takes `text`, `json`, `sarif` or `junit`.
+
+`traffic drift` judges each exchange. To correct the spec itself, use
+[`traffic audit`](spec-audit.md), which totals the evidence for each field.
 
 ## Cassette format
 
