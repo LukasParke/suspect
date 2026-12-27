@@ -259,7 +259,7 @@ impl<'d> RuntimeContext<'d> for MockCtx<'d> {
 fn evaluator_over_mock_context() {
     let payload = LowDoc::parse(
         "mem://body.json".into(),
-        Source::from_vec(br#"{"id": "pet-7", "tags": ["a"]}"#.to_vec()),
+        Source::from_vec(br#"{"id": "pet-7", "tags": ["a"], "note": "a \"b\"\u0021"}"#.to_vec()),
     );
     let ctx = MockCtx {
         status: 201,
@@ -294,6 +294,8 @@ fn evaluator_over_mock_context() {
     // unbraced $statusCode is literal text; braced expressions evaluate
     let rendered = render_embedded("status={$statusCode};id={$response.body#/id}", &ctx);
     assert_eq!(rendered, "status=201;id=pet-7");
+    // JSON escapes are spelling, not content
+    assert_eq!(render_embedded("{$response.body#/note}", &ctx), "a \"b\"!");
 }
 
 #[test]
