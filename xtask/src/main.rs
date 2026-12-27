@@ -139,110 +139,105 @@ fn tracked_files(root: &Path, keep: impl Fn(&str) -> bool) -> Result<Vec<String>
 
 struct CorpusEntry {
     name: &'static str,
-    /// Primary URL, then fallbacks tried in order until one succeeds.
-    urls: &'static [&'static str],
+    /// GitHub `owner/repository`.
+    repo: &'static str,
+    /// Commit to read the file at, so that every run tests the same bytes.
+    commit: &'static str,
+    path: &'static str,
 }
 
 const CORPUS_DIR: &str = "corpus";
 
+/// Public API descriptions from their original homes: OAI's own conformance
+/// examples (Apache-2.0), vendors' published descriptions, and CC0 copies from
+/// the APIs.guru openapi-directory. After changing a commit, run
+/// `cargo xtask fetch-corpus --force` and regenerate the corpus report.
 const CORPUS: &[CorpusEntry] = &[
     CorpusEntry {
         name: "petstore-expanded.yaml",
-        urls: &[
-            "https://raw.githubusercontent.com/OAI/OpenAPI-Specification/main/_archive_/schemas/v3.0/pass/petstore-expanded.yaml",
-        ],
+        repo: "OAI/OpenAPI-Specification",
+        commit: "cb37ec78d088430b51fb6610257b2534701c6133",
+        path: "_archive_/schemas/v3.0/pass/petstore-expanded.yaml",
     },
     CorpusEntry {
         name: "api.github.com.yaml",
-        urls: &[
-            "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.yaml",
-        ],
+        repo: "github/rest-api-description",
+        commit: "969698b2f8d0d511d3ed208a3868d0772d4f5df6",
+        path: "descriptions/api.github.com/api.github.com.yaml",
     },
     CorpusEntry {
         name: "digitalocean.yaml",
-        urls: &[
-            "https://raw.githubusercontent.com/digitalocean/openapi/main/specification/api.openapi.yaml",
-            "https://raw.githubusercontent.com/digitalocean/openapi/main/specification/DigitalOcean-public.v2.yaml",
-        ],
+        repo: "digitalocean/openapi",
+        commit: "535aaebf08336e80169b17e3719e351cc82e1f02",
+        path: "specification/DigitalOcean-public.v2.yaml",
     },
     CorpusEntry {
         name: "kubernetes-swagger.yaml",
-        urls: &[
-            // Historical location; upstream now ships JSON under the same dir.
-            "https://raw.githubusercontent.com/kubernetes/kubernetes/master/api/openapi-spec/swagger.yaml",
-            "https://raw.githubusercontent.com/kubernetes/kubernetes/master/api/openapi-spec/swagger.json",
-            "https://raw.githubusercontent.com/kubernetes/kubernetes/master/api/discovery/k8s.yaml",
-        ],
+        repo: "kubernetes/kubernetes",
+        commit: "61f9bbb9be2fa28a57aa2db9de7ccd7319a734e1",
+        path: "api/openapi-spec/swagger.json",
     },
     CorpusEntry {
         name: "stripe.yaml",
-        urls: &["https://raw.githubusercontent.com/stripe/openapi/master/openapi/spec3.yaml"],
+        repo: "stripe/openapi",
+        commit: "2b75040c793dde22a3382eed6054a4bdbcf6e028",
+        path: "openapi/spec3.yaml",
     },
     CorpusEntry {
         name: "stripe-sdk.yaml",
-        urls: &["https://raw.githubusercontent.com/stripe/openapi/master/openapi/spec3.sdk.yaml"],
+        repo: "stripe/openapi",
+        commit: "2b75040c793dde22a3382eed6054a4bdbcf6e028",
+        path: "openapi/spec3.sdk.yaml",
     },
     CorpusEntry {
         name: "gitlab.yaml",
-        urls: &[
-            "https://gitlab.com/gitlab-org/gitlab/-/raw/master/openapi/openapi.v3.yaml",
-            // Fallback mirror (CC0): openapi-directory snapshots the same v4 spec.
-            "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/gitlab.com/v3/swagger.yaml",
-        ],
+        repo: "APIs-guru/openapi-directory",
+        commit: "f04b8d0bcd39c52e1cf3ad7a5fe744709832ae49",
+        path: "APIs/gitlab.com/v3/swagger.yaml",
     },
-    // Public example specifications that the broader OpenAPI toolchain
-    // ecosystem (libopenapi, Spectral, Speakeasy) exercises, joined from
-    // their original public homes rather than any toolchain's test tree.
-    // OAI's own conformance examples (Apache-2.0) and real-world API specs
-    // published under CC0 via the APIs.guru openapi-directory.
     CorpusEntry {
         name: "petstore.yaml",
-        urls: &[
-            "https://raw.githubusercontent.com/OAI/OpenAPI-Specification/main/_archive_/schemas/v3.0/pass/petstore.yaml",
-        ],
+        repo: "OAI/OpenAPI-Specification",
+        commit: "cb37ec78d088430b51fb6610257b2534701c6133",
+        path: "_archive_/schemas/v3.0/pass/petstore.yaml",
     },
     CorpusEntry {
         name: "api-with-examples.yaml",
-        urls: &[
-            "https://raw.githubusercontent.com/OAI/OpenAPI-Specification/main/_archive_/schemas/v3.0/pass/api-with-examples.yaml",
-        ],
+        repo: "OAI/OpenAPI-Specification",
+        commit: "cb37ec78d088430b51fb6610257b2534701c6133",
+        path: "_archive_/schemas/v3.0/pass/api-with-examples.yaml",
     },
     CorpusEntry {
         name: "callback-example.yaml",
-        urls: &[
-            "https://raw.githubusercontent.com/OAI/OpenAPI-Specification/main/_archive_/schemas/v3.0/pass/callback-example.yaml",
-        ],
+        repo: "OAI/OpenAPI-Specification",
+        commit: "cb37ec78d088430b51fb6610257b2534701c6133",
+        path: "_archive_/schemas/v3.0/pass/callback-example.yaml",
     },
     CorpusEntry {
         name: "link-example.yaml",
-        urls: &[
-            "https://raw.githubusercontent.com/OAI/OpenAPI-Specification/main/_archive_/schemas/v3.0/pass/link-example.yaml",
-        ],
+        repo: "OAI/OpenAPI-Specification",
+        commit: "cb37ec78d088430b51fb6610257b2534701c6133",
+        path: "_archive_/schemas/v3.0/pass/link-example.yaml",
     },
     CorpusEntry {
         name: "uspto.yaml",
-        urls: &[
-            "https://raw.githubusercontent.com/OAI/OpenAPI-Specification/main/_archive_/schemas/v3.0/pass/uspto.yaml",
-        ],
+        repo: "OAI/OpenAPI-Specification",
+        commit: "cb37ec78d088430b51fb6610257b2534701c6133",
+        path: "_archive_/schemas/v3.0/pass/uspto.yaml",
     },
     CorpusEntry {
         name: "docusign.yaml",
-        urls: &[
-            "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/docusign.net/v2.1/openapi.yaml",
-        ],
+        repo: "APIs-guru/openapi-directory",
+        commit: "f04b8d0bcd39c52e1cf3ad7a5fe744709832ae49",
+        path: "APIs/docusign.net/v2.1/openapi.yaml",
     },
     CorpusEntry {
         name: "asana.yaml",
-        urls: &[
-            "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/asana.com/1.0/openapi.yaml",
-        ],
+        repo: "APIs-guru/openapi-directory",
+        commit: "f04b8d0bcd39c52e1cf3ad7a5fe744709832ae49",
+        path: "APIs/asana.com/1.0/openapi.yaml",
     },
 ];
-
-enum FetchOutcome {
-    Ok(u64),
-    Fail(String),
-}
 
 fn fetch_corpus(args: &[String]) -> Result<()> {
     let mut force = false;
@@ -264,9 +259,7 @@ fn fetch_corpus(args: &[String]) -> Result<()> {
 
     std::fs::create_dir_all(CORPUS_DIR).with_context(|| format!("create {CORPUS_DIR}/"))?;
 
-    let mut ok = 0usize;
-    let mut skip = 0usize;
-    let mut fail = 0usize;
+    let mut failed = Vec::new();
 
     println!("{:<26} {:>12}  status", "name", "bytes");
     println!("{}", "-".repeat(60));
@@ -276,50 +269,52 @@ fn fetch_corpus(args: &[String]) -> Result<()> {
         if !force && dest.is_file() {
             let bytes = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
             println!("{:<26} {:>12}  skip", entry.name, human_bytes(bytes));
-            skip += 1;
             continue;
         }
-
-        let mut outcome: Option<FetchOutcome> = None;
-        for url in entry.urls {
-            match download(&agent, url) {
-                Ok(bytes) if bytes.is_empty() => {
-                    outcome = Some(FetchOutcome::Fail("empty body".into()));
-                }
-                Ok(bytes) => {
-                    if let Err(e) = std::fs::write(&dest, &bytes) {
-                        outcome =
-                            Some(FetchOutcome::Fail(format!("write {}: {e}", dest.display())));
-                    } else {
-                        outcome = Some(FetchOutcome::Ok(bytes.len() as u64));
-                    }
-                    break;
-                }
-                Err(e) => {
-                    outcome = Some(FetchOutcome::Fail(e.to_string()));
-                }
+        let url = format!(
+            "https://raw.githubusercontent.com/{}/{}/{}",
+            entry.repo, entry.commit, entry.path
+        );
+        match download_with_retries(&agent, &url) {
+            Ok(bytes) => {
+                std::fs::write(&dest, &bytes)
+                    .with_context(|| format!("write {}", dest.display()))?;
+                println!(
+                    "{:<26} {:>12}  ok",
+                    entry.name,
+                    human_bytes(bytes.len() as u64)
+                );
             }
-        }
-
-        match outcome.unwrap_or_else(|| FetchOutcome::Fail("no urls".into())) {
-            FetchOutcome::Ok(bytes) => {
-                println!("{:<26} {:>12}  ok", entry.name, human_bytes(bytes));
-                ok += 1;
-            }
-            FetchOutcome::Fail(reason) => {
-                eprintln!("warn: {} failed ({reason:#})", entry.name);
+            Err(error) => {
                 println!("{:<26} {:>12}  FAIL", entry.name, "-");
-                fail += 1;
+                failed.push(format!("{}: {error:#}", entry.name));
             }
         }
     }
 
-    println!("\n{} ok, {skip} skipped, {fail} failed", ok);
-
-    if ok + skip == 0 && fail > 0 {
-        bail!("every corpus download failed");
+    if !failed.is_empty() {
+        bail!(
+            "{} of {} corpus downloads failed:\n{}",
+            failed.len(),
+            CORPUS.len(),
+            failed.join("\n")
+        );
     }
     Ok(())
+}
+
+/// Downloads `url`, trying four times over about 15 seconds.
+fn download_with_retries(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>> {
+    let mut delay = Duration::from_secs(2);
+    for _ in 0..3 {
+        match download(agent, url) {
+            Ok(bytes) => return Ok(bytes),
+            Err(error) => eprintln!("warn: {error:#}; trying again in {}s", delay.as_secs()),
+        }
+        std::thread::sleep(delay);
+        delay *= 2;
+    }
+    download(agent, url)
 }
 
 fn download(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>> {
@@ -328,14 +323,13 @@ fn download(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>> {
         .header("User-Agent", "suspect-xtask/0.1")
         .call()
         .context(format!("GET {url}"))?;
-    let status = resp.status().as_u16();
-    if !(200..300).contains(&status) {
-        bail!("GET {url}: HTTP {status}");
-    }
     let bytes = resp
         .body_mut()
         .read_to_vec()
         .with_context(|| format!("read body of {url}"))?;
+    if bytes.is_empty() {
+        bail!("GET {url}: empty body");
+    }
     Ok(bytes)
 }
 
