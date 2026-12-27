@@ -70,6 +70,9 @@ Use `--redact-header NAME` for another header or `--redact-json-key KEY` for
 another sensitive name suffix (headers, query, form and JSON fields). Both
 options are repeatable.
 
+The `record` and `validate` modes ask the upstream for an uncompressed reply,
+because a compressed body can be neither checked nor redacted by field.
+
 **Review recordings before sharing them.** The denylist cannot identify
 every secret or personal detail. Paths, arbitrary values and opaque payloads
 can still contain sensitive data. `traffic har` reapplies the default

@@ -276,6 +276,48 @@ async fn record_mode_writes_readable_cassette() {
     assert_eq!(entries[0].response_body.text(), Some(r#"{"ok":true}"#));
 }
 
+/// A compressed body can be neither checked nor redacted by field, so the
+/// modes that read bodies ask for a plain one whatever the client accepts.
+#[tokio::test]
+async fn modes_that_read_bodies_ask_for_uncompressed_replies() {
+    let app = Router::new().fallback(|headers: axum::http::HeaderMap| async move {
+        let asked: Vec<_> = headers
+            .get_all("accept-encoding")
+            .iter()
+            .map(|value| value.to_str().unwrap().to_owned())
+            .collect();
+        axum::Json(serde_json::json!({ "asked": asked }))
+    });
+    let upstream = spawn_app(app).await;
+    let dir = tempfile::tempdir().expect("tempdir");
+    for mode in [
+        Mode::Record {
+            upstream: upstream.clone(),
+            cassette: dir.path().join("rec.cassette"),
+        },
+        Mode::Validate {
+            upstream: upstream.clone(),
+            enforce: false,
+        },
+    ] {
+        let cfg = GatewayConfig {
+            mode,
+            spec: write_spec(dir.path()),
+            port: 0,
+            faults: FaultConfig::default(),
+            redact_headers: Vec::new(),
+            redact_json_keys: Vec::new(),
+            enforce_mock: false,
+        };
+        let base = serve_gateway(&cfg).await;
+        let headers = [("Accept-Encoding".to_owned(), "gzip, br".to_owned())];
+        let reply = crate::proxy::fetch_upstream(&base, "GET", "/pets/42", &headers, Bytes::new())
+            .await
+            .expect("request");
+        assert_eq!(&reply.body[..], br#"{"asked":["identity"]}"#);
+    }
+}
+
 #[tokio::test]
 async fn replay_serves_recorded_entry_binary_safe() {
     // A non-UTF-8 payload forces base64 encoding in the cassette; replay

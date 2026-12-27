@@ -859,9 +859,8 @@ async fn process(
             }
         }
         Mode::Record { upstream, .. } => {
-            match proxy::fetch_upstream(upstream, &method, &target, &req_headers, body.clone())
-                .await
-            {
+            let headers = proxy::uncompressed(&req_headers);
+            match proxy::fetch_upstream(upstream, &method, &target, &headers, body.clone()).await {
                 Ok(reply) => {
                     let duration_ms = started.elapsed().as_secs_f64() * 1000.0;
                     let entry = suspect_journal::CassetteEntry {
