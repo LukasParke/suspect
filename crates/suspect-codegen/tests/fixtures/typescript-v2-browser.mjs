@@ -41,7 +41,7 @@ try {
     check((await client.conditional({ body: { kind: 'text', text: 'native' } })).data.number === 9007199254740993n, 'native integer');
     check((await client.dependency({ body: { flag: null, peer: 'present' } })).data.flag === null, 'null is present');
     const patterns = (await client.patterns({ body: { name: 'native', 'x-count': 5n, ['__proto__']: 'owned' } })).data;
-    check(patterns['x-count'].toString() === '9007199254740993' && patterns.__proto__ === 'kept' && Object.getPrototypeOf(patterns) === null, 'faithful pattern extras');
+    check(patterns['x-count'].toString() === '9007199254740993' && patterns.__proto__ === 'kept' && Object.getPrototypeOf(patterns) === Object.prototype, 'faithful pattern extras');
     const sequence = (await client.sequence({ body: ['prefix', JsonNumber.parse('9007199254740993'), 'tail'] })).data;
     check(sequence[1].toString() === '1e3', 'prefix/contains exact JSON carrier');
     for (const call of [

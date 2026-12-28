@@ -1445,6 +1445,7 @@ const INVARIANT_FILES: &[&str] = &[
     "typescript/codecs.ts",
     "typescript/validation.ts",
     "typescript/pattern.ts",
+    "typescript/validation-quick.ts",
     "typescript/validation-resources.ts",
     "typescript/uri.ts",
     "typescript/pagination.ts",

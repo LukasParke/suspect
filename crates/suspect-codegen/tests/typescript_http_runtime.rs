@@ -21,6 +21,10 @@ fn fetch_runtime_preserves_wire_contract_and_failure_identity() {
         ),
         ("pattern.ts", include_str!("../src/typescript/pattern.ts")),
         (
+            "validation-quick.ts",
+            include_str!("../src/typescript/validation-quick.ts"),
+        ),
+        (
             "validation-resources.ts",
             include_str!("../src/typescript/validation-resources.ts"),
         ),

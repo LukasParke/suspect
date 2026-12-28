@@ -45,6 +45,7 @@ const TYPESCRIPT: Assets = assets!(
     "typescript/validation.rs",
     "typescript/validation.ts",
     "typescript/pattern.ts",
+    "typescript/validation-quick.ts",
     "typescript/codecs.rs",
     "typescript/codecs.ts",
     "typescript/http.rs",

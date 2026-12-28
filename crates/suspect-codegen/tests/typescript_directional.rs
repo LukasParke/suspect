@@ -373,8 +373,7 @@ assert.equal(NodeRequestCodec.encode(nested), '{"next":{"next":{}}}');
 assert.throws(() => NodeCodec.decode('{"next":{"next":{}}}'), invalid);
 // changes shape: `{"y":1}` matches both projected branches and stays invalid.
 const single = ChoiceRequestCodec.decode('{"x":"a"}');
-assert.equal(Object.getPrototypeOf(single), null);
-assert.deepEqual({ ...single }, { x: 'a' });
+assert.deepEqual(single, { x: 'a' });
 assert.throws(() => ChoiceRequestCodec.decode('{"y":1}'), invalid);
 const exclusive = ChoiceCodec.decode('{"y":1}');
 assert.deepEqual({ ...exclusive }, { y: 1n });

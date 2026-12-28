@@ -146,6 +146,10 @@ pub fn emit(program: &OwnedProgram) -> Result<Vec<OutFile>, ValidationEmissionEr
             content: include_str!("pattern.ts").into(),
         },
         OutFile {
+            path: "typescript/validation-quick.ts".into(),
+            content: include_str!("validation-quick.ts").into(),
+        },
+        OutFile {
             path: "typescript/validation-resources.ts".into(),
             content: include_str!("validation-resources.ts").into(),
         },

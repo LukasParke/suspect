@@ -68,6 +68,8 @@ function numberEnd(text: string, start: number): number {
 
 let hasJsonNumber!: (value: unknown) => value is JsonNumber;
 let rawJsonNumber!: (value: JsonNumber) => string;
+/** For a token whose grammar and length were already checked. */
+let checkedJsonNumber!: (token: string) => JsonNumber;
 
 /** Exact JSON numeric token. Parsing never rounds or expands an exponent. */
 export class JsonNumber {
@@ -75,15 +77,19 @@ export class JsonNumber {
     static {
         hasJsonNumber = (value): value is JsonNumber => typeof value === 'object' && value !== null && #token in value;
         rawJsonNumber = (value) => value.#token;
+        checkedJsonNumber = (token) => new JsonNumber(token, 0, true);
     }
-    private constructor(token: string, maxLength: number) {
+    private constructor(token: string, maxLength: number, checked = false) {
+        if (!checked) JsonNumber.#check(token, maxLength);
+        this.#token = token;
+        Object.freeze(this);
+    }
+    static #check(token: string, maxLength: number): void {
         if (typeof token !== 'string') throw new JsonCodecError('type', 'numeric token must be a string');
         if (!Number.isSafeInteger(maxLength) || maxLength < 0 || token.length > maxLength) {
             throw new JsonCodecError('limit', 'numeric token exceeds its character budget');
         }
         if (numberEnd(token, 0) !== token.length) throw new JsonCodecError('syntax', 'invalid JSON numeric token');
-        this.#token = token;
-        Object.freeze(this);
     }
     /** Checks grammar only. Constraints such as minimum belong to schema codecs. */
     static parse(token: string, maxLength = defaults.maxNumberLength): JsonNumber {
@@ -135,11 +141,97 @@ type ParseFrame =
     | { kind: 'array'; value: WireJsonValue[]; entry: boolean; allowEnd: boolean }
     | { kind: 'object'; value: { [key: string]: WireJsonValue }; entry: boolean; allowEnd: boolean };
 
+/**
+ * Reads a document that is correct and within its budgets. For anything else it
+ * returns undefined, and the main parser says what is wrong and where.
+ */
+function parseDirectly(text: string, cap: Limits): WireJsonValue | undefined {
+    // A larger document could reach the value budget, and this doesn't count.
+    if (text.length > cap.maxNodes) return undefined;
+    const length = text.length, maxDepth = Math.min(cap.maxDepth, 512);
+    let at = 0;
+    const bad = (): never => { throw undefined; };
+    /** The next character that isn't white space. */
+    const next = (): number => {
+        while (at < length) {
+            const code = text.charCodeAt(at);
+            if (code !== 32 && code !== 10 && code !== 13 && code !== 9) return code;
+            at++;
+        }
+        return -1;
+    };
+    const string = (): string => {
+        const start = at++;
+        for (; at < length; at++) {
+            const code = text.charCodeAt(at);
+            if (code === 34) return JSON.parse(text.slice(start, ++at)) as string;
+            if (code < 32) bad();
+            if (code === 92) at++;
+        }
+        return bad();
+    };
+    const word = (token: string): void => { if (text.startsWith(token, at)) at += token.length; else bad(); };
+    const value = (depth: number): WireJsonValue => {
+        const code = next();
+        switch (code) {
+            case 34: return string();
+            case 123: {
+                if (depth >= maxDepth) bad();
+                at++;
+                const object: { [key: string]: WireJsonValue } = {};
+                if (next() === 125) { at++; return object; }
+                while (true) {
+                    if (next() !== 34) bad();
+                    const key = string();
+                    if (next() !== 58 || Object.hasOwn(object, key)) bad();
+                    at++;
+                    setMember(object, key, value(depth + 1));
+                    const end = next();
+                    at++;
+                    if (end === 125) return object;
+                    if (end !== 44) bad();
+                }
+            }
+            case 91: {
+                if (depth >= maxDepth) bad();
+                at++;
+                const array: WireJsonValue[] = [];
+                if (next() === 93) { at++; return array; }
+                while (true) {
+                    array.push(value(depth + 1));
+                    const end = next();
+                    at++;
+                    if (end === 93) return array;
+                    if (end !== 44) bad();
+                }
+            }
+            case 116: word('true'); return true;
+            case 102: word('false'); return false;
+            case 110: word('null'); return null;
+        }
+        const start = at;
+        at = numberEnd(text, at);
+        if (at - start > cap.maxNumberLength) bad();
+        return checkedJsonNumber(text.slice(start, at));
+    };
+    try {
+        const root = value(0);
+        return next() === -1 ? root : undefined;
+    } catch { return undefined; }
+}
+/** @internal Assigns a member of a plain object. The name `__proto__` is data like any other. */
+export function setMember<T>(object: { [key: string]: T }, key: string, value: T): void {
+    if (key === '__proto__') Object.defineProperty(object, key, { value, enumerable: true, writable: true, configurable: true });
+    else object[key] = value;
+}
+
 /** Parses one complete JSON value, preserving numbers and rejecting duplicate keys. */
 export function parseJson(text: string, options: JsonLimits = {}): WireJsonValue {
     const cap = limits(options);
     if (typeof text !== 'string') throw new JsonCodecError('type', 'JSON input must be a string');
     if (text.length > cap.maxLength) throw new JsonCodecError('limit', 'JSON input exceeds its character budget');
+    const direct = parseDirectly(text, cap);
+    if (direct !== undefined) return direct;
     let at = 0;
     let nodes = 0;
     const stack: ParseFrame[] = [];

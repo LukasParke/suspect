@@ -122,7 +122,7 @@ const object = codec<Model>('Object',{kind:'object',fields:[
 ],extra:integer});
 const value = object.decode('{"value":null,"__proto__":9,"extra":9007199254740993}');
 assert.equal(value.value,null); assert.equal(value.__proto__,9n); assert.equal(value.extra,9007199254740993n);
-assert.equal(Object.getPrototypeOf(value),null); assert(!Object.hasOwn(value,'optional'));
+assert.equal(Object.getPrototypeOf(value),Object.prototype); assert(!Object.hasOwn(value,'optional'));
 assert.equal(object.encode({value:7n,optional:undefined} as any),'{"value":7}');
 error('invalid',()=>object.encode({value:undefined} as any));
 error('invalid',()=>object.encode({value:7n,optional:null} as any));
@@ -189,7 +189,7 @@ const map = codec<any>('Map',{kind:'intersection',members:[
  at('Map','/allOf/1',{kind:'object',fields:[],extra:record('name',string)})
 ]});
 const m = map.decode('{"__proto__":{"id":1,"name":"entry"}}');
-assert.equal(m.__proto__.id,1n);assert.equal(m.__proto__.name,'entry');assert.equal(Object.getPrototypeOf(m),null);
+assert.equal(m.__proto__.id,1n);assert.equal(m.__proto__.name,'entry');assert.equal(Object.getPrototypeOf(m),Object.prototype);
 const array = codec<bigint[]>('Array',{kind:'intersection',members:[{kind:'array',item:integer},{kind:'array',item:any}]});
 assert.deepEqual(array.decode('[1,2]'),[1n,2n]);
 const neutral = codec<number>('NeutralNumber',{kind:'intersection',members:[{kind:'safeInteger'},{kind:'anyNumber'}]});

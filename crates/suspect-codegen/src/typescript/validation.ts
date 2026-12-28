@@ -1,5 +1,6 @@
 import { JsonNumber, parseJson, type WireJsonValue } from './json.js';
 import { checkCompiledPattern, matchesCompiledPattern, type CompiledPattern } from './pattern.js';
+import { quickCheck, type QuickCheck } from './validation-quick.js';
 import { checkResourceContext, ResourceScope, type ValidationResourceContext } from './validation-resources.js';
 export type { ValidationResource, ValidationResourceContext } from './validation-resources.js';
 
@@ -42,8 +43,12 @@ type Instruction =
     | { readonly op: 'patternProperties'; readonly patterns: readonly (readonly [string, CompiledPattern, number])[] }
     | { readonly op: 'additionalPropertiesWithPatterns'; readonly declared: readonly string[]; readonly target: number }
     | { readonly op: 'propertyNames' | 'unevaluatedProperties' | 'unevaluatedItems'; readonly target: number };
-type Check = Instruction & { readonly source: ValidationSource };
-type Node = { readonly source: ValidationSource; readonly checks: readonly Check[] };
+/** @internal One compiled instruction. */
+export type ValidationCheck = Instruction & { readonly source: ValidationSource };
+/** @internal One compiled schema. */
+export type ValidationNode = { readonly source: ValidationSource; readonly checks: readonly ValidationCheck[] };
+type Check = ValidationCheck;
+type Node = ValidationNode;
 /** Experimental compiled instruction graph; this is not raw OpenAPI/JSON Schema. */
 export interface ValidationProgram {
     readonly version: 'suspect.validation.experimental.v1' | 'suspect.validation.experimental.v2' | 'suspect.validation.experimental.v3';
@@ -310,7 +315,7 @@ export function createValidator(program: ValidationProgram): (root: ValidationSo
         Object.freeze(value);
     }
 
-    return (root, value, trace) => {
+    const validate = (root: ValidationSource, value: WireJsonValue, trace?: ValidationTrace): ValidationOutcome => {
         const selected = roots.get(rootKey(root));
         if (selected === undefined) return { kind: 'evaluationFailure', finding: { source: root, instancePath: '', message: 'schema root was not selected during compilation' } };
         const state = scoped ? new ScopedState(program, bounds, declared, trace, containsBounds, resourceContext) : new State(program, bounds, declared, trace);
@@ -323,7 +328,16 @@ export function createValidator(program: ValidationProgram): (root: ValidationSo
             return { kind: 'evaluationFailure', finding: { source: state.source, instancePath: state.path, message: error instanceof Error ? error.message : 'unexpected evaluation failure' } };
         }
     };
+    let quick: QuickCheck | undefined | null = null;
+    quickChecks.set(validate, () => quick === null
+        ? quick = quickCheck(program, () => (check, value) => new State(program, bounds, declared, undefined).single(check, value))
+        : quick);
+    return validate;
 }
+/** The quick check that belongs to a validator, created when it is first used. */
+const quickChecks = /* @__PURE__ */ new WeakMap<object, () => QuickCheck | undefined>();
+/** @internal */
+export const quickCheckOf = (validate: object): QuickCheck | undefined => quickChecks.get(validate)?.();
 
 /** @internal Generated schema nodes by index, each as JSON text. */
 export type NodeTexts = { readonly [index: number]: string };
@@ -358,7 +372,10 @@ function operand(text: string): WireJsonValue {
 /** @internal Defers trusted generated program initialization until its selected root is first used. */
 export function createLazyValidator(factory: () => ReturnType<typeof createValidator>): ReturnType<typeof createValidator> {
     let validator: ReturnType<typeof createValidator> | undefined;
-    return (root, value, trace) => (validator ??= factory())(root, value, trace);
+    const get = (): ReturnType<typeof createValidator> => validator ??= factory();
+    const validate: ReturnType<typeof createValidator> = (root, value, trace) => get()(root, value, trace);
+    quickChecks.set(validate, () => quickCheckOf(get()));
+    return validate;
 }
 
 class State {
@@ -405,6 +422,8 @@ class State {
         if (descriptor === undefined || !('value' in descriptor) || !descriptor.enumerable) return fail(source, path, 'instance member is not an enumerable JSON data property');
         return descriptor.value as WireJsonValue;
     }
+    /** Applies one instruction that has no nested schemas. */
+    single(check: Check, value: WireJsonValue): boolean { return this.check(check, value, this.kind(value, check.source, ''), ''); }
     eval(index: number, value: WireJsonValue, path: string): boolean {
         const node = this.program.nodes[index]!;
         this.step(node.source, path);

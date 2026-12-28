@@ -2,7 +2,7 @@
   "typescript/API.md": "6ef320ae8eff1aa9b6a149ad5e4de082c7737b56387f0147233bb9a7e4e0a05a",
   "typescript/README.md": "e30d3b87b9e8e417b5ff5eff0f8ce6ee6fe0a8151994d0b06c9a1c330e1cd080",
   "typescript/codecs.md": "b95e8116e9c9afcf3962582a004220d1e25b6969c1597e1b78aa104282a00e72",
-  "typescript/codecs.ts": "6953307c8931ea118facdcd6e226cc15a51ec07d9898134c0b5e55252f9eacf0",
+  "typescript/codecs.ts": "caf5202fa160eaaab17f3b6f1c4a13b794a9c8e0a3c674b88edad90efcb6ad36",
   "typescript/docs-manifest.json": "744394a83e350fcab63b65dec5a1a0d08ec92e7328e0e7f4b1a207b52d961d82",
   "typescript/docs-readme.md": "39057b5af750d91d20cd90b4d32248a25da56a2624a8ab927b26d2f333472dab",
   "typescript/examples.json": "ea8d6ec7d78b8772db54823a1205428a2947875ded57a6aaf5171065003ab94f",
@@ -20,7 +20,7 @@
   "typescript/http/streams.ts": "6c05c8445cacf8c213de895bae487d9d6713995276671cc274f5a61597fe3acb",
   "typescript/http/types.ts": "3866e687bc3dff66317fce7a7d00566140071470b1aae414381d474191d68c86",
   "typescript/http/wire.ts": "998f3daa143ad205dc380a176c8c5f4db6dfeea07d55e6989ed3abe3e39f833e",
-  "typescript/json.ts": "cf316e1408144a61637d5db2ffb9dfb13f75f57be46ce48e4b85a4232b6a2a0d",
+  "typescript/json.ts": "ef56793b946ecfa150fde55bf06c0f3be0d06421113697e9911c192ac3a4f301",
   "typescript/model-codecs.ts": "ab60515aea4cd1023848bfa34aef4c8c34f461342c96c6667d7928ef1a49028b",
   "typescript/models.md": "8666043423190619dd51240cddf26aa489afde6db7bc464d601afa636bcf43d7",
   "typescript/models.ts": "34d2466fc6d4c6a08b4c0a787919a0e534e1fbde8a1735aa778a7e119bbe420b",
@@ -35,7 +35,8 @@
   "typescript/typedoc.json": "e2fdd721f624c1f3c8af1cbf9f79e4a7d9ecd1ab643df9b9a653b717c26514c5",
   "typescript/uri.ts": "4d81c785833d39c13f8ead6ff0747a05d3b175f9b400178cfcb772e831fd3cf0",
   "typescript/validation-program.ts": "d560788b44bb162ba2d5f4875d338cabca7203ac435a602c8c34ccb79e8efa12",
+  "typescript/validation-quick.ts": "07df5ec19c19b0c2f9a87f2049fdd4cb716b2c477e28ed2d37596b740a7616ed",
   "typescript/validation-resources.ts": "d06f73c8e86da039214b332eb6627c232a2656613c8de3143b9ac953fda8d747",
   "typescript/validation.md": "76b86812992d6e815dacab5e6f0034f4e4afbdb30f05b7addba39095a4371531",
-  "typescript/validation.ts": "ba80b629a5fd7422667e65a02d9464e1a1b957eb0c361868cb7ada887176c915"
+  "typescript/validation.ts": "7a0a666c3c8df2e0696011ef3b4f01663685d80bd718257e8fe40202624af757"
 }

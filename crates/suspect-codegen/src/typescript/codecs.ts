@@ -1,5 +1,6 @@
-import { JsonCodecError, JsonNumber, parseJson, stringifyJson, type JsonLimits, type WireJsonValue } from './json.js';
-import { equalJsonNumberToken, isIntegralJsonNumber, type ValidationFinding, type ValidationOutcome, type ValidationSource, type ValidationTrace } from './validation.js';
+import { JsonCodecError, JsonNumber, parseJson, setMember, stringifyJson, type JsonLimits, type WireJsonValue } from './json.js';
+import { wholeNumber, type QuickCheck } from './validation-quick.js';
+import { equalJsonNumberToken, isIntegralJsonNumber, quickCheckOf, type ValidationFinding, type ValidationOutcome, type ValidationSource, type ValidationTrace } from './validation.js';
 
 /** An admitted language representation plan, separate from schema assertions. */
 export type Conversion =
@@ -71,6 +72,7 @@ type Tree =
 
 const numberBrand = JsonNumber.is;
 const integerValue = JsonNumber.prototype.toBigInt;
+const numberText = JsonNumber.prototype.toString;
 const safeIntegerValue = JsonNumber.prototype.toSafeInteger;
 const own = Object.prototype.hasOwnProperty;
 const sourceKey = (source: ValidationSource): string => JSON.stringify([source.document, source.pointer]);
@@ -130,11 +132,14 @@ export function createCodec<T>(source: ValidationSource, symbolIndex: number, pr
         if (!Number.isSafeInteger(limit) || limit < 0) throw new ModelCodecError('representation', `${name} must be a nonnegative safe integer`, source);
     }
     if (!Number.isSafeInteger(symbolIndex) || symbolIndex < 0 || symbolIndex >= program.symbols.length || program.symbols[symbolIndex] === undefined) throw new ModelCodecError('representation', 'model symbol is outside the admitted conversion program', source);
-    const wanted = definedSources(program);
+    const quick = quickReader(program, validate);
     return Object.freeze({
         decode(text: string, options: JsonLimits = {}): T {
             try {
                 const wire = parseJson(text, options);
+                const model = quick(source, symbolIndex, wire);
+                if (model !== undefined) return model as T;
+                const wanted = definedSources(program);
                 const trace = new Map<string, boolean>();
                 assertValid(validate(source, wire, (at, path, valid, context) => { if (wanted.has(sourceKey(at))) trace.set(traceKey(at, path, context), valid); }));
                 const state = new ConversionState(program, trace);
@@ -147,11 +152,140 @@ export function createCodec<T>(source: ValidationSource, symbolIndex: number, pr
                 // the source validator still rejects required omissions.
                 const text = stringifyJson(value, { ...options, omitUndefinedProperties: true });
                 const wire = parseJson(text, options);
-                assertValid(validate(source, wire));
+                if (quickCheckOf(validate)?.(source, wire) !== true) assertValid(validate(source, wire));
                 return text;
             } catch (error) { return codecFailure(error, source); }
         },
     });
+}
+
+/** The value doesn't fit this representation; another alternative may take it. */
+const unfit = Symbol('unfit');
+type Reader = (value: WireJsonValue) => ModelValue | typeof unfit;
+/**
+ * Converts a value that matches its schema, without paths, budgets or reasons.
+ * It gives undefined when a value isn't as expected. Then the full conversion
+ * starts again, and finds the same model or says what is wrong.
+ */
+function quickReader(program: ConversionProgram, validate: Validator): (source: ValidationSource, symbol: number, value: WireJsonValue) => ModelValue | undefined {
+    // A document that matches its schema also matches each schema inside it, so
+    // only the alternatives of a union are "open" and need a check of their own.
+    const compiled = { open: [] as (Reader | undefined)[], known: [] as (Reader | undefined)[] };
+    let check: QuickCheck | undefined;
+    const give = (): never => { throw new Error('undecided'); };
+    const target = (index: number, open: boolean): Reader => compiled[open ? 'open' : 'known'][index] ??= reader(program.symbols[index] ?? give(), open);
+    function integer(value: WireJsonValue): number | undefined { return numberBrand(value) ? wholeNumber(numberText.call(value)) : undefined; }
+    function reader(expression: Conversion, open: boolean): Reader {
+        switch (expression.kind) {
+            case 'any': return value => value;
+            case 'null': return value => value === null ? value : unfit;
+            case 'boolean': return value => typeof value === 'boolean' ? value : unfit;
+            case 'string': return value => typeof value === 'string' ? value : unfit;
+            case 'number': case 'anyNumber': return value => numberBrand(value) ? value : unfit;
+            case 'safeInteger': return value => integer(value) ?? (numberBrand(value) ? safeIntegerValue.call(value) : undefined) ?? unfit;
+            case 'integer': return value => numberBrand(value) ? integerValue.call(value, program.maxIntegerDigits) ?? unfit : unfit;
+            case 'literal': return value => value === expression.value ? value : unfit;
+            case 'integerLiteral': {
+                const convert = reader({ kind: expression.safe ? 'safeInteger' : 'integer' }, open);
+                return value => numberBrand(value) && equalJsonNumberToken(value, expression.value) ? convert(value) : unfit;
+            }
+            case 'reference': return value => target(expression.target, open)(value);
+            case 'source': {
+                const convert = reader(expression.expression, false);
+                if (!open) return convert;
+                return value => (check!(expression.source, value) ?? give()) ? convert(value) : unfit;
+            }
+            case 'array': {
+                const item = reader(expression.item, open);
+                return value => {
+                    if (!Array.isArray(value)) return unfit;
+                    const items: ModelValue[] = [];
+                    for (const entry of value) {
+                        const converted = item(entry);
+                        if (converted === unfit) return unfit;
+                        items.push(converted);
+                    }
+                    return items;
+                };
+            }
+            case 'object': {
+                const required = expression.fields.filter(field => field.required).map(field => field.name);
+                const { extra } = expression;
+                const declared = new Map(expression.fields.map(field => [field.name, field.expression]));
+                // Compiled on first use, because a model can contain itself.
+                const fields = new Map<string, Reader>();
+                let extras: Reader | undefined;
+                const member = (name: string): Reader | undefined => {
+                    const own = declared.get(name);
+                    if (own === undefined) return extra === null ? undefined : extras ??= reader(extra, open);
+                    const convert = reader(own, open);
+                    fields.set(name, convert);
+                    return convert;
+                };
+                return value => {
+                    if (value === null || typeof value !== 'object' || Array.isArray(value) || numberBrand(value)) return unfit;
+                    for (const name of required) if (!own.call(value, name)) return unfit;
+                    const object: { [key: string]: ModelValue } = {};
+                    for (const name of Object.keys(value)) {
+                        const convert = fields.get(name) ?? member(name);
+                        if (convert === undefined) return unfit;
+                        const converted = convert(value[name]!);
+                        if (converted === unfit) return unfit;
+                        setMember(object, name, converted);
+                    }
+                    return object;
+                };
+            }
+            case 'union': {
+                const alternatives = expression.alternatives.map(alternative => reader(alternative, true));
+                return value => {
+                    for (const alternative of alternatives) {
+                        const converted = alternative(value);
+                        if (converted !== unfit) return converted;
+                    }
+                    return unfit;
+                };
+            }
+            case 'intersection': return intersection(expression.members, open);
+            default: return () => unfit;
+        }
+    }
+    /** Members that keep the value as it is don't decide its representation. One other member does. */
+    function intersection(members: readonly Conversion[], open: boolean): Reader {
+        const resolved = members.map(member => {
+            // An open source needs its check, so it stays as it is.
+            for (let steps = 0; steps < 100; steps++) {
+                if (member.kind === 'reference') member = program.symbols[member.target] ?? give();
+                else if (member.kind === 'source' && !open) member = member.expression;
+                else break;
+            }
+            return member;
+        }).filter((member, _, all) => member.kind !== 'any' && (member.kind !== 'anyNumber' || all.every(other => other.kind === 'any' || other.kind === 'anyNumber')));
+        if (resolved.length === 0) return value => value;
+        if (resolved.length === 1 || resolved[0]!.kind === 'anyNumber') return reader(resolved[0]!, open);
+        type ObjectConversion = Extract<Conversion, { kind: 'object' }>;
+        if (!resolved.every((member): member is ObjectConversion => member.kind === 'object')) return give;
+        // Several object shapes are one shape, in which each field meets every member.
+        const names = new Set(resolved.flatMap(member => member.fields.map(field => field.name)));
+        const meet = (expressions: readonly (Conversion | null)[]): Conversion | null => expressions.includes(null) ? null : { kind: 'intersection', members: expressions as readonly Conversion[] };
+        const fields: ObjectConversion['fields'][number][] = [];
+        for (const name of names) {
+            const declared = resolved.map(member => member.fields.find(field => field.name === name));
+            const expression = meet(resolved.map((member, index) => declared[index]?.expression ?? member.extra));
+            fields.push({ name, required: declared.some(field => field?.required === true), expression: expression ?? { kind: 'never' } });
+        }
+        return reader({ kind: 'object', fields, extra: meet(resolved.map(member => member.extra)) }, open);
+    }
+    return (source, symbol, value) => {
+        // A small budget asks for the full conversion, which counts each step.
+        if (program.maxSteps < 1 << 20 || program.maxDepth < 64 || program.maxIntegerDigits < 16) return undefined;
+        check ??= quickCheckOf(validate);
+        if (check?.(source, value) !== true) return undefined;
+        try {
+            const model = target(symbol, false)(value);
+            return model === unfit ? undefined : model;
+        } catch { return undefined; }
+    };
 }
 
 const symbolsRead = /* @__PURE__ */ new Map<string, Conversion>();
@@ -297,10 +431,10 @@ class ConversionState {
         return { kind: 'array', value, items };
     }
     private object(fields: ReadonlyMap<string, Tree>, source: ValidationSource, path: string): Tree {
-        const value: { [key: string]: ModelValue } = Object.create(null);
+        const value: { [key: string]: ModelValue } = {};
         for (const [name, field] of fields) {
             this.step(source, path);
-            Object.defineProperty(value, name, { value: field.value, enumerable: true, writable: true, configurable: true });
+            setMember(value, name, field.value);
         }
         return { kind: 'object', value, fields };
     }
