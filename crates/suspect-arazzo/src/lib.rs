@@ -149,7 +149,7 @@ pub fn render(value: &Evaluated<'_>) -> String {
     match value {
         Evaluated::Text(t) => t.clone(),
         Evaluated::Body(n) => match n.kind() {
-            suspect_low::ValueKind::Str => String::from_utf8_lossy(n.scalar_bytes()).to_string(),
+            suspect_low::ValueKind::Str => String::from_utf8_lossy(&n.decoded_scalar()).to_string(),
             _ => String::from_utf8_lossy(n.raw_text()).to_string(),
         },
     }
