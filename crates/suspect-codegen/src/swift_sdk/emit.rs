@@ -45,7 +45,11 @@ pub(super) fn package(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
             include_str!("protocol_exact.swift"),
         ),
     ] {
-        files.push(source(module, name, text.into()));
+        let text = super::client_parameters::runtime(plan, name, text);
+        files.push(source(module, name, text));
+    }
+    if let Some(parameters) = super::client_parameters::source(plan) {
+        files.push(source(module, "ClientParameters.swift", parameters));
     }
     files.push(source(
         module,
@@ -135,7 +139,7 @@ fn attribution(plan: &SdkPlan) -> String {
             .into(),
     }
 }
-fn q(value: &str) -> String {
+pub(super) fn q(value: &str) -> String {
     validation::string(value)
 }
 fn loc(id: &SchemaId) -> String {
@@ -144,7 +148,7 @@ fn loc(id: &SchemaId) -> String {
 fn at(id: &SchemaId) -> String {
     validation::source(&ProgramSource::from(id))
 }
-fn doc(out: &mut String, text: &str, indent: &str) {
+pub(super) fn doc(out: &mut String, text: &str, indent: &str) {
     for line in text.lines() {
         let safe: String = line
             .chars()
@@ -872,6 +876,12 @@ fn docs(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
         fence: "swift",
         example: first,
         file: Some("Snippets/Quickstart.swift"),
+        parameters: format!(
+            "let options = ClientOptions(parameters: {})",
+            super::client_parameters::literal(
+                &crate::http_protocol::client_parameters::shown(&plan.protocol)
+            )
+        ),
     }
     .render(&plan.protocol, plan.credential_env.as_ref());
     if snippet.is_some() {

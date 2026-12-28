@@ -4,10 +4,14 @@
 //! full test build links one executable per backend rather than one per
 //! file. Run one file with `cargo test -p suspect-codegen --test php <file>::`.
 
+#[path = "../support/client_parameters.rs"]
+mod client_parameters;
 #[path = "../support/installed.rs"]
 mod installed;
 #[path = "../php_attribution.rs"]
 mod php_attribution;
+#[path = "../php_client_parameters.rs"]
+mod php_client_parameters;
 #[path = "../php_credential_env.rs"]
 mod php_credential_env;
 #[path = "../php_elimination.rs"]

@@ -1039,6 +1039,7 @@ pub(super) fn reserved_constants() -> BTreeSet<String> {
         "Struct",
         "Data",
         "Client",
+        "ClientParameters",
         "Codecs",
         "Models",
         "Types",

@@ -8,13 +8,13 @@ use serde_json::{Value, json};
 use std::{collections::BTreeSet, fmt::Write};
 use suspect_ir::contract::SourceId;
 
-fn q(s: &str) -> String {
+pub(super) fn q(s: &str) -> String {
     serde_json::to_string(s).unwrap().replace('#', "\\#")
 }
 fn src(s: &SourceId) -> String {
     format!("{}#{}", s.document(), s.pointer())
 }
-fn esc(s: &str) -> String {
+pub(super) fn esc(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -311,8 +311,15 @@ pub(super) fn package(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
         requires.push("incoming");
     }
     requires.extend(["wire_models", "client"]);
+    let parameters = super::client_parameters::source(plan, ns);
+    if parameters.is_some() {
+        requires.push("client_parameters");
+    }
     for name in requires {
         writeln!(entry, "require_relative {}", q(&format!("{req}/{name}"))).unwrap();
+    }
+    if let Some(parameters) = parameters {
+        add(format!("lib/{req}/client_parameters.rb"), parameters);
     }
     if let Some(oauth) = plan.oauth() {
         add(
@@ -361,7 +368,12 @@ pub(super) fn package(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
     ] {
         add(
             format!("lib/{req}/{name}.rb"),
-            code.replace("__NAMESPACE__", ns),
+            if name == "http" {
+                super::client_parameters::runtime(plan, code)
+            } else {
+                code.to_owned()
+            }
+            .replace("__NAMESPACE__", ns),
         );
     }
     let c = plan.config();
@@ -957,7 +969,10 @@ fn client(plan: &SdkPlan, ns: &str) -> String {
     out
 }
 fn signatures(plan: &SdkPlan, ns: &str) -> String {
-    let mut out = include_str!("runtime.rbs").replace("__NAMESPACE__", ns);
+    let mut out = super::client_parameters::signatures(
+        plan,
+        include_str!("runtime.rbs").replace("__NAMESPACE__", ns),
+    );
     writeln!(out, "\nmodule {ns}\n  module Types").unwrap();
     for s in plan.models().symbols() {
         writeln!(
@@ -1370,7 +1385,16 @@ fn examples(plan: &SdkPlan, p: &PackageConfig) -> String {
         .map(|n| format!("{} => 'example-token'", q(n)))
         .collect::<Vec<_>>()
         .join(", ");
-    writeln!(out,"transport = ContractExampleTransport.new\n{ns}::Client.open(auth: {{{auth}}}, transport: transport, server_url: 'http://127.0.0.1') do |client|\n{}\nend\nraise 'missing example exchanges' unless transport.calls.length == {}\nputs 'Source-bound Ruby examples passed ({} offline exchanges)'",calls.join("\n"),calls.len(),calls.len()).unwrap();
+    let parameters = plan.protocol().client_parameters();
+    let parameters = if parameters.is_empty() {
+        String::new()
+    } else {
+        format!(
+            ", parameters: {}",
+            super::client_parameters::literal(ns, &parameters.iter().collect::<Vec<_>>())
+        )
+    };
+    writeln!(out,"transport = ContractExampleTransport.new\n{ns}::Client.open(auth: {{{auth}}}, transport: transport, server_url: 'http://127.0.0.1'{parameters}) do |client|\n{}\nend\nraise 'missing example exchanges' unless transport.calls.length == {}\nputs 'Source-bound Ruby examples passed ({} offline exchanges)'",calls.join("\n"),calls.len(),calls.len()).unwrap();
     out
 }
 /// The operation of the first request and a complete program that calls it:
@@ -1419,6 +1443,13 @@ fn quickstart<'a>(
     }
     if needs_server(&op.wire) {
         options.push(format!("server_url: ENV.fetch({})", q(SERVER)));
+    }
+    let needed = wire::client_parameters::needed(plan.protocol(), &op.wire);
+    if !needed.is_empty() {
+        options.push(format!(
+            "parameters: {}",
+            super::client_parameters::literal(namespace, &needed)
+        ));
     }
     let options = if options.is_empty() {
         String::new()
@@ -1520,6 +1551,14 @@ fn guide(plan: &SdkPlan, p: &PackageConfig) -> String {
         fence: "ruby",
         example: quickstart(plan, p),
         file: Some("examples/quickstart.rb"),
+        parameters: format!(
+            "client = {}::Client.new(\n  parameters: {}\n)",
+            p.namespace,
+            super::client_parameters::literal(
+                &p.namespace,
+                &wire::client_parameters::shown(plan.protocol())
+            )
+        ),
     }
     .render(plan.protocol(), plan.credential_env());
     writeln!(
@@ -1571,7 +1610,16 @@ fn guide(plan: &SdkPlan, p: &PackageConfig) -> String {
                 })
             })
         {
-            writeln!(out, "\n```ruby\nrequire {}\n{}::Client.open do |client|\n  response = client.{}\n  puts response.status\nend\n```\n\nThe call uses the source-declared server when no override is supplied. Binding names and physical provenance are recorded in `lib/{}/credential-env.json`; credential values are never packaged.", q(&p.require_name), p.namespace, operation.method_name, p.require_name).unwrap();
+            let needed = wire::client_parameters::needed(plan.protocol(), &operation.wire);
+            let parameters = if needed.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "(parameters: {})",
+                    super::client_parameters::literal(&p.namespace, &needed)
+                )
+            };
+            writeln!(out, "\n```ruby\nrequire {}\n{}::Client.open{} do |client|\n  response = client.{}\n  puts response.status\nend\n```\n\nThe call uses the source-declared server when no override is supplied. Binding names and physical provenance are recorded in `lib/{}/credential-env.json`; credential values are never packaged.", q(&p.require_name), p.namespace, parameters, operation.method_name, p.require_name).unwrap();
         }
     }
     out

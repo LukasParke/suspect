@@ -11,8 +11,12 @@
 #[path = "../kotlin_support/mod.rs"]
 mod kotlin_support;
 
+#[path = "../support/client_parameters.rs"]
+mod client_parameters;
 #[path = "../kotlin_attribution.rs"]
 mod kotlin_attribution;
+#[path = "../kotlin_client_parameters.rs"]
+mod kotlin_client_parameters;
 #[path = "../kotlin_credential_env.rs"]
 mod kotlin_credential_env;
 #[path = "../kotlin_elimination.rs"]

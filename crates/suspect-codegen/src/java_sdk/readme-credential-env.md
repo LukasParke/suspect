@@ -7,6 +7,10 @@ unavailable or attachment-invalid strings remain missing; anonymous operations
 still work. A protected operation with unsatisfied security throws a secret-free
 `SdkException` with `kind() == "missing-credential"` before HTTP is sent.
 
+`{client}.fromEnv(options -> options.maxRetries(5))` also sets other options. The
+builder already holds the credentials from the environment, and one that you set
+replaces it.
+
 `{client}.fromEnv(HttpClient transport)` retains the supplied transport's caller
 ownership, so it can also be used with controlled transports and source HTTPS
 URLs. The companion

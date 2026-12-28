@@ -541,6 +541,7 @@ pub(super) fn lower(protocol: &p::ProtocolPlan) -> (Vec<PlannedOperation>, Vec<P
         names: [
             "Client",
             "AsyncClient",
+            "ClientParameters",
             "Literal",
             "TypeAlias",
             "Never",

@@ -46,7 +46,12 @@ pub(crate) fn render(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>
     ] {
         files.insert(
             format!("{prefix}/{name}.java"),
-            code.replace("{package}", package),
+            if name == "HttpRuntime" {
+                super::client_parameters::runtime(plan, code)
+            } else {
+                code.to_owned()
+            }
+            .replace("{package}", package),
         );
     }
     let header = format!("package {package};\nimport static {package}.JsonRuntime.*;\n\n");
@@ -54,6 +59,12 @@ pub(crate) fn render(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>
         format!("{prefix}/Attribution.java"),
         attribution_source(plan, package),
     );
+    if let Some(source) = super::client_parameters::source(plan) {
+        files.insert(
+            format!("{prefix}/ClientParameters.java"),
+            format!("package {package};\n\n{source}"),
+        );
+    }
     // Generated pagination walks exist only under configured SDK defaults with
     // at least one emittable paginated operation.
     if let Some(pagination) = super::pagination::source(plan) {

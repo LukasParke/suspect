@@ -78,6 +78,7 @@ use crate::http_protocol as protocol;
 mod incoming_emit;
 mod interface;
 mod native_examples;
+pub(super) use native_examples::client_parameters as client_parameters_literal;
 mod oauth_emit;
 mod pagination_emit;
 pub(crate) mod protocol_emit;
@@ -234,7 +235,10 @@ impl HttpConfig {
         for profile in &self.compatibility_profiles {
             capabilities = capabilities.with_profile(*profile);
         }
-        capabilities
+        capabilities.with_client_parameters(
+            self.sdk_defaults.as_ref(),
+            crate::http_protocol::client_parameters::camel,
+        )
     }
 
     /// Select a native capability profile without changing wire semantics.
@@ -857,6 +861,7 @@ pub fn plan_http(
         "ClientCredentials",
         "ClientOptions",
         "RuntimeClientOptions",
+        "ClientParameters",
         "CallOptions",
         "Credential",
         "BasicCredential",
@@ -1130,6 +1135,7 @@ pub fn plan_http(
             &oauth_schemes,
             &stream_events,
             &retries,
+            wire.client_parameters(),
         ),
     });
     if !paginated.is_empty() {

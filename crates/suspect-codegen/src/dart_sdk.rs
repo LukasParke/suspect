@@ -15,6 +15,7 @@ mod support;
 
 #[cfg(test)]
 mod document_tests;
+mod client_parameters;
 mod emit;
 mod environment;
 mod http_emit;

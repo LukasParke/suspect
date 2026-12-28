@@ -14,6 +14,7 @@ Capabilities verified by end-to-end acceptance tests across the twelve SDK backe
 | **Environment-variable credentials** (env-var-credentials) | yes | — | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | `tests/cpp_credential_env.rs`, `tests/dart_credential_env.rs`, `tests/go_credential_env.rs`, `tests/java_credential_env.rs`, `tests/kotlin_credential_env.rs`, `tests/php_credential_env.rs`, `tests/python_credential_env.rs`, `tests/ruby_credential_env.rs`, `tests/rust_credential_env.rs`, `tests/swift_credential_env.rs`, `tests/typescript_credential_env.rs` |
 | **User-agent attribution** (user-agent-attribution) | yes | yes | yes | — | yes | yes | yes | yes | yes | yes | yes | yes | `tests/cpp_attribution.rs`, `tests/csharp_attribution.rs`, `tests/dart_attribution.rs`, `tests/java_attribution.rs`, `tests/kotlin_attribution.rs`, `tests/php_attribution.rs`, `tests/sdk_attribution.rs`, `tests/ruby_attribution.rs`, `tests/swift_attribution.rs` |
 | **Timeouts and automatic retries** (retries) | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | `tests/cpp_retries.rs`, `tests/csharp_retries.rs`, `tests/dart_retries.rs`, `tests/go_retries.rs`, `tests/java_retries.rs`, `tests/kotlin_retries.rs`, `tests/php_retries.rs`, `tests/python_retries.rs`, `tests/ruby_retries.rs`, `tests/rust_retries.rs`, `tests/swift_retries.rs`, `tests/typescript_retries.rs` |
+| **Client parameters** (client-parameters) | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | `tests/cpp_client_parameters.rs`, `tests/csharp_client_parameters.rs`, `tests/dart_client_parameters.rs`, `tests/go_client_parameters.rs`, `tests/java_client_parameters.rs`, `tests/kotlin_client_parameters.rs`, `tests/php_client_parameters.rs`, `tests/python_client_parameters.rs`, `tests/ruby_client_parameters.rs`, `tests/rust_client_parameters.rs`, `tests/swift_client_parameters.rs`, `tests/typescript_client_parameters.rs` |
 
 ## Feature notes
 
@@ -25,6 +26,7 @@ Capabilities verified by end-to-end acceptance tests across the twelve SDK backe
 - **Environment-variable credentials** — Security schemes resolve credentials from documented environment variables at client construction.
 - **User-agent attribution** — Requests carry the `ua/v1` attribution grammar identifying the SDK, engine, and application.
 - **Timeouts and automatic retries** — Every call has a deadline; `sdk_defaults.retries` repeats failed calls that are safe to send twice, with backoff and `Retry-After`.
+- **Client parameters** — `sdk_defaults.client_parameters` names headers that are set once on the client, typed and documented, instead of with every call.
 
 ## Known evidence gaps
 

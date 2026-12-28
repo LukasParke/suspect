@@ -13,9 +13,8 @@ suspect gen sdk examples/contract-testing/petstore.openapi.yaml \
 Add `--defaults FILE` (or configure `sdk_defaults` in a `suspect gen session`
 file) to enable the `sdk_defaults` v1 generation policy: one stable
 environment-variable convention for credentials, automatic pagination helpers,
-automatic retries,
-a versioned attribution header on every request, and an explicit OAuth
-lifecycle policy. Absent fields resolve to documented defaults, unknown fields
+automatic retries, headers that are set once on the client, a versioned
+attribution header on every request, and an explicit OAuth lifecycle policy. Absent fields resolve to documented defaults, unknown fields
 are errors, and every accepted value participates in the generation
 fingerprint, compatibility reports, and captures.
 
@@ -70,6 +69,10 @@ field of a `suspect gen session` configuration:
       "max": 2,
       "operations": { "createReport": true, "getNextJob": false }
     },
+    "client_parameters": {
+      "client_id": "X-Client-Id",
+      "product": "X-Product"
+    },
     "oauth": {
       "mode": "auto",
       "storage": "memory",
@@ -101,6 +104,8 @@ field of a `suspect gen session` configuration:
 | `pagination.aliases` | `limit`/`offset`/`cursor`/`page` → list of request-key synonyms | Extends the built-in vocabulary. One name cannot be claimed by two roles. |
 | `pagination.operations` | per-operation mapping or `false` | Mapping object or explicit disable, keyed by `operationId` (or `METHOD /path` for unnamed operations). |
 | `pagination.page_size` | `1..=10000` | SDK fallback page size, sent on the first request only when the caller omits the limit-role parameter and the source declares no `default` for it. A size above the parameter's declared `maximum`/`exclusiveMaximum` is a generation error. It never asserts a server default. |
+| `retries` | `max` (`0..=10`, default 2) and `operations` | See [Timeouts and retries](#timeouts-and-retries). |
+| `client_parameters` | option name in `snake_case` → header name | See [Client parameters](#client-parameters). |
 | `oauth` | `"auto"`, `"off"`, or the expanded object | Lifecycle policy for used OAuth 2.0/OIDC schemes. See §5. |
 | `oauth.storage` | `"memory"` (only value in v1) | The enum is closed; future stores are explicit configuration. |
 | `oauth.refresh` | `"on-demand"` (only value in v1) | Refresh-before-expiry gate; background refresh is future work. |
@@ -348,6 +353,36 @@ the contract does not have is an error, `sdk-retries-operation-unknown`.
 can always choose its own number (`maxRetries`, `max_retries` or `MaxRetries`),
 but it never repeats an operation that is not safe to send twice. Without
 `sdk_defaults` the setting exists and starts at 0.
+
+## Client parameters
+
+Some APIs ask for the same headers with nearly every operation: which app is
+calling, its version, the device. They belong to the client and not to a call.
+`client_parameters` names them, and a developer sets them once:
+
+```ts
+const client = createClient({ parameters: { clientId: "abc123" } });
+await client.listThings();
+```
+
+- The parameters leave the inputs of every operation. The client sends each one
+  with the operations that declare it, and with no others.
+- They keep their description, example and deprecation from the contract. The
+  README of the package lists them.
+- `required` keeps its meaning. A call that needs a parameter the client does not
+  have fails before it is sent, and the message names the parameter. Where every
+  operation that declares it needs it, TypeScript asks for it at compile time.
+- A value can't be replaced for one call. Create a second client instead; clients
+  are cheap.
+
+An option name is the same in every language apart from its spelling: `client_id`
+is `clientId`, `ClientId` or `client_id`. A name that is a reserved word in any of
+the languages is refused.
+
+Only a header whose schema is a plain `type: string` qualifies. One with an
+`enum`, a pattern or a length is refused with `sdk-client-parameters-type`,
+because the client could not check it. A header that no selected operation
+declares is refused with `sdk-client-parameters-unknown`.
 
 ## OAuth lifecycle
 

@@ -4,6 +4,10 @@
 //! full test build links one executable per backend rather than one per
 //! file. Run one file with `cargo test -p suspect-codegen --test go <file>::`.
 
+#[path = "../support/client_parameters.rs"]
+mod client_parameters;
+#[path = "../go_client_parameters.rs"]
+mod go_client_parameters;
 #[path = "../go_codecs.rs"]
 mod go_codecs;
 #[path = "../go_credential_env.rs"]

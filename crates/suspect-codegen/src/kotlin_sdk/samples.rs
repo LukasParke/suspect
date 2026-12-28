@@ -489,10 +489,20 @@ pub(super) fn examples(plan: &Plan, samples: &Samples<'_>) -> String {
             invocation.to_owned()
         };
         let credentials = fixture_credentials(plan);
+        let needed =
+            wire::client_parameters::needed(plan.protocol(), &plan.operations[call.operation].wire);
+        let parameters = if needed.is_empty() {
+            String::new()
+        } else {
+            format!(
+                ", parameters = {}",
+                super::client_parameters::literal(&needed)
+            )
+        };
         writeln!(main, "        call{c}()").unwrap();
         writeln!(
             functions,
-            "    private suspend fun call{c}() {{\n        Client({credentials}, Transport {{ {response} }}, ClientOptions(serverUrl = java.net.URI(\"http://127.0.0.1/api\"))).use {{ client ->\n            {invocation}\n        }}\n    }}"
+            "    private suspend fun call{c}() {{\n        Client({credentials}, Transport {{ {response} }}, ClientOptions(serverUrl = java.net.URI(\"http://127.0.0.1/api\"){parameters})).use {{ client ->\n            {invocation}\n        }}\n    }}"
         )
         .unwrap();
         count += 1;
@@ -566,11 +576,22 @@ pub(super) fn quickstart<'a>(
             .collect::<Vec<_>>();
         arguments.push(format!("Credentials({})", values.join(", ")));
     }
+    let mut options = Vec::new();
     if needs_server(&op.wire) {
-        arguments.push(format!(
-            "options = ClientOptions(serverUrl = java.net.URI(System.getenv({})))",
+        options.push(format!(
+            "serverUrl = java.net.URI(System.getenv({}))",
             quote(SERVER)
         ));
+    }
+    let needed = wire::client_parameters::needed(plan.protocol(), &op.wire);
+    if !needed.is_empty() {
+        options.push(format!(
+            "parameters = {}",
+            super::client_parameters::literal(&needed)
+        ));
+    }
+    if !options.is_empty() {
+        arguments.push(format!("options = ClientOptions({})", options.join(", ")));
     }
     let arguments = if arguments.len() > 1 {
         format!(

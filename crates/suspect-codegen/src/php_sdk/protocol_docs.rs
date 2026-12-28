@@ -447,8 +447,19 @@ pub(super) fn first_request<'a>(
     .into_iter()
     .find_map(|op| Some((op, arguments(context, op)?)))?;
     let credentials = credentials(&op.wire, plan.credential_env());
-    let options = needs_server(&op.wire)
-        .then(|| format!("new ClientOptions(serverUrl: (string) getenv({}))", php(SERVER)));
+    let mut options = Vec::new();
+    if needs_server(&op.wire) {
+        options.push(format!("serverUrl: (string) getenv({})", php(SERVER)));
+    }
+    let needed = wire::client_parameters::needed(protocol, &op.wire);
+    if !needed.is_empty() {
+        options.push(format!(
+            "parameters: {}",
+            crate::php_sdk::client_parameters::literal(&needed)
+        ));
+    }
+    let options =
+        (!options.is_empty()).then(|| format!("new ClientOptions({})", options.join(", ")));
     let client = if plan.credential_env().is_some() && credentials.is_empty() {
         options.map_or_else(
             || "Client::fromEnv()".to_owned(),
@@ -630,7 +641,16 @@ fn call(context: &Emitter<'_>, op: &Operation) -> Option<String> {
             writeln!(out, "    {} => {credential},", php(requirement.name())).unwrap();
         }
     }
-    writeln!(out,"]);\n$client = new Client($credentials, $transport, new ClientOptions(serverUrl: 'https://fixture.example.test'));\n$response = $client->{}(new {}({}), new RequestOptions(timeoutMilliseconds: 3000));",op.method,op.input,args.join(", ")).unwrap();
+    let needed = wire::client_parameters::needed(&context.plan.surface.protocol, &op.wire);
+    let parameters = if needed.is_empty() {
+        String::new()
+    } else {
+        format!(
+            ", parameters: {}",
+            crate::php_sdk::client_parameters::literal(&needed)
+        )
+    };
+    writeln!(out,"]);\n$client = new Client($credentials, $transport, new ClientOptions(serverUrl: 'https://fixture.example.test'{parameters}));\n$response = $client->{}(new {}({}), new RequestOptions(timeoutMilliseconds: 3000));",op.method,op.input,args.join(", ")).unwrap();
     if op.responses.iter().filter(|r| r.success).count() > 1 {
         writeln!(out,"if (!$response instanceof {}) {{ throw new \\RuntimeException('fixture response variant mismatch'); }}",response.name).unwrap();
     }

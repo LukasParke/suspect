@@ -6,6 +6,7 @@ use std::{
     sync::Arc,
 };
 use suspect_ir::contract::{Contract, SchemaId, SourceId};
+mod client_parameters;
 mod credential_env;
 mod docs;
 mod emit;
@@ -315,7 +316,8 @@ pub fn plan_http(
                 config.max_request_bytes.max(config.max_response_bytes) as u64,
                 config.max_part_bytes as u64,
                 config.max_stream_item_bytes as u64,
-            )),
+            ))
+            .with_client_parameters(config.sdk_defaults.as_ref(), str::to_owned),
     )
     .into_result()
     .map_err(|findings| {
@@ -512,6 +514,7 @@ pub fn source_assets() -> &'static [(&'static str, &'static [u8])] {
         "python_http/emit.rs",
         "python_http/docs.rs",
         "python_http/native_examples.rs",
+        "python_http/client_parameters.rs",
         "python_http/credential_env.rs",
         "python_http/credential_env.py",
         "python_http/oauth.rs",

@@ -48,6 +48,10 @@ pub struct SdkDefaults {
     /// documented default, which serialization skips like the OAuth section.
     #[serde(default, skip_serializing_if = "RetryDefaults::is_default")]
     pub retries: RetryDefaults,
+    /// Header parameters that are set once on the client instead of with every
+    /// call: option name in `snake_case` to header name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub client_parameters: BTreeMap<String, String>,
 }
 
 impl Default for SdkDefaults {
@@ -58,6 +62,7 @@ impl Default for SdkDefaults {
             pagination: PaginationDefaults::default(),
             oauth: OAuthDefaults::default(),
             retries: RetryDefaults::default(),
+            client_parameters: BTreeMap::new(),
         }
     }
 }
@@ -80,6 +85,7 @@ impl SdkDefaults {
             pagination: self.pagination.clone(),
             oauth: self.oauth.clone(),
             retries: self.retries.clone(),
+            client_parameters: self.client_parameters.clone(),
         }
     }
 
@@ -108,7 +114,8 @@ impl SdkDefaults {
         }
         self.pagination.validate()?;
         self.oauth.validate()?;
-        self.retries.validate()
+        self.retries.validate()?;
+        validate_client_parameters(&self.client_parameters)
     }
 }
 
@@ -126,6 +133,8 @@ impl<'de> Deserialize<'de> for SdkDefaults {
             oauth: OAuthDefaults,
             #[serde(default)]
             retries: RetryDefaults,
+            #[serde(default)]
+            client_parameters: BTreeMap<String, String>,
         }
         let raw = Raw::deserialize(deserializer)?;
         let defaults = Self {
@@ -134,6 +143,7 @@ impl<'de> Deserialize<'de> for SdkDefaults {
             pagination: raw.pagination,
             oauth: raw.oauth,
             retries: raw.retries,
+            client_parameters: raw.client_parameters,
         };
         defaults.validate().map_err(de::Error::custom)?;
         Ok(defaults)
@@ -742,6 +752,81 @@ pub(crate) fn validate_request_key(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Words that mean something else in one of the generated languages. One list for
+/// all of them keeps an option's name the same everywhere.
+#[rustfmt::skip]
+const RESERVED_OPTIONS: &[&str] = &[
+    "abstract", "and", "any", "as", "assert", "async", "await", "base", "begin", "bool", "boolean",
+    "break", "build", "builder", "byte", "case", "cast", "catch", "char", "checked", "class",
+    "clone", "const", "continue", "copy", "crate", "debugger", "declare", "def", "default",
+    "defer", "deinit", "del", "delegate", "delete", "display", "do", "double", "dup", "dyn",
+    "dynamic", "each", "elif", "else", "elsif", "end", "ensure", "enum", "equality_contract",
+    "equals", "eval", "event", "except", "exec", "explicit", "export", "extends", "extension",
+    "extern", "external", "factory", "fallthrough", "false", "final", "finalize", "finally",
+    "fixed", "float", "fn", "for", "foreach", "freeze", "friend", "from", "func", "function",
+    "get", "get_type", "global", "go", "goto", "guard", "hash", "hash_code", "id", "if", "impl",
+    "implements", "implicit", "import", "in", "include", "init", "inline", "inout", "inspect",
+    "instanceof", "int", "interface", "internal", "is", "lambda", "late", "let", "library", "lock",
+    "long", "loop", "map", "match", "members", "method", "mixin", "mod", "module", "move", "mut",
+    "mutable", "namespace", "native", "new", "nil", "none", "nonlocal", "not", "notify", "null",
+    "object", "of", "on", "open", "operator", "or", "out", "override", "package", "parameters",
+    "params", "part", "pass", "permits", "print", "print_members", "private", "protected",
+    "protocol", "public", "raise", "range", "readonly", "record", "redo", "ref", "register",
+    "repeat", "require", "required", "rescue", "restricted", "rethrow", "retry", "return",
+    "sealed", "select", "self", "send", "set", "short", "signed", "sizeof", "static", "strictfp",
+    "string", "struct", "subscript", "super", "switch", "synchronized", "tap", "template", "test",
+    "then", "this", "throw", "throws", "to_h", "to_s", "to_string", "trait", "transient", "true",
+    "try", "type", "typedef", "typeof", "undef", "union", "unless", "unowned", "unsafe",
+    "unsigned", "until", "use", "using", "val", "value", "values", "var", "virtual", "void",
+    "volatile", "wait", "weak", "when", "where", "while", "with", "xor", "yield",
+];
+
+fn validate_client_parameters(parameters: &BTreeMap<String, String>) -> Result<(), String> {
+    let (mut headers, mut options) = (BTreeSet::new(), BTreeSet::new());
+    for (option, header) in parameters {
+        let words_valid = option.split('_').all(|word| {
+            !word.is_empty()
+                && word
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+        });
+        if option.len() > 64
+            || !words_valid
+            || !option.starts_with(|first: char| first.is_ascii_lowercase())
+        {
+            return Err(format!(
+                "sdk_defaults.client_parameters names an option {option:?}; options are snake_case words of ASCII letters and digits, 64 bytes at most"
+            ));
+        }
+        if header.is_empty()
+            || !header
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
+        {
+            return Err(format!(
+                "sdk_defaults.client_parameters.{option} needs a header name"
+            ));
+        }
+        if RESERVED_OPTIONS.contains(&option.as_str()) {
+            return Err(format!(
+                "sdk_defaults.client_parameters cannot name an option {option:?}, which is reserved in one of the generated languages"
+            ));
+        }
+        // Every language writes the words its own way, some without a separator.
+        if !options.insert(option.replace('_', "")) {
+            return Err(format!(
+                "sdk_defaults.client_parameters.{option} is too similar to another option"
+            ));
+        }
+        if !headers.insert(header.to_ascii_lowercase()) {
+            return Err(format!(
+                "sdk_defaults.client_parameters names the header {header} twice"
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn validate_operation_name(name: &str) -> Result<(), String> {
     if name.is_empty() || name.len() > 256 || name.chars().any(char::is_control) {
         return Err("operation selectors must be 1..=256 bytes without control characters".into());
@@ -788,6 +873,9 @@ pub struct SdkDefaultsDescriptor {
     /// See [`SdkDefaults::retries`].
     #[serde(default, skip_serializing_if = "RetryDefaults::is_default")]
     pub retries: RetryDefaults,
+    /// See [`SdkDefaults::client_parameters`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub client_parameters: BTreeMap<String, String>,
 }
 
 pub(crate) fn diagnostic(

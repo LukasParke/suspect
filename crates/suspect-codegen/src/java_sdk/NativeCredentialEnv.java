@@ -67,6 +67,11 @@ public final class NativeCredentialEnv {
         }
         check(transport.shutdowns.get()==0,"caller-owned transport closed");
         try(var client=Client.fromEnv()){check(client!=null,"default fromEnv factory");}
+        var chosen=transport();try(var client=Client.fromEnv(options->options.httpClient(chosen).userAgent("chosen"))){
+            if(mode.equals("positive")){client.bearerValue();check(header(chosen,"Authorization").equals("Bearer env-bearer-secret")&&header(chosen,"User-Agent").equals("chosen"),"options replaced the environment");}
+            else anonymous(client,chosen);
+        }
+        try(var client=Client.fromEnv(options->options.httpClient(chosen).credential("bearer","own-token"))){client.bearerValue();check(header(chosen,"Authorization").equals("Bearer own-token"),"the environment replaced an own credential");}
         System.out.println("JAVA_CREDENTIAL_ENV_"+mode.toUpperCase(Locale.ROOT)+"_OK");
     }
 }

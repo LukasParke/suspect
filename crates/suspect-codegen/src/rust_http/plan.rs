@@ -149,7 +149,9 @@ fn plan_with_codecs(
     );
     let configured = |capabilities: Capabilities| {
         config.compatibility_profiles.iter().fold(
-            capabilities.with_limits(byte_limits),
+            capabilities
+                .with_limits(byte_limits)
+                .with_client_parameters(config.sdk_defaults.as_ref(), str::to_owned),
             |capabilities, profile| capabilities.with_profile(*profile),
         )
     };

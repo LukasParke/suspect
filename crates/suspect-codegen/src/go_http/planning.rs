@@ -96,19 +96,26 @@ pub(super) fn plan(
             "Go HTTP byte ceilings must be positive and fit a portable signed 32-bit int",
         )]);
     }
-    let wire = protocol::plan(&contract, selected, capabilities(&config))
-        .into_result()
-        .map_err(|errors| {
-            errors
-                .into_iter()
-                .map(|e| HttpDiagnostic {
-                    at: e.source().span(),
-                    source: e.source().source().clone(),
-                    code: e.code(),
-                    message: e.message().into(),
-                })
-                .collect::<Vec<_>>()
-        })?;
+    let wire = protocol::plan(
+        &contract,
+        selected,
+        capabilities(&config).with_client_parameters(
+            config.sdk_defaults.as_ref(),
+            crate::http_protocol::client_parameters::pascal,
+        ),
+    )
+    .into_result()
+    .map_err(|errors| {
+        errors
+            .into_iter()
+            .map(|e| HttpDiagnostic {
+                at: e.source().span(),
+                source: e.source().source().clone(),
+                code: e.code(),
+                message: e.message().into(),
+            })
+            .collect::<Vec<_>>()
+    })?;
     // Compiled incoming webhook/callback receipts. Planning walks the whole
     // Contract (selection-independent) and fails the plan on broken incoming
     // declarations like every other diagnostic.

@@ -240,11 +240,13 @@ export interface ResponsePlan {
     readonly status: { readonly kind: 'exact' | 'range'; readonly value: number } | { readonly kind: 'default' };
     readonly media: readonly MediaPlan[]; readonly headers: readonly HeaderPlan[]; readonly links: readonly LinkMetadata[]; readonly max_body_bytes: number;
 }
+/** A header the client sends from its `parameters` option. */
+export interface ClientParameterUse { readonly member: string; readonly name: string; readonly required: boolean }
 /** Everything a call puts on the wire or accepts from it, as `operationMetadata` exposes it per operation. */
 export interface ProtocolOperation {
     readonly source: Provenance; readonly method: string;
     readonly path: string; readonly servers: { readonly source: SourceLocation; readonly candidates: readonly ServerPlan[] };
-    readonly security: SecurityPlan; readonly parameters: readonly ParameterPlan[]; readonly body: BodyPlan | null; readonly responses: readonly ResponsePlan[];
+    readonly security: SecurityPlan; readonly parameters: readonly ParameterPlan[]; readonly client_parameters?: readonly ClientParameterUse[]; readonly body: BodyPlan | null; readonly responses: readonly ResponsePlan[];
 }
 export interface RuntimeLimits {
     readonly response: number; readonly request: number; readonly part: number;

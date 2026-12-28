@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use suspect_ir::contract::SourceId;
 
 mod bodies;
+mod client_parameters;
 mod credential_env;
 mod descriptors;
 mod docs;
@@ -115,7 +116,15 @@ pub(super) fn package(plan: &HttpPlan, package: &PackageConfig, crate_name: &str
         ("http/retry.rs", include_str!("runtime/retry.rs")),
         ("reqwest_transport.rs", include_str!("reqwest.rs")),
     ] {
-        files.insert(format!("rust/src/{name}"), text.into());
+        let text = if name == "http.rs" {
+            client_parameters::runtime(plan, text)
+        } else {
+            text.into()
+        };
+        files.insert(format!("rust/src/{name}"), text);
+    }
+    if let Some(module) = client_parameters::module(plan) {
+        files.insert("rust/src/http/client_parameters.rs".into(), module);
     }
     // Pagination support is generated only when the plan carries paginated
     // operations; unconfigured plans gain no artifact at all.
@@ -332,6 +341,9 @@ fn root(
     }
     if incoming.is_some() {
         code.push_str("#[cfg(feature=\"http\")]\npub mod incoming;\n");
+    }
+    if !plan.protocol().client_parameters().is_empty() {
+        code.push_str("#[cfg(feature=\"http\")]\npub use http::ClientParameters;\n");
     }
     code.push_str("#[cfg(feature=\"http\")]\npub use http::{ApiResponse,Client,ClientOptions,Credentials};\n#[cfg(feature=\"reqwest-rustls\")]\npub mod reqwest_transport;\n\n#[cfg(feature=\"http\")]\nimpl Credentials {\n");
     for (source, credential) in &plan.credentials {

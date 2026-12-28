@@ -2,6 +2,7 @@
 //! HTTP slice. Native signatures are obtained by importing the built package at
 //! documentation time; neither source text nor a second signature table is used.
 
+use crate::http_protocol::client_parameters;
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
@@ -95,7 +96,7 @@ fn type_links(ty: &PyType, plan: &HttpPlan, import: &str, links: &mut Vec<String
 fn symbols(plan: &HttpPlan, package: &PackageConfig) -> Vec<Symbol> {
     let import = &package.import_name;
     let mut result = Vec::new();
-    for &(module, name, description) in super::emit::ROOT_EXPORTS {
+    for (module, name, description) in super::emit::root_exports(plan) {
         result.push(Symbol {
             module: import.clone(),
             name: name.into(),
@@ -679,6 +680,10 @@ pub(super) fn artifacts(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile
             .as_ref()
             .map(|(index, code)| (plan.operations()[*index].wire(), code.clone())),
         file: Some("examples/quickstart.py"),
+        parameters: format!(
+            "client = Client(parameters={})",
+            super::client_parameters::literal(&client_parameters::shown(plan.protocol()))
+        ),
     }
     .render(plan.protocol(), plan.credential_env());
     readme.push_str("`response.data` holds the typed answer; `response.status` and `response.headers` hold the rest. Use one client for many calls. The [operation reference](docs/operations.rst) lists every call.\n\n");
@@ -728,9 +733,8 @@ pub(super) fn artifacts(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile
             content: page,
         });
     }
-    let exports = super::emit::ROOT_EXPORTS
-        .iter()
-        .map(|(_, name, _)| *name)
+    let exports = super::emit::root_exports(plan)
+        .map(|(_, name, _)| name)
         .chain(["models", "codecs", "operations"])
         .map(|name| format!("`{name}`"))
         .collect::<Vec<_>>()
@@ -1085,6 +1089,13 @@ fn program(
     if !credentials.is_empty() {
         options.push_str(&format!("    auth={{{}}},\n", credentials.join(", ")));
     }
+    let needed = client_parameters::needed(plan.protocol(), operation);
+    if !needed.is_empty() {
+        options.push_str(&format!(
+            "    parameters={},\n",
+            super::client_parameters::literal(&needed)
+        ));
+    }
     if needs_server(operation) {
         options.push_str(&format!("    server_url=os.environ[{}],\n", q(SERVER)));
     }
@@ -1102,6 +1113,7 @@ fn program(
     for (name, usage) in [
         ("Authorization", "Authorization("),
         ("BasicAuth", "BasicAuth("),
+        ("ClientParameters", "ClientParameters("),
         ("JsonNumber", "JsonNumber"),
         ("models", "models."),
         ("operations", "operations."),
@@ -1247,6 +1259,20 @@ struct Guides {
     first: Option<(usize, String)>,
     presence: Option<Presence>,
     records: Value,
+}
+
+/// The client arguments of a recipe that calls `op`, and what they need imported.
+fn recipe_client(plan: &HttpPlan, op: &PlannedOperation) -> (String, &'static str) {
+    let auth = auth_example(op);
+    let needed = client_parameters::needed(plan.protocol(), op.wire());
+    if needed.is_empty() {
+        return (auth, "");
+    }
+    let parameters = super::client_parameters::literal(&needed);
+    (
+        format!("{auth}, parameters={parameters}"),
+        ", ClientParameters",
+    )
 }
 
 fn auth_example(op: &PlannedOperation) -> String {
@@ -1694,7 +1720,7 @@ fn guides(
     let mut quickstart_record = json!({"available":false,"reason":"no operation has both a native input example and a declared successful response"});
     if let Some(call) = first {
         let op = &plan.operations()[call.index];
-        let auth = auth_example(op);
+        let (client, imported) = recipe_client(plan, op);
         recipes.push(Recipe {
             slug: "getting-started",
             title: "First request",
@@ -1707,14 +1733,14 @@ fn guides(
         });
         let (setup, invoke) = call_source(plan, examples, call, true, None);
         let asynchronous = format!(
-            "from __future__ import annotations\n\nimport asyncio\nfrom {import} import AsyncClient, JsonNumber, BasicAuth, Authorization, models, operations\n\n\nasync def first_request_async(token: str) -> operations.{}:\n    async with AsyncClient({auth}) as client:\n        async with asyncio.timeout(30):\n{}\n\nif __name__ == \"__main__\":\n    response = asyncio.run(first_request_async(\"replace-with-your-bearer-token\"))\n    print(response.status)\n",
+            "from __future__ import annotations\n\nimport asyncio\nfrom {import} import AsyncClient{imported}, JsonNumber, BasicAuth, Authorization, models, operations\n\n\nasync def first_request_async(token: str) -> operations.{}:\n    async with AsyncClient({client}) as client:\n        async with asyncio.timeout(30):\n{}\n\nif __name__ == \"__main__\":\n    response = asyncio.run(first_request_async(\"replace-with-your-bearer-token\"))\n    print(response.status)\n",
             op.async_success_type,
             native_examples::indent(&format!("{setup}return {invoke}\n"), 12)
         );
         recipes.push(Recipe { slug: "async", title: "Async calls and cancellation", prose: "Use AsyncClient with ``async with`` and await each operation. In an existing event loop, await ``first_request_async(token)`` directly. ``asyncio.run`` is the standalone script entry point.\n\nThe 30-second ``asyncio.timeout`` is application policy for the awaited call. Cancellation remains on the caller task, including body reads and cleanup. It propagates as ``asyncio.CancelledError``; timeout expiry becomes ``TimeoutError`` outside the timeout context. Synchronous codec work has separate finite budgets and runs between await points.".into(), example: Some("async_client.py"), code: asynchronous });
         let (setup, invoke) = call_source(plan, examples, call, false, None);
         let mut errors = format!(
-            "from __future__ import annotations\n\nfrom {import} import (\n    ApiError, Client, CodecError, JsonError, JsonNumber, SdkError, BasicAuth, Authorization, models, operations,\n)\n\n\ndef request_with_errors(token: str) -> operations.{} | None:\n    with Client({auth}) as client:\n        try:\n{}",
+            "from __future__ import annotations\n\nfrom {import} import (\n    ApiError, Client{imported}, CodecError, JsonError, JsonNumber, SdkError, BasicAuth, Authorization, models, operations,\n)\n\n\ndef request_with_errors(token: str) -> operations.{} | None:\n    with Client({client}) as client:\n        try:\n{}",
             op.success_type,
             native_examples::indent(&format!("{setup}return {invoke}\n"), 12)
         );
@@ -1738,6 +1764,7 @@ fn guides(
             let crate::examples::ExampleRole::Response { status } = response.entry.role else {
                 unreachable!()
             };
+            let (client, imported) = recipe_client(plan, op);
             let (setup, invoke) = call_source(plan, examples, call, false, None);
             let token = if op
                 .wire()
@@ -1758,7 +1785,7 @@ fn guides(
                 "example-token"
             };
             let transport = format!(
-                "from __future__ import annotations\n\nimport httpx\nfrom {import} import Client, JsonNumber, BasicAuth, Authorization, models, operations\n\n\ndef with_transport(token: str, transport: httpx.BaseTransport, *, server_url: str | None = None) -> operations.{}:\n    with Client(\n        {auth},\n        transport=transport,\n        server_url=server_url,\n        timeout=10.0,\n        max_response_bytes={},\n        max_capture_bytes=1024,\n    ) as client:\n{}\n\ndef mock_request() -> operations.{}:\n    def handle(request: httpx.Request) -> httpx.Response:\n        assert request.method == {}\n        return httpx.Response(\n            {status},\n            headers={response_headers},\n            content={response_body}.encode(\"utf-8\"),\n        )\n\n    # Injected transports belong to the application; close them here.\n    with httpx.MockTransport(handle) as transport:\n        return with_transport({}, transport, server_url=\"https://sdk.example.test\")\n\n\nif __name__ == \"__main__\":\n    print(mock_request().status)\n",
+                "from __future__ import annotations\n\nimport httpx\nfrom {import} import Client{imported}, JsonNumber, BasicAuth, Authorization, models, operations\n\n\ndef with_transport(token: str, transport: httpx.BaseTransport, *, server_url: str | None = None) -> operations.{}:\n    with Client(\n        {client},\n        transport=transport,\n        server_url=server_url,\n        timeout=10.0,\n        max_response_bytes={},\n        max_capture_bytes=1024,\n    ) as client:\n{}\n\ndef mock_request() -> operations.{}:\n    def handle(request: httpx.Request) -> httpx.Response:\n        assert request.method == {}\n        return httpx.Response(\n            {status},\n            headers={response_headers},\n            content={response_body}.encode(\"utf-8\"),\n        )\n\n    # Injected transports belong to the application; close them here.\n    with httpx.MockTransport(handle) as transport:\n        return with_transport({}, transport, server_url=\"https://sdk.example.test\")\n\n\nif __name__ == \"__main__\":\n    print(mock_request().status)\n",
                 op.success_type,
                 plan.config.max_response_bytes.min(1024 * 1024),
                 native_examples::indent(&format!("{setup}return {invoke}\n"), 8),
@@ -1931,8 +1958,13 @@ fn validated_examples(
     presence: Option<&Presence>,
 ) -> String {
     let import = &package.import_name;
+    let imported = if plan.protocol().client_parameters().is_empty() {
+        ""
+    } else {
+        ", ClientParameters"
+    };
     let mut code = format!(
-        "\"\"\"Check source examples and the exact native constructions shown in the guides.\nValues, origins and unavailable constructions: docs/source-bindings.json.\n\"\"\"\nfrom __future__ import annotations\n\nimport argparse\nimport asyncio\nfrom {import} import Client, AsyncClient, JsonNumber, models, codecs, operations\nfrom numbers_example import exact_numbers\n"
+        "\"\"\"Check source examples and the exact native constructions shown in the guides.\nValues, origins and unavailable constructions: docs/source-bindings.json.\n\"\"\"\nfrom __future__ import annotations\n\nimport argparse\nimport asyncio\nfrom {import} import Client, AsyncClient{imported}, JsonNumber, models, codecs, operations\nfrom numbers_example import exact_numbers\n"
     );
     if presence.is_some() {
         code.push_str("from presence import variants as presence_variants\n");
@@ -2048,7 +2080,16 @@ fn validated_examples(
             schemes.into_iter().map(q).collect::<Vec<_>>().join(", ")
         )
     };
-    code.push_str(&format!("\n\nasync def _async_fixture(server_url: str, auth: dict[str, str]) -> None:\n    async with AsyncClient(auth=auth, server_url=server_url) as client:\n        await run_async(client)\n\ndef main() -> None:\n    parser = argparse.ArgumentParser(description=__doc__)\n    parser.add_argument(\"--server-url\")\n    parser.add_argument(\"--token\")\n    parser.add_argument(\"--async-client\", action=\"store_true\")\n    args = parser.parse_args()\n    validate()\n    if args.server_url is not None:\n        if args.token is None:\n            parser.error(\"--token is required for fixture HTTP calls\")\n        {auth}\n        if args.async_client:\n            asyncio.run(_async_fixture(args.server_url, auth))\n        else:\n            with Client(auth=auth, server_url=args.server_url) as client:\n                run_sync(client)\n\n\nif __name__ == \"__main__\":\n    main()\n"));
+    let parameters = plan.protocol().client_parameters();
+    let parameters = if parameters.is_empty() {
+        String::new()
+    } else {
+        format!(
+            ", parameters={}",
+            super::client_parameters::literal(&parameters.iter().collect::<Vec<_>>())
+        )
+    };
+    code.push_str(&format!("\n\nasync def _async_fixture(server_url: str, auth: dict[str, str]) -> None:\n    async with AsyncClient(auth=auth, server_url=server_url{parameters}) as client:\n        await run_async(client)\n\ndef main() -> None:\n    parser = argparse.ArgumentParser(description=__doc__)\n    parser.add_argument(\"--server-url\")\n    parser.add_argument(\"--token\")\n    parser.add_argument(\"--async-client\", action=\"store_true\")\n    args = parser.parse_args()\n    validate()\n    if args.server_url is not None:\n        if args.token is None:\n            parser.error(\"--token is required for fixture HTTP calls\")\n        {auth}\n        if args.async_client:\n            asyncio.run(_async_fixture(args.server_url, auth))\n        else:\n            with Client(auth=auth, server_url=args.server_url{parameters}) as client:\n                run_sync(client)\n\n\nif __name__ == \"__main__\":\n    main()\n"));
     code
 }
 
