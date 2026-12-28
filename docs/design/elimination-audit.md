@@ -547,7 +547,7 @@ there (full record: `target/tmp/dart-elimination-repaired-probe.json`):
   table data. The codec-only consumer never reaches the validation path and
   sheds the tables entirely (measured full isolation: no unrelated marker
   whatsoever). Emitter-side fix (not applied): split the program/codec
-  tables per schema root, exactly like the TypeScript/C++/PHP/Ruby
+  tables per schema root, exactly like the TypeScript/C++/Ruby
   defeats below.
 - **OAuth is caller-composition:** the generated client never references the
   grant/lifecycle code internally (callers pass `Credentials(oauth: ...)`
@@ -577,28 +577,26 @@ Gate: `php_consumers_eliminate_unrelated_operations` in
 `crates/suspect-codegen/tests/php_elimination.rs` — real `composer
 dump-autoload` + `php -r` runs (PHP 8.3.32, Composer 2.10.3):
 
-- Classmap gate: the generated `autoload_classmap.php` maps **104 classes**
-  (base) → **110 classes** (extended); the unrelated model class
+- Classmap gate: the generated `autoload_classmap.php` maps **111 classes**
+  (base) → **119 classes** (extended); the unrelated model class
   (`UnrelatedGizmo`) is mapped in the extended artifact — documented
   artifact-level composition.
 - Codec consumer gate (measured elimination): a functional consumer that
   only decodes a `Gadget` (`EliminationSdk\Gadget::fromJson`, round-trip
-  asserted) loads **9 package files / 155 942 B** (base). `Client.php`,
+  asserted) loads **10 package files / 91 405 B** (base). `Client.php`,
   `OAuth.php`, `Stream.php`, `Transport.php`, `Http.php` and `Parts.php`
   never load, and `class_exists('EliminationSdk\Client', false)` is false —
   the whole client surface (every operation, the pagination walker, the OAuth
   lifecycle) is eliminated at autoload granularity for this consumer shape.
 - Client consumer gate (composition shape): touching
-  `EliminationSdk\Client` loads exactly **1 file / 31 366 B** (base →
-  34 918 B extended) — the one client class carries every operation's
+  `EliminationSdk\Client` loads exactly **1 file / 31 606 B** (base →
+  35 181 B extended) — the one client class carries every operation's
   methods, so the unrelated operation's methods load with it (the
   `listGizmos` marker is present in the extended loaded set).
-- Recorded file-granular defeat: `Codecs.php` groups every schema's codec
-  data, so the extended codec consumer's loaded set grows to **171 096 B**
-  and carries the unrelated schema's `"zeta-quantum"` marker. Emitter-side
-  fix (not applied here): split the codec/shape tables per schema root so
-  per-file granularity matches per-operation granularity, exactly like the
-  TypeScript `operations.ts` descriptor defeats below.
+- Schema gate: codecs, models, operations and bodies have a file each, so the
+  extended codec consumer reads the same 10 files (93 836 B) and none of the
+  unrelated schema's codecs. Validation nodes are the exception: a file holds
+  64 neighbouring nodes, so a few of another schema's nodes can come along.
 
 ## Ruby (`ruby-http`)
 

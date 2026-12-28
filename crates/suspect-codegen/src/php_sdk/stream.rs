@@ -209,7 +209,7 @@ pub(super) fn operations(plan: &SdkPlan) -> Vec<StreamEventsOperation<'_>> {
         let Some(node) = plan.models().nodes.get(item_schema) else {
             continue;
         };
-        let codec = node.codecs.from_value.clone();
+        let codec = node.codecs.call_from_value();
         let stem = models::pascal(&operation.id);
         let (id_member, id_type) = stream
             .item_metadata
@@ -297,7 +297,7 @@ fn decode_body(entry: &StreamEventsOperation<'_>) -> String {
         writeln!(out, "                    {keyword} ($kind === {}) {{", q(kind)).unwrap();
         writeln!(
             out,
-            "                        try {{ $item = Codecs::{codec}($envelope, $context); }}\n                        catch (JsonError|ValidationError|\\Error $error) {{ throw new SdkError('response_validation', 'stream item violates its source framing/schema', new ResponseCapture($response->status, $response->headers, '', true), $error); }}\n                        $typed = new {}({kind}, $item{});",
+            "                        try {{ $item = {codec}($envelope, $context); }}\n                        catch (JsonError|ValidationError|\\Error $error) {{ throw new SdkError('response_validation', 'stream item violates its source framing/schema', new ResponseCapture($response->status, $response->headers, '', true), $error); }}\n                        $typed = new {}({kind}, $item{});",
             entry.event_types[index],
             metadata_arguments(entry),
             kind = q(kind),

@@ -105,3 +105,4 @@ index. Git preserves the history; gaps in numbers are expected.
 - [0045](0045-limits-follow-the-body.md) — Work limits follow from the size of a body
 - [0046](0046-clients-repeat-only-what-is-safe.md) — Generated clients repeat only what is safe to send twice
 - [0047](0047-headers-about-the-caller-belong-to-the-client.md) — Headers about the caller belong to the client
+- [0048](0048-php-packages-load-what-a-call-needs.md) — PHP packages load only the files that a call needs

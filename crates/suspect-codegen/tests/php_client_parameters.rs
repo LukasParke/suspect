@@ -11,7 +11,7 @@ const CONSUMER: &str = r#"<?php
 declare(strict_types=1);
 namespace ThingsSdk;
 
-foreach (glob(__DIR__ . '/php/src/*.php') as $file) { require_once $file; }
+require __DIR__ . '/php/autoload.php';
 
 function client(ClientParameters $parameters): Client
 {
@@ -50,6 +50,7 @@ fn native_calls_carry_the_client_parameters() {
         root,
     )
     .unwrap();
+    crate::php_autoload::write(&root.join("php"));
     std::fs::write(root.join("consumer.php"), CONSUMER).unwrap();
     let server = Server::start();
     checked(
@@ -59,15 +60,10 @@ fn native_calls_carry_the_client_parameters() {
         root,
     );
     server.assert_requests();
-    std::fs::write(
-        root.join("autoload.php"),
-        "<?php foreach (glob(__DIR__ . '/php/src/*.php') as $file) { require_once $file; }",
-    )
-    .unwrap();
     checked(
         Command::new(suspect_codegen::toolchain::require("php"))
             .args(["-d", "error_reporting=-1", "php/examples/client.php"])
-            .env("SUSPECT_SDK_AUTOLOAD", root.join("autoload.php")),
+            .env("SUSPECT_SDK_AUTOLOAD", root.join("php/autoload.php")),
         root,
     );
 }

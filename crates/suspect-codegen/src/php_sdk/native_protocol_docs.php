@@ -64,7 +64,7 @@ foreach ($coverage['operations'] as $operation) {
 }
 foreach ($coverage['models'] as $model) {
     foreach ($model['codecs'] as $name) {
-        $method = new ReflectionMethod($namespace . '\\Codecs', $name);
+        $method = new ReflectionMethod($namespace . '\\' . $model['codecClass'], $name);
         check($method->isPublic() && $method->isStatic(), 'codec visibility');
     }
     if ($model['constructor'] !== null) {

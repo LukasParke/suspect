@@ -180,7 +180,7 @@ check($client->strictTree(new S\StrictTreeInput(body:$tree))->body->name==='root
 $tree->children=[S\JsonValue::fromObject(['name'=>S\JsonValue::fromString('child'),'unexpected'=>S\JsonValue::null()])];
 try{$client->strictTree(new S\StrictTreeInput(body:$tree));throw new RuntimeException('outer strict binding ignored');}catch(S\SdkError $error){check($error->kind==='request_validation');}
 $loose=$client->loose(new S\LooseInput(body:$tree));if(!is_array($loose->body->children)){throw new RuntimeException('children absent');}check(array_key_exists('unexpected',$loose->body->children[0]->asObject()));
-try{S\Codecs::encodeStrict($tree);throw new RuntimeException('model-only strict codec bypass');}catch(S\ValidationError $error){check(str_contains($error->source,'/Strict/unevaluatedProperties')&&$error->instancePath==='/children/0/unexpected');}
+try{S\StrictCodecs::encodeStrict($tree);throw new RuntimeException('model-only strict codec bypass');}catch(S\ValidationError $error){check(str_contains($error->source,'/Strict/unevaluatedProperties')&&$error->instancePath==='/children/0/unexpected');}
 $number=S\JsonValue::fromNumber(S\JsonNumber::fromString('9007199254740993'));
 check($client->nested(new S\NestedInput(body:$number))->body->asNumber()->token==='9007199254740993');
 try{$client->nested(new S\NestedInput(body:S\JsonValue::fromString('fallback string')));throw new RuntimeException('initial fallback became static binding');}catch(S\SdkError $error){check($error->kind==='request_validation');}

@@ -253,7 +253,8 @@ invalid UTF-8, unpaired surrogates and malformed numeric grammar. Numeric member
 names survive PHP's integer-key normalization.
 
 Models/enums expose `fromJson()` and `toJson()`. Every schema also has allocated
-`Codecs::decodeX`, `encodeX`, `fromX(JsonValue)` and `toX` methods. Use these checked
+`decodeX`, `encodeX`, `fromX(JsonValue)` and `toX` methods on the codec class of
+its group, for example `PetCodecs::decodePet`. Use these checked
 entry points for exact model serialization. JSON parsing/writing and conversion
 are bounded; generic JSON descendants and repeated aliases spend the same
 conversion budgets as named fields.

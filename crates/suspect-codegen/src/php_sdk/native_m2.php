@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/vendor/autoload.php';
 
-use FixtureSdk\{Absent, Codecs, JsonNumber, JsonValue, JsonError, ValidationError, Widget,
+use FixtureSdk\{Absent, JsonNumber, JsonValue, JsonError, ValidationError, Widget,
     WidgetInput, WidgetPatch, StandardPayload, SecurePayload, WidgetNode};
 
 function check(bool $condition, string $message): void

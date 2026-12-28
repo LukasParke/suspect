@@ -402,6 +402,7 @@ fn oauth_lifecycle_drives_stubbed_transport_in_php() {
     let root = tempfile::tempdir().unwrap();
     let files = generate(&service_document(), &configured());
     suspect_codegen::write_files(&files, root.path()).unwrap();
+    crate::php_autoload::write(&root.path().join("php"));
     fs::write(root.path().join("behavior.php"), BEHAVIOR).unwrap();
     let output = Command::new(&php)
         .arg("-d")
@@ -526,6 +527,7 @@ fn discovery_lifecycle_drives_stubbed_transport_in_php() {
     let root = tempfile::tempdir().unwrap();
     let files = generate(&discovery_document(), &discovery_options());
     suspect_codegen::write_files(&files, root.path()).unwrap();
+    crate::php_autoload::write(&root.path().join("php"));
     fs::write(
         root.path().join("discovery-behavior.php"),
         DISCOVERY_BEHAVIOR,
@@ -553,7 +555,7 @@ fn discovery_lifecycle_drives_stubbed_transport_in_php() {
 const BEHAVIOR: &str = r#"<?php
 declare(strict_types=1);
 
-foreach (glob(__DIR__ . '/php/src/*.php') as $file) { require_once $file; }
+require __DIR__ . '/php/autoload.php';
 
 use OAuthFixture\AuthException;
 use OAuthFixture\AuthorizationCredential;
@@ -907,7 +909,7 @@ echo 'oauth behavior verified', PHP_EOL;
 const DISCOVERY_BEHAVIOR: &str = r#"<?php
 declare(strict_types=1);
 
-foreach (glob(__DIR__ . '/php/src/*.php') as $file) { require_once $file; }
+require __DIR__ . '/php/autoload.php';
 
 use OAuthFixture\AuthException;
 use OAuthFixture\HttpRequest;
@@ -1290,6 +1292,7 @@ fn replay_lifecycle_drives_stubbed_transport_in_php() {
     let root = tempfile::tempdir().unwrap();
     let files = generate(&replay_document(), &replay_options());
     suspect_codegen::write_files(&files, root.path()).unwrap();
+    crate::php_autoload::write(&root.path().join("php"));
     fs::write(root.path().join("replay-behavior.php"), REPLAY_BEHAVIOR).unwrap();
     let output = Command::new(&php)
         .arg("-d")
@@ -1311,7 +1314,7 @@ fn replay_lifecycle_drives_stubbed_transport_in_php() {
 const REPLAY_BEHAVIOR: &str = r#"<?php
 declare(strict_types=1);
 
-foreach (glob(__DIR__ . '/php/src/*.php') as $file) { require_once $file; }
+require __DIR__ . '/php/autoload.php';
 
 use OAuthFixture\ApiError;
 use OAuthFixture\AuthException;

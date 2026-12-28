@@ -244,9 +244,10 @@ fn manual_has_more_mapping_emits_and_honors_the_false_stop_rule() {
     };
     let root = tempfile::tempdir().unwrap();
     suspect_codegen::write_files(&files, root.path()).unwrap();
+    crate::php_autoload::write(&root.path().join("php"));
     let script = r#"<?php
 declare(strict_types=1);
-foreach (glob(__DIR__ . '/php/src/*.php') as $file) { require_once $file; }
+require __DIR__ . '/php/autoload.php';
 use PaginationFixture\Client;
 use PaginationFixture\Credentials;
 use PaginationFixture\ClientOptions;
@@ -368,6 +369,7 @@ fn pagination_walks_drive_stubbed_pages_in_php() {
     let root = tempfile::tempdir().unwrap();
     let files = generate(&configured());
     suspect_codegen::write_files(&files, root.path()).unwrap();
+    crate::php_autoload::write(&root.path().join("php"));
     fs::write(root.path().join("behavior.php"), BEHAVIOR).unwrap();
     let output = Command::new(&php)
         .arg("-d")
@@ -389,7 +391,7 @@ fn pagination_walks_drive_stubbed_pages_in_php() {
 const BEHAVIOR: &str = r#"<?php
 declare(strict_types=1);
 
-foreach (glob(__DIR__ . '/php/src/*.php') as $file) { require_once $file; }
+require __DIR__ . '/php/autoload.php';
 
 use PaginationFixture\Client;
 use PaginationFixture\Credentials;
