@@ -210,7 +210,8 @@ jobs:
         run: |
           # `--ignored` runs the opt-in native suites. Each backend's suites
           # are one grouped test binary
-          # (`crates/suspect-codegen/tests/groups/<name>.rs`).
+          # (`crates/suspect-codegen/tests/groups/<name>.rs`). Some backends
+          # have more of them next to their source, in `src/<name>_sdk`.
           skip=()
           if [ -z "$OPENROUTER_WEB_TOKEN" ]; then
             echo "The gates that need the private OpenRouter spec did not run: the OPENROUTER_WEB_TOKEN secret is not set." >> "$GITHUB_STEP_SUMMARY"
@@ -224,8 +225,14 @@ jobs:
             done
           fi
           set -o pipefail
-          cargo test -p suspect-codegen --release --test "$SUITE" \
-            -- --ignored --nocapture "${skip[@]}" 2>&1 | tee suite.log
+          failed=0
+          suites() {
+            cargo test -p suspect-codegen --release "$@" --ignored --nocapture "${skip[@]}" 2>&1 \
+              | tee -a suite.log || failed=1
+          }
+          suites --test "$SUITE" --
+          suites --lib -- "${SUITE}_sdk::"
+          exit "$failed"
         env:
           SUITE: ${{ matrix.test_filter }}
 
@@ -235,10 +242,10 @@ jobs:
           {
             echo "### ${{ matrix.name }}"
             echo '```'
-            # The last "failures:" list holds only names. No list means that a
-            # step before the tests failed.
+            # The last "failures:" list of a test binary holds only names. No
+            # list means that a step before the tests failed.
             if [ -f suite.log ]; then
-              names=$(awk '/^failures:$/ { names = ""; next } /^    [a-z0-9_]+::/ { names = names $1 "\n" } END { printf "%s", names }' suite.log)
+              names=$(awk '/^failures:$/ { names = ""; next } /^    [a-z0-9_]+::/ { names = names $1 "\n" } /^test result:/ { all = all names; names = "" } END { printf "%s", all }' suite.log)
               if [ -n "$names" ]; then echo "$names"; else tail -n 5 suite.log; fi
             else
               echo "The suite did not start."
