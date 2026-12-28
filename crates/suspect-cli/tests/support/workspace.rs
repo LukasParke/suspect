@@ -338,14 +338,15 @@ mod tests {
 
     #[test]
     fn locate_points_at_the_line_and_column_it_names() {
-        let dir = std::env::temp_dir().join("suspect-lsp-locate");
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("doc.yaml");
+        // Its own directory: every test binary that uses this module runs
+        // this test, often at the same time.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("doc.yaml");
         // Three lines, so an off-by-one has somewhere to land.
         let text = "first\n  indented: 1\n    deeper:\n";
         std::fs::write(&path, text).unwrap();
         let workspace = Workspace {
-            root: dir.clone(),
+            root: dir.path().to_path_buf(),
             openapi: path.clone(),
             schemas: path.clone(),
             overlay: path.clone(),
