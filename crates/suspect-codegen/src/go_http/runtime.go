@@ -404,6 +404,8 @@ type httpBody struct {
 type httpValueCodec struct {
 	encode func(any) (Value, error)
 	decode func(Value) (any, error)
+	// decodeOwned may move parts of the value into the result.
+	decodeOwned func(Value) (any, error)
 }
 
 func httpBind[T any](codec Codec[T]) httpValueCodec {
@@ -418,7 +420,8 @@ func httpBind[T any](codec Codec[T]) httpValueCodec {
 			}
 		}
 		return codec.EncodeValue(value)
-	}, decode: func(v Value) (any, error) { return codec.DecodeValue(v) }}
+	}, decode: func(v Value) (any, error) { return codec.DecodeValue(v) },
+		decodeOwned: func(v Value) (any, error) { return codec.decodeOwned(v) }}
 }
 
 // httpLazyOperation parses its description on first use. A program pays nothing

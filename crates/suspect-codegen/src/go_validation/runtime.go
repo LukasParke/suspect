@@ -245,6 +245,9 @@ func (s *validationSession) Check(root int, value Value) error {
 	if !selected {
 		return &ValidationError{Kind: "evaluation_failure", Message: "root was not selected"}
 	}
+	if s.decide(root, value) == quickYes {
+		return nil
+	}
 	if s.program.Version == "suspect.validation.experimental.v2" || s.program.Version == "suspect.validation.experimental.v3" {
 		return s.checkScoped(root, value)
 	}

@@ -284,7 +284,7 @@ func httpDecodeMedia(m httpMediaPlan, r *rawHTTPResponse) (any, error) {
 			return nil, err
 		}
 		if m.Codec != "" {
-			return httpCodecs[m.Codec].decode(value)
+			return httpCodecs[m.Codec].decodeOwned(value)
 		}
 		return value, nil
 	case "binary":

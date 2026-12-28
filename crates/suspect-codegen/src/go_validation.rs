@@ -71,6 +71,10 @@ pub fn emit(program: &OwnedProgram) -> Result<Vec<OutFile>, ValidationEmissionEr
             content: include_str!("go_validation/scoped_pattern.go").into(),
         },
         OutFile {
+            path: "go/validation_quick.go".into(),
+            content: include_str!("go_validation/quick.go").into(),
+        },
+        OutFile {
             path: "go/validation_resources.go".into(),
             content: include_str!("go_validation/resources.go").into(),
         },

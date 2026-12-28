@@ -74,7 +74,7 @@ type CodecError struct {
 func (e *CodecError) Error() string {
 	return "codec " + e.Kind + " at " + e.Source.Document + "#" + e.Source.Pointer + " " + e.Path + ": " + e.Message
 }
-func (e *CodecError) Unwrap() error         { return e.Cause }
+func (e *CodecError) Unwrap() error { return e.Cause }
 func (e *CodecError) reason() string {
 	if e.Path == "" {
 		return e.Message
@@ -203,20 +203,33 @@ func (codec Codec[T]) Decode(data []byte) (T, error) {
 	if err != nil {
 		return zero, err
 	}
-	return codec.DecodeValue(value)
+	return codec.decodeOwned(value)
 }
 func (codec Codec[T]) DecodeValue(value Value) (T, error) {
-	var zero T
+	var zero, quick T
 	context := newCodecContext(codec.name)
 	value, err := context.cloneJSON(value, "", 0)
 	if err != nil {
 		return zero, err
+	}
+	if codecReadQuickly(codec.name, value, reflect.ValueOf(&quick).Elem()) {
+		return quick, nil
 	}
 	result, err := context.decodeModel(codec.name, value, "", 0)
 	if err != nil {
 		return zero, err
 	}
 	return result.Interface().(T), nil
+}
+
+// decodeOwned converts a document that nothing else holds. Its parts can move
+// into the result without a copy.
+func (codec Codec[T]) decodeOwned(value Value) (T, error) {
+	var quick T
+	if codecReadQuickly(codec.name, value, reflect.ValueOf(&quick).Elem()) {
+		return quick, nil
+	}
+	return codec.DecodeValue(value)
 }
 func (codec Codec[T]) Encode(value T) ([]byte, error) {
 	wire, err := codec.EncodeValue(value)
@@ -241,9 +254,10 @@ func (c *codecContext) decodeModel(name string, value Value, path string, depth 
 	if model.NonNull && value == nil {
 		return reflect.Value{}, c.issue("conversion", path, "null cannot inhabit a non-null representation")
 	}
-	// V3 validates the whole selected graph once. Revalidating a nested model
-	// as a new root would discard its caller's dynamic resource context.
-	if codecPlan.Validation.Version != "suspect.validation.experimental.v3" || depth == 0 {
+	// The outermost model's schema covers every value inside it. Checking a nested
+	// model again would repeat that at each level, and as a root of its own it
+	// would lose its caller's dynamic resource context.
+	if depth == 0 {
 		if err := c.check(model.Root, value); err != nil {
 			return reflect.Value{}, err
 		}
@@ -413,7 +427,7 @@ func (c *codecContext) encodeModel(name string, value reflect.Value, path string
 	if model.NonNull && wire == nil {
 		return nil, c.issue("conversion", path, "null cannot inhabit a non-null representation")
 	}
-	if codecPlan.Validation.Version != "suspect.validation.experimental.v3" || depth == 0 {
+	if depth == 0 {
 		if err = c.check(model.Root, wire); err != nil {
 			return nil, err
 		}

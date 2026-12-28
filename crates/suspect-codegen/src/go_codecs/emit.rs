@@ -83,6 +83,10 @@ pub(crate) fn render(
             content: include_str!("runtime.go").into(),
         },
         OutFile {
+            path: "go/codec_quick.go".into(),
+            content: include_str!("quick.go").into(),
+        },
+        OutFile {
             path: "go/codec-plan.json".into(),
             content: serde_json::to_string(&metadata).unwrap(),
         },

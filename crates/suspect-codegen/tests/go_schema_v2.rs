@@ -279,12 +279,25 @@ fn scoped_32_source_vectors_execute_in_installed_consumers() {
         content: native,
     });
     suspect_codegen::write_files(&files, &root).unwrap();
-    for toolchain in toolchains() {
-        checked(
-            &root.join("consumer"),
-            &toolchain,
-            &["test", "-count=1", "-timeout=60s", "-v", "."],
-        );
+    // The quick check accepts most of the valid cases. The full engine alone has
+    // to give the same outcomes, so a second round goes without the quick check.
+    for quick in [true, false] {
+        if !quick {
+            for index in 0..cases.len() {
+                let path = root.join(format!("sdk/case{index}/validation_quick.go"));
+                let source = std::fs::read_to_string(&path).unwrap();
+                let without = source.replace("var quickAmple = ", "var quickAmple = false && ");
+                assert_ne!(source, without);
+                std::fs::write(path, without).unwrap();
+            }
+        }
+        for toolchain in toolchains() {
+            checked(
+                &root.join("consumer"),
+                &toolchain,
+                &["test", "-count=1", "-timeout=60s", "-v", "."],
+            );
+        }
     }
     std::fs::remove_dir_all(root).unwrap();
 }

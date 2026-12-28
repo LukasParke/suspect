@@ -293,6 +293,11 @@ func Parse(data []byte, limits Limits) (Value, error) {
 	if at := loneSurrogateEscape(data); at >= 0 {
 		return nil, &JSONError{Kind: JSONBadUnicode, Offset: at, Message: "escaped lone surrogate"}
 	}
+	direct := &directParser{budget: budget{limits: limits}, data: data, names: map[string]string{}}
+	if v, ok := direct.document(); ok {
+		return v, nil
+	}
+	// The tokenizer of the standard library says what is wrong, and where.
 	p := &parser{budget: budget{limits: limits}, dec: json.NewDecoder(bytes.NewReader(data))}
 	p.dec.UseNumber()
 	v, err := p.value(0)
@@ -441,6 +446,223 @@ func (p *parser) array(depth int) (Value, error) {
 		return nil, p.failAt(int(p.dec.InputOffset()), JSONSyntax, "unterminated array")
 	}
 	return items, nil
+}
+
+// directParser reads a document that is correct and within its budgets. It gives
+// up at anything else, without a reason. Parse has checked the Unicode rules.
+type directParser struct {
+	budget
+	data  []byte
+	at    int
+	names map[string]string // object names of this document, each stored once
+}
+
+func (p *directParser) document() (Value, bool) {
+	value, ok := p.value(0)
+	p.space()
+	return value, ok && p.at == len(p.data)
+}
+
+func (p *directParser) space() {
+	for p.at < len(p.data) {
+		switch p.data[p.at] {
+		case ' ', '\t', '\n', '\r':
+			p.at++
+		default:
+			return
+		}
+	}
+}
+
+// next skips space and consumes c if it comes next.
+func (p *directParser) next(c byte) bool {
+	p.space()
+	if p.at < len(p.data) && p.data[p.at] == c {
+		p.at++
+		return true
+	}
+	return false
+}
+
+func (p *directParser) word(word string) bool {
+	if len(p.data)-p.at < len(word) || string(p.data[p.at:p.at+len(word)]) != word {
+		return false
+	}
+	p.at += len(word)
+	return true
+}
+
+func (p *directParser) value(depth int) (Value, bool) {
+	p.space()
+	if p.at >= len(p.data) || depth > p.limits.MaxDepth || p.charge() != nil {
+		return nil, false
+	}
+	switch c := p.data[p.at]; {
+	case c == '"':
+		raw, plain, ok := p.text()
+		if !ok {
+			return nil, false
+		}
+		if plain {
+			return string(raw), true
+		}
+		return unescape(raw)
+	case c == '{':
+		return p.object(depth)
+	case c == '[':
+		return p.array(depth)
+	case c == 't':
+		return true, p.word("true")
+	case c == 'f':
+		return false, p.word("false")
+	case c == 'n':
+		return nil, p.word("null")
+	case c == '-' || isDigit(c):
+		return p.number()
+	}
+	return nil, false
+}
+
+// text returns a string with its quotes removed if it is plain, and with quotes
+// if it has escapes.
+func (p *directParser) text() (raw []byte, plain, ok bool) {
+	start := p.at
+	plain = true
+	for p.at++; p.at < len(p.data); p.at++ {
+		switch c := p.data[p.at]; {
+		case c == '"':
+			p.at++
+			if plain {
+				return p.data[start+1 : p.at-1], true, true
+			}
+			return p.data[start:p.at], false, true
+		case c == '\\':
+			plain = false
+			p.at++
+		case c < ' ':
+			return nil, false, false
+		}
+	}
+	return nil, false, false
+}
+
+func unescape(raw []byte) (Value, bool) {
+	var text string
+	err := json.Unmarshal(raw, &text)
+	return text, err == nil
+}
+
+func (p *directParser) number() (Value, bool) {
+	start := p.at
+	if p.data[p.at] == '-' {
+		p.at++
+	}
+	first := p.at
+	if !p.digits() || p.at-first > 1 && p.data[first] == '0' {
+		return nil, false
+	}
+	if p.at < len(p.data) && p.data[p.at] == '.' {
+		p.at++
+		if !p.digits() {
+			return nil, false
+		}
+	}
+	if p.at < len(p.data) && (p.data[p.at] == 'e' || p.data[p.at] == 'E') {
+		p.at++
+		if p.at < len(p.data) && (p.data[p.at] == '+' || p.data[p.at] == '-') {
+			p.at++
+		}
+		if !p.digits() {
+			return nil, false
+		}
+	}
+	return Number{token: string(p.data[start:p.at])}, p.at-start <= p.limits.MaxNumberLength
+}
+
+func (p *directParser) digits() bool {
+	start := p.at
+	for p.at < len(p.data) && isDigit(p.data[p.at]) {
+		p.at++
+	}
+	return p.at > start
+}
+
+func (p *directParser) name() (string, bool) {
+	raw, plain, ok := p.text()
+	if !ok {
+		return "", false
+	}
+	if !plain {
+		value, ok := unescape(raw)
+		text, _ := value.(string)
+		return text, ok
+	}
+	if name, seen := p.names[string(raw)]; seen {
+		return name, true
+	}
+	name := string(raw)
+	p.names[name] = name
+	return name, true
+}
+
+func (p *directParser) object(depth int) (Value, bool) {
+	if depth >= p.limits.MaxDepth {
+		return nil, false
+	}
+	p.at++
+	object := map[string]Value{}
+	if p.next('}') {
+		return object, true
+	}
+	for {
+		p.space()
+		if p.at >= len(p.data) || p.data[p.at] != '"' {
+			return nil, false
+		}
+		name, ok := p.name()
+		if !ok || !p.next(':') {
+			return nil, false
+		}
+		value, ok := p.value(depth + 1)
+		if !ok {
+			return nil, false
+		}
+		before := len(object)
+		object[name] = value
+		if len(object) == before {
+			return nil, false // the name occurs twice
+		}
+		if p.next('}') {
+			return object, true
+		}
+		if !p.next(',') {
+			return nil, false
+		}
+	}
+}
+
+func (p *directParser) array(depth int) (Value, bool) {
+	if depth >= p.limits.MaxDepth {
+		return nil, false
+	}
+	p.at++
+	items := []Value{}
+	if p.next(']') {
+		return items, true
+	}
+	for {
+		value, ok := p.value(depth + 1)
+		if !ok {
+			return nil, false
+		}
+		items = append(items, value)
+		if p.next(']') {
+			return items, true
+		}
+		if !p.next(',') {
+			return nil, false
+		}
+	}
 }
 
 // encoder writes one JSON document.
