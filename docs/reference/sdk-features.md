@@ -13,6 +13,7 @@ Capabilities verified by end-to-end acceptance tests across the twelve SDK backe
 | **Incoming webhooks** (incoming-webhooks) | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | `tests/cpp_incoming.rs`, `tests/csharp_incoming.rs`, `tests/dart_incoming.rs`, `tests/go_incoming.rs`, `tests/java_incoming.rs`, `tests/kotlin_incoming.rs`, `tests/php_incoming.rs`, `tests/python_incoming.rs`, `tests/ruby_incoming.rs`, `tests/rust_incoming.rs`, `tests/swift_incoming.rs`, `tests/typescript_incoming.rs` |
 | **Environment-variable credentials** (env-var-credentials) | yes | — | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | `tests/cpp_credential_env.rs`, `tests/dart_credential_env.rs`, `tests/go_credential_env.rs`, `tests/java_credential_env.rs`, `tests/kotlin_credential_env.rs`, `tests/php_credential_env.rs`, `tests/python_credential_env.rs`, `tests/ruby_credential_env.rs`, `tests/rust_credential_env.rs`, `tests/swift_credential_env.rs`, `tests/typescript_credential_env.rs` |
 | **User-agent attribution** (user-agent-attribution) | yes | yes | yes | — | yes | yes | yes | yes | yes | yes | yes | yes | `tests/cpp_attribution.rs`, `tests/csharp_attribution.rs`, `tests/dart_attribution.rs`, `tests/java_attribution.rs`, `tests/kotlin_attribution.rs`, `tests/php_attribution.rs`, `tests/sdk_attribution.rs`, `tests/ruby_attribution.rs`, `tests/swift_attribution.rs` |
+| **Timeouts and automatic retries** (retries) | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | `tests/cpp_retries.rs`, `tests/csharp_retries.rs`, `tests/dart_retries.rs`, `tests/go_retries.rs`, `tests/java_retries.rs`, `tests/kotlin_retries.rs`, `tests/php_retries.rs`, `tests/python_retries.rs`, `tests/ruby_retries.rs`, `tests/rust_retries.rs`, `tests/swift_retries.rs`, `tests/typescript_retries.rs` |
 
 ## Feature notes
 
@@ -23,6 +24,7 @@ Capabilities verified by end-to-end acceptance tests across the twelve SDK backe
 - **Incoming webhooks** — Webhook payloads compile into decoders and constructors with strict package compilation.
 - **Environment-variable credentials** — Security schemes resolve credentials from documented environment variables at client construction.
 - **User-agent attribution** — Requests carry the `ua/v1` attribution grammar identifying the SDK, engine, and application.
+- **Timeouts and automatic retries** — Every call has a deadline; `sdk_defaults.retries` repeats failed calls that are safe to send twice, with backoff and `Retry-After`.
 
 ## Known evidence gaps
 

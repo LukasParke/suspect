@@ -9,7 +9,10 @@ import java.net.http.HttpClient as JdkClient
 import java.net.http.HttpRequest as JdkRequest
 import java.net.http.HttpResponse as JdkResponse
 import java.nio.ByteBuffer
+import java.time.DateTimeException
 import java.time.Duration
+import java.time.Instant
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
 import java.util.concurrent.CompletionStage
@@ -18,6 +21,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -72,7 +76,9 @@ public class HttpResponse(
  * before returning or throwing. No detached SDK coroutine is created.
  */
 public fun interface Transport {
-    /** Perform one exchange within the prepared limits and coroutine lifetime. */
+    /** Perform one exchange within the prepared limits and coroutine lifetime. The client
+     * repeats it when that is safe, so an implementation doesn't. A failed connection is a
+     * java.io.IOException. */
     public suspend fun execute(request: HttpRequest): HttpResponse
 }
 
@@ -109,7 +115,8 @@ public class ResponseInfo(
 /** Client runtime policy, independent of source semantics.
  * @property serverUrl Explicit HTTPS environment or loopback HTTP fixture override.
  * @property allowInsecureHttp Opt in to a plain-HTTP [serverUrl] on a non-loopback host.
- * @property timeout Total deadline, positive and at most one day.
+ * @property timeout Total deadline with retries, positive and at most one day.
+ * @property maxRetries How often a failed call is sent again when that is safe, 0 through 10; null keeps the SDK's default.
  * @property maxResponseBytes Response-body ceiling, from 1 byte through 128 MiB.
  * @property captureBytes Preview ceiling, from zero through maxResponseBytes.
  * @property maxRequestBytes Ceiling for each assembled URL and JSON request body.
@@ -139,8 +146,11 @@ public data class ClientOptions(
     public val applicationId: String? = null,
     /** Allow a plain-HTTP [serverUrl] to a non-loopback host (default false). Source-declared servers keep their scheme regardless. */
     public val allowInsecureHttp: Boolean = false,
+    /** How often a failed call is sent again when that is safe; see the guide. */
+    public val maxRetries: Int? = null,
 ) {
     init {
+        checkRetries(maxRetries)
         require(maxResponseBytes in 1..Json.MAX_BYTES && maxRequestBytes in 1..Json.MAX_BYTES) { "HTTP byte ceilings must be in 1..134217728" }
         require(captureBytes in 0..maxResponseBytes) { "captureBytes must be in 0..maxResponseBytes" }
         timeoutMillis(timeout)
@@ -151,6 +161,7 @@ public data class ClientOptions(
 
 /** Per-call runtime options; caller cancellation uses ordinary coroutine context.
  * @property timeout Override the total client deadline for this call.
+ * @property maxRetries Override the client's repetitions for this call, 0 through 10.
  */
 public data class RequestOptions(
     /** Optional total deadline override. */ public val timeout: Duration? = null,
@@ -160,8 +171,9 @@ public data class RequestOptions(
     /** Explicit source OR-security alternative. */ public val securityAlternative: Int? = null,
     /** Concrete request Content-Type for a declared media/range. */ public val requestMedia: String? = null,
     /** Select and require a successful response representation. */ public val responseMedia: String? = null,
+    /** How often a failed call is sent again when that is safe; see the guide. */ public val maxRetries: Int? = null,
 ) {
-    init { timeout?.let(::timeoutMillis) }
+    init { timeout?.let(::timeoutMillis); checkRetries(maxRetries) }
 }
 
 /** Stable SDK failure categories. Declared API failures have operation-specific types. */
@@ -240,6 +252,31 @@ internal class CallContext(private val context: CoroutineContext, timeout: Durat
     private val start = System.nanoTime()
     private val nanos = timeout.toNanos()
     var response: ResponseInfo? = null
+    /** Repetitions after the first attempt, set with the prepared request. */
+    var retries: Int = 0
+
+    /** Send until the outcome is final. No response is a failed connection. */
+    suspend fun <T> repeated(status: (T) -> Int, headers: (T) -> Map<String, List<String>>, discard: (T) -> Unit, send: suspend () -> T): T {
+        var attempt = 0
+        while (true) {
+            var failure: java.io.IOException? = null
+            val sent = try { send() } catch (error: java.io.IOException) { failure = error; null }
+            // The caller owns a response, and closes it when the deadline has passed.
+            if (failure != null) check()
+            val wait = when {
+                attempt >= retries || failure is java.net.http.HttpTimeoutException || failure is java.io.InterruptedIOException -> null
+                else -> retryDelay(attempt, sent?.let(status), sent?.let(headers))
+            }
+            if (wait == null || wait * 1000000 >= nanos - (System.nanoTime() - start)) {
+                failure?.let { throw it }
+                @Suppress("UNCHECKED_CAST")
+                return sent as T
+            }
+            sent?.let(discard)
+            attempt++
+            delay(wait)
+        }
+    }
     fun check() {
         context.ensureActive()
         if (System.nanoTime() - start >= nanos) throw SdkException(FailureKind.TIMEOUT, "the request took too long", response)
@@ -274,7 +311,7 @@ internal suspend fun <T : Any> operation(id: String, source: SourceLocation, tim
 /** JDK 21 asynchronous adapter with structured coroutine cancellation.
  *
  * Redirects, cookies, automatic credential acquisition and implicit proxies are
- * disabled. The SDK performs one exchange with no retry loop. Each body
+ * disabled. One call is one exchange; the client repeats it when that is safe. Each body
  * subscription retains at most maxResponseBytes + 1 bytes, then cancels upstream.
  */
 public class JdkTransport : StreamingTransport, AutoCloseable {
@@ -360,6 +397,21 @@ public class JdkTransport : StreamingTransport, AutoCloseable {
         }
         @Synchronized override fun onComplete() { completed.complete(BodyResult(bytes.toByteArray(), false)) }
     }
+}
+
+internal fun checkRetries(value: Int?) = require(value == null || value in 0..10) { "maxRetries must be from 0 to 10" }
+
+/** Milliseconds before the next attempt, or null when the outcome is final. */
+private fun retryDelay(attempt: Int, status: Int?, headers: Map<String, List<String>>?): Long? {
+    if (status != null && status !in setOf(408, 429, 500, 502, 503, 504)) return null
+    val stated = headers?.entries?.firstOrNull { it.key.equals("retry-after", true) }?.value?.firstOrNull()?.trim().orEmpty()
+    val wait = if (stated.isNotEmpty() && stated.all { it in '0'..'9' }) (stated.toIntOrNull() ?: Int.MAX_VALUE) * 1000L
+    else try { Duration.between(Instant.now(), DateTimeFormatter.RFC_1123_DATE_TIME.parse(stated, Instant::from)).toMillis() } catch (_: DateTimeException) { -1 }
+    // A server that asks for more than a minute gets its answer to the caller.
+    if (wait >= 0) return wait.takeIf { it <= 60_000 }
+    // Half to all of 0.5, 1, 2, 4 and then 8 seconds: clients that failed together don't come back together.
+    val limit = 500L shl minOf(attempt, 4)
+    return kotlin.random.Random.nextLong(limit / 2, limit + 1)
 }
 
 internal fun timeoutMillis(timeout: Duration): Long {
@@ -508,7 +560,7 @@ internal fun capture(response: HttpResponse, maximum: Int): ResponseInfo {
 
 internal suspend fun exchange(transport: Transport, request: HttpRequest, captureBytes: Int, control: CallContext): Pair<HttpResponse, ResponseInfo> {
     control.check()
-    val response = try { transport.execute(request) }
+    val response = try { control.repeated(HttpResponse::status, HttpResponse::headers, {}) { transport.execute(request) } }
     catch (cancelled: CancellationException) { throw cancelled }
     catch (error: Exception) {
         // A failing finally/closer must not replace caller cancellation or the SDK deadline.

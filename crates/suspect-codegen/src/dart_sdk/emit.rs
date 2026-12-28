@@ -99,7 +99,7 @@ pub(super) fn package(plan: &Plan) -> Vec<OutFile> {
         parts.push("incoming");
     }
     let mut library = format!(
-        "/// Exact native models, Future/Stream operations and portable transport.\nlibrary {name};\nimport 'dart:async' hide TimeoutException;\nimport 'dart:collection';\nimport 'dart:convert' show utf8, base64Encode;\nimport 'dart:typed_data';\n"
+        "/// Exact native models, Future/Stream operations and portable transport.\nlibrary {name};\nimport 'dart:async' hide TimeoutException;\nimport 'dart:collection';\nimport 'dart:convert' show utf8, base64Encode;\nimport 'dart:math' as _math;\nimport 'dart:typed_data';\n"
     );
     if plan.credential_env().is_some() || oauth.is_some() {
         library.push_str("import 'src/environment_stub.dart' if (dart.library.io) 'src/environment_io.dart' as _environment;\n");
@@ -255,7 +255,8 @@ The package has no dependencies. `{name}_io.dart` includes the transport for `da
             "{readme}{}{}{}",
             include_str!("README.md")
                 .replace("__PACKAGE__", name)
-                .replace("__VERSION__", version),
+                .replace("__VERSION__", version)
+                .replace("{{retries}}", &plan.retries.guide("maxRetries")),
             if plan.program.version == suspect_schema::OwnedProgram::V3_VERSION {
                 format!(
                     "\n{}",

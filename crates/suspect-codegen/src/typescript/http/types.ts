@@ -54,6 +54,10 @@ export interface ClientOptions<Auth extends object = Readonly<Record<string, Cre
     readonly maxStreamBufferBytes?: number;
     readonly maxStreamItems?: number;
     readonly maxErrorCaptureBytes?: number;
+    /** Milliseconds a call may take, with its retries and the whole body. For a stream, until it starts. Default 30,000; `null` sets no limit. */
+    readonly timeoutMs?: number | null;
+    /** How often a failed call is repeated, 0 to 10. Only calls that are safe to send twice are repeated: see "Timeouts and retries" in http.md. */
+    readonly maxRetries?: number;
     /** Full User-Agent override. `null` suppresses the automatic attribution header entirely. */
     readonly userAgent?: string | null;
     /** Replaces the SDK identity token in the automatic attribution header: `<name>` or `<name>/<version>`. */
@@ -64,6 +68,10 @@ export interface CallOptions {
     readonly signal?: AbortSignal;
     readonly server?: ServerChoice;
     readonly securityAlternative?: number;
+    /** Replaces the client's `timeoutMs` for this call. */
+    readonly timeoutMs?: number | null;
+    /** Replaces the client's `maxRetries` for this call. */
+    readonly maxRetries?: number;
 }
 /** Explicit media choice for a multi-media or wildcard request body. */
 export interface MediaBody<M extends string, T> { readonly contentType: M; readonly data: T }
@@ -100,7 +108,7 @@ export interface ApiResponse<T, S extends number = number, M extends string | nu
     readonly data: T;
 }
 /** Stable non-API failure categories. */
-export type SdkFailureKind = 'request-validation' | 'request-representation' | 'transport' | 'cancelled' | 'resource-limit' | 'unexpected-response' | 'response-decoding';
+export type SdkFailureKind = 'request-validation' | 'request-representation' | 'transport' | 'timeout' | 'cancelled' | 'resource-limit' | 'unexpected-response' | 'response-decoding';
 /** Source-linked failure created by this exact runtime instance. */
 export interface SdkError extends Error {
     readonly kind: SdkFailureKind;
@@ -250,6 +258,8 @@ export interface OperationDescriptor<I> {
     readonly responseCodecs: Readonly<Record<string, ModelCodec<unknown>>>;
     readonly objectExtras: Readonly<Record<string, string>>;
     readonly taggedBody: boolean;
+    /** Default repetitions after a failure, or `null` for an operation that must be sent once. */
+    readonly retries: number | null;
     readonly inputType?: I;
     /** ua/v1 attribution constants; `null` when generation supplied none. */
     readonly attribution: AttributionPlan | null;

@@ -4,6 +4,10 @@
 //! full test build links one executable per backend rather than one per
 //! file. Run one file with `cargo test -p suspect-codegen --test ruby <file>::`.
 
+#[path = "../support/installed.rs"]
+mod installed;
+#[path = "../support/retries.rs"]
+mod retries;
 #[path = "../ruby_attribution.rs"]
 mod ruby_attribution;
 #[path = "../ruby_compatibility_credentials.rs"]
@@ -24,6 +28,8 @@ mod ruby_oauth;
 mod ruby_pagination;
 #[path = "../ruby_readme.rs"]
 mod ruby_readme;
+#[path = "../ruby_retries.rs"]
+mod ruby_retries;
 #[path = "../ruby_schema_v2.rs"]
 mod ruby_schema_v2;
 #[path = "../ruby_schema_v3.rs"]

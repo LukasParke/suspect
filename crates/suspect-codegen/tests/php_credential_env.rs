@@ -194,12 +194,12 @@ fn installed(root: &Path, plan: &Plan) -> PathBuf {
         "install",
     );
     let installed = consumer.join("vendor/openrouter/sdk");
-    for file in &files {
-        assert_eq!(
-            fs::read(installed.join(file.path.strip_prefix("php/").unwrap())).unwrap(),
-            file.content.as_bytes()
-        );
-    }
+    crate::installed::assert_installed(
+        &installed,
+        "php/",
+        &files,
+        crate::installed::not_in_archive,
+    );
     fs::write(root.join("emitted-manifest.json"),serde_json::to_string_pretty(&files.iter().map(|file|json!({"path":file.path,"sha256":format!("{:x}",Sha256::digest(file.content.as_bytes()))})).collect::<Vec<_>>()).unwrap()).unwrap();
     run(
         suspect_codegen::toolchain::php_command()

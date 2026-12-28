@@ -190,6 +190,7 @@ pub struct SdkPlan {
     credentials: BTreeMap<String, String>,
     credential_bindings: Vec<protocol::PlannedCredential>,
     credential_env: Option<crate::credential_env::CredentialEnvPlan>,
+    retries: crate::http_protocol::RetryPlan,
     pagination: Option<http_protocol::PaginationOutcome>,
     oauth: Option<http_protocol::OAuthPlan>,
     stream_semantics: http_protocol::StreamSemanticsPlan,

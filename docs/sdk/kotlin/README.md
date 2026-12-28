@@ -257,9 +257,9 @@ Default finite policies:
 
 The JDK adapter retains at most the body ceiling plus one sentinel byte, then
 cancels oversized input. It disables redirects, cookies, implicit proxies and
-automatic credential acquisition. The SDK has no retry loop
-([ADR 0025](../../adr/0025-one-http-exchange-per-call.md)); pagination helpers are
-generated only under an `sdk_defaults` pagination policy.
+automatic credential acquisition. Automatic retries
+follow the [SDK generation guide](../../guide/sdk-generation.md#timeouts-and-retries);
+pagination helpers are generated only under an `sdk_defaults` pagination policy.
 Malformed UTF-8, duplicate JSON keys, wrong media/charset/encoding, unexpected
 statuses, invalid headers and resource failures retain classified outcomes.
 

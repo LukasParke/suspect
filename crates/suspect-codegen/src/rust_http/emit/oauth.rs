@@ -541,7 +541,7 @@ fn operation_static(
     let config = &plan.config;
     let json = &config.codecs.json_limits;
     format!(
-        "static {name}: Operation = Operation {{\n    operation_id: {operation_id:?},\n    source: {source},\n    provenance: crate::http::Provenance {{ use_site: {source}, terminal: {source} }},\n    method: \"POST\",\n    path_template: {path:?},\n    servers: &[crate::http::Server {{ source: {source}, document_base: {source}, provenance: std::option::Option::None, template: {origin:?}, name: std::option::Option::None, description: std::option::Option::None, variables: &[] }}],\n    security: crate::http::Security::NoAuth({source}),\n    parameters: &[crate::http::Parameter {{ name: \"authorization\", source: {source}, location: crate::http::ParameterLocation::Header, required: true, serialization: crate::http::Serialization::Style {{ style: crate::http::Style::Simple, explode: false, shape: crate::http::Shape::Scalar(crate::http::ScalarType::String), encoding: crate::http::PercentEncoding::None }} }}],\n    request_media: &[crate::http::Media {{ source: {source}, declared: \"application/x-www-form-urlencoded\", range: crate::http::MediaRange::Concrete(\"application\", \"x-www-form-urlencoded\"), parameters: &[], kind: crate::http::MediaKind::Form }}],\n    responses: &[],\n    accept: \"\",\n    limits: crate::http::Limits {{ request: {}, response: {}, part: {}, item: {}, chunk: {}, header: {} }},\n    json_limits: crate::JsonLimits {{ max_input_bytes: {}, max_output_bytes: {}, max_depth: {}, max_work: {}}},\n}};\n",
+        "static {name}: Operation = Operation {{\n    operation_id: {operation_id:?},\n    source: {source},\n    provenance: crate::http::Provenance {{ use_site: {source}, terminal: {source} }},\n    method: \"POST\",\n    path_template: {path:?},\n    servers: &[crate::http::Server {{ source: {source}, document_base: {source}, provenance: std::option::Option::None, template: {origin:?}, name: std::option::Option::None, description: std::option::Option::None, variables: &[] }}],\n    security: crate::http::Security::NoAuth({source}),\n    parameters: &[crate::http::Parameter {{ name: \"authorization\", source: {source}, location: crate::http::ParameterLocation::Header, required: true, serialization: crate::http::Serialization::Style {{ style: crate::http::Style::Simple, explode: false, shape: crate::http::Shape::Scalar(crate::http::ScalarType::String), encoding: crate::http::PercentEncoding::None }} }}],\n    request_media: &[crate::http::Media {{ source: {source}, declared: \"application/x-www-form-urlencoded\", range: crate::http::MediaRange::Concrete(\"application\", \"x-www-form-urlencoded\"), parameters: &[], kind: crate::http::MediaKind::Form }}],\n    responses: &[],\n    accept: \"\",\n    limits: crate::http::Limits {{ request: {}, response: {}, part: {}, item: {}, chunk: {}, header: {} }},\n    json_limits: crate::JsonLimits {{ max_input_bytes: {}, max_output_bytes: {}, max_depth: {}, max_work: {}}},\n    retries: None,\n}};\n",
         config.max_request_bytes,
         config.max_response_bytes,
         config.max_part_bytes,
@@ -1671,6 +1671,7 @@ fn discovered_form_operation(
         accept: "",
         limits: DISCOVERY_LIMITS,
         json_limits: TOKEN_JSON_LIMITS,
+        retries: None,
     }};
     std::result::Result::Ok(std::boxed::Box::leak(std::boxed::Box::new(operation)))
 }}
@@ -1764,6 +1765,7 @@ impl<S: TokenStore> TokenSessions<S> {{
             accept: "application/json",
             limits: DISCOVERY_LIMITS,
             json_limits: TOKEN_JSON_LIMITS,
+        retries: None,
         }}));
         let raw = client
             .send(operation, &[], std::option::Option::None)
@@ -2104,8 +2106,8 @@ enum ReplayEntered {
 /// one token request round — and exactly one replay of the request with the
 /// fresh token. The second response is surfaced whatever it is: a second 401
 /// reaches the caller as the declared error. The overall budget is one
-/// refresh plus one replay, never nested with other retry policies (requests
-/// are not retried today). Attaches for stream-protected requirements are
+/// refresh plus one replay, for each attempt; automatic retries never react
+/// to a 401. Attaches for stream-protected requirements are
 /// never replayed, because delivered stream data prevents a transparent
 /// restart. A refresh failure surfaces as the typed auth failure instead of a
 /// replay. The plain lifecycle keeps today's semantics: replay is this
@@ -2456,6 +2458,12 @@ pub struct ReplayTransport<T: Transport, S: TokenStore = MemoryTokenStore> {
 }
 impl<T: Transport, S: TokenStore> Transport for ReplayTransport<T, S> {
     type Body = T::Body;
+    fn delay(
+        &self,
+        duration: std::time::Duration,
+    ) -> impl std::future::Future<Output = bool> + Send {
+        self.inner.delay(duration)
+    }
     async fn send(
         &self,
         request: crate::http::Request,

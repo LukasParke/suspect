@@ -22,6 +22,8 @@ mod java_oauth;
 mod java_pagination;
 #[path = "../java_protocol.rs"]
 mod java_protocol;
+#[path = "../java_retries.rs"]
+mod java_retries;
 #[path = "../java_schema_v2.rs"]
 mod java_schema_v2;
 #[path = "../java_schema_v3.rs"]
@@ -30,3 +32,5 @@ mod java_schema_v3;
 mod java_sdk;
 #[path = "../java_stream_typed.rs"]
 mod java_stream_typed;
+#[path = "../support/retries.rs"]
+mod retries;

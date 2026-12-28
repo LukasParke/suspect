@@ -171,6 +171,7 @@ fn configured_options() -> GenerationOptions {
         sdk_defaults: Some(
             serde_json::from_value(json!({
                 "version":"v1",
+                "retries": {"max": 0},
                 "oauth":{"schemes":{"service":{
                     "client_id_env":"OAUTH_SDK_CLIENT_ID",
                     "client_secret_env":"OAUTH_SDK_CLIENT_SECRET",
@@ -189,6 +190,7 @@ fn interactive_options() -> GenerationOptions {
         sdk_defaults: Some(
             serde_json::from_value(json!({
                 "version":"v1",
+                "retries": {"max": 0},
                 "oauth":{"schemes":{"userAuth":{
                     "client_id_env":"OAUTH_SDK_CLIENT_ID",
                     "client_secret_env":"OAUTH_SDK_CLIENT_SECRET",
@@ -207,6 +209,7 @@ fn deprecated_options() -> GenerationOptions {
         sdk_defaults: Some(
             serde_json::from_value(json!({
                 "version":"v1",
+                "retries": {"max": 0},
                 "oauth":{"schemes":{"legacy":{"client_id_env":"OAUTH_SDK_CLIENT_ID"}}}
             }))
             .unwrap(),
@@ -248,6 +251,7 @@ fn discovery_options() -> GenerationOptions {
         sdk_defaults: Some(
             serde_json::from_value(json!({
                 "version":"v1",
+                "retries": {"max": 0},
                 "oauth":{"schemes":{
                     "identityOAuth":{
                         "client_id_env":"OAUTH_SDK_CLIENT_ID",
@@ -529,6 +533,7 @@ fn plan_carries_the_oauth_outcome_only_when_usable() {
             sdk_defaults: Some(
                 serde_json::from_value(json!({
                 "version":"v1",
+                "retries": {"max": 0},
                 "oauth":{"schemes":{"service":{
                     "client_id_env":"OAUTH_SDK_CLIENT_ID",
                     "client_secret_env":"OAUTH_SDK_CLIENT_SECRET",
@@ -568,6 +573,7 @@ fn plan_carries_the_oauth_outcome_only_when_usable() {
             sdk_defaults: Some(
                 serde_json::from_value(json!({
                     "version":"v1",
+                    "retries": {"max": 0},
                     "oauth":{"schemes":{"legacy":{"client_id_env":"OAUTH_SDK_CLIENT_ID"}}}
                 }))
                 .unwrap(),
@@ -1061,6 +1067,7 @@ fn code_only_options() -> GenerationOptions {
         sdk_defaults: Some(
             serde_json::from_value(json!({
                 "version":"v1",
+                "retries": {"max": 0},
                 "oauth":{"schemes":{"userOAuth":{
                     "client_id_env":"OAUTH_SDK_CODE_ID",
                     "client_secret_env":"OAUTH_SDK_CODE_SECRET"

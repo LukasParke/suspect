@@ -161,7 +161,7 @@ pub(super) fn package(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic
         "protocolProfile":plan.protocol.capabilities().adapter(),
         "compatibilityProfiles":plan.protocol.capabilities().profiles(),
         "operations":plan.operations.iter().map(|o| serde_json::json!({"document":o.source.document().to_string(),"pointer":o.source.pointer(),"operationId":o.operation_id,"method":o.method_name})).collect::<Vec<_>>(),
-        "policy":{"redirects":false,"environmentProxies":false,"netrc":false,"retries":0,"tlsVerification":true,
+        "policy":{"redirects":false,"environmentProxies":false,"netrc":false,"retries":plan.retries.max(),"tlsVerification":true,
             "maxRequestBytes":plan.config.max_request_bytes,"maxResponseBytes":plan.config.max_response_bytes,
             "maxCaptureBytes":plan.config.max_capture_bytes,"maxHeaderBytes":plan.config.max_header_bytes,
             "maxPartBytes":plan.config.max_part_bytes,"maxParts":plan.config.max_parts,
@@ -898,7 +898,7 @@ fn documentation(
         content: format!(
             "# {} C++20 SDK guide\n{}",
             plan.config.name,
-            include_str!("guide.md")
+            include_str!("guide.md").replace("{{retries}}", &plan.retries.guide("max_retries"))
         ),
     });
     if plan.credential_env().is_some() {

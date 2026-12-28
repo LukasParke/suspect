@@ -121,6 +121,8 @@ final class ResourceLimitException extends SdkException {
   const ResourceLimitException(this.resource,{this.response}); final String resource; final RawResponse? response;
   @override String toString()=>'ResourceLimitException: a size limit was reached: $resource';
 }
+/// A failure that sending the request again does not repair.
+abstract interface class _FinalFailure implements Exception {}
 final class TransportException extends SdkException {
   const TransportException({this.cause,this.response}); final Object? cause; final RawResponse? response;
   @override String toString()=>'TransportException: the request failed${cause==null?'':': ${cause.runtimeType}'}';
@@ -195,16 +197,17 @@ final class _StreamRecord {
 }
 
 abstract class _ClientBase {
-  _ClientBase(this._transport,this._credentials,this._server,this._timeout,this._maxRequestBytes,
+  _ClientBase(this._transport,this._credentials,this._server,this._timeout,this._maxRetries,this._maxRequestBytes,
       this._maxResponseBytes,this._maxCaptureBytes,this._maxHeaderBytes,this._maxStreamBufferBytes,
       String? userAgent,String? applicationId,List<int> ceilings): _userAgent=userAgent,_applicationId=applicationId {
     final values=[_maxRequestBytes,_maxResponseBytes,_maxCaptureBytes,_maxHeaderBytes,_maxStreamBufferBytes];
     for(var i=0;i<values.length;i++){if(values[i]<1||values[i]>ceilings[i]){throw const ConfigurationException('resource ceilings must be positive and may only be lowered');}}
     if(_maxCaptureBytes>_maxResponseBytes){throw const ConfigurationException('capture must fit response');}
+    final retries=_maxRetries;if(retries!=null&&(retries<0||retries>10)){throw const ConfigurationException('maxRetries must be from 0 to 10');}
     _checkTimeout(_timeout);
   }
   final HttpTransport _transport; final Credentials _credentials; final ServerSelection _server;
-  final Duration _timeout; final int _maxRequestBytes; final int _maxResponseBytes;
+  final Duration _timeout; final int? _maxRetries; final int _maxRequestBytes; final int _maxResponseBytes;
   final int _maxCaptureBytes; final int _maxHeaderBytes; final int _maxStreamBufferBytes;
   /// Full ua/v1 User-Agent override; a non-empty value wins entirely and an
   /// explicit empty string suppresses the attribution header.
@@ -260,8 +263,27 @@ abstract class _ClientBase {
     // source-declared user-agent header keeps precedence.
     final userAgent=_resolveUserAgent();
     if(userAgent!=null&&!builder.headers.containsKey('user-agent')){builder.header('user-agent',userAgent);}
-    return call.race<TransportResponse>(Future.sync(()=>_transport.send(
-        TransportRequest._(op.method,builder.url(),builder.headers,values.body?.bytes,call.token,timeout,_maxHeaderBytes,_maxResponseBytes))),late:(value)=>value.close());
+    final clock=Stopwatch()..start();
+    final allowed=op.retries==null?0:_maxRetries??op.retries!;
+    for(var attempt=0;;attempt++){
+      TransportResponse? response;Object? failure;StackTrace trace=StackTrace.empty;
+      try{
+        response=await call.race<TransportResponse>(Future.sync(()=>_transport.send(
+            TransportRequest._(op.method,builder.url(),builder.headers,values.body?.bytes,call.token,timeout,_maxHeaderBytes,_maxResponseBytes))),late:(value)=>value.close());
+      }on Exception catch(error,stack){
+        final lost=error is TransportException?error.response==null:error is! SdkException&&error is! FormatException&&error is! _FinalFailure;
+        if(call.reason!=null||!lost){rethrow;}
+        failure=error;trace=stack;
+      }
+      final wait=attempt<allowed?_retryDelay(attempt,response):null;
+      if(wait==null||wait>=timeout-clock.elapsed){
+        if(response!=null){return response;}
+        Error.throwWithStackTrace(failure!,trace);
+      }
+      if(response!=null){try{await call.race(response.close());}on Object{/* The answer isn't used. */}}
+      final waited=Completer<void>();final timer=Timer(wait,waited.complete);
+      try{await call.race(waited.future);}finally{timer.cancel();}
+    }
   }
   (_Capture,int,int,bool) _inspect(_Call call,_WireOperation op,TransportResponse response,bool stream){
     final capture=_Capture(response.status,_maxResponseBytes,_maxCaptureBytes,store:!stream);call.capture=capture;
@@ -368,6 +390,32 @@ abstract class _ClientBase {
       onCancel:() async {listenerCancelled=true;active?.stop(_Stop.cancelled);await running;});
     return controller.stream;
   }
+}
+
+/// The wait before the next attempt, or null when the outcome is final. No
+/// response is a failed connection.
+Duration? _retryDelay(int attempt,TransportResponse? response){
+  if(response!=null){
+    if(!const[408,429,500,502,503,504].contains(response.status)){return null;}
+    var stated='';
+    for(final entry in response.headers.entries){if(entry.key.toLowerCase()=='retry-after'&&entry.value.isNotEmpty){stated=entry.value.first.trim();}}
+    final wait=RegExp(r'^[0-9]+$').hasMatch(stated)?Duration(seconds:stated.length>9?999999999:int.parse(stated)):_httpDate(stated)?.difference(DateTime.now());
+    // A server that asks for more than a minute gets its answer to the caller.
+    if(wait!=null&&!wait.isNegative){return wait>const Duration(minutes:1)?null:wait;}
+  }
+  // Half to all of 0.5, 1, 2, 4 and then 8 seconds: clients that failed
+  // together don't come back together.
+  final limit=500*(1<<(attempt<4?attempt:4));
+  return Duration(milliseconds:limit~/2+_math.Random().nextInt(limit~/2+1));
+}
+/// `Sun, 06 Nov 1994 08:49:37 GMT`, the only form that servers may send.
+DateTime? _httpDate(String value){
+  final match=RegExp(r'^[A-Z][a-z]{2}, ([0-9]{2}) ([A-Z][a-z]{2}) ([0-9]{4}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) GMT$').firstMatch(value);
+  if(match==null){return null;}
+  final month=const['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].indexOf(match[2]!)+1;
+  if(month==0){return null;}
+  int part(int index)=>int.parse(match[index]!);
+  return DateTime.utc(part(3),month,part(1),part(4),part(5),part(6));
 }
 
 void _checkTimeout(Duration value){if(value<=Duration.zero||value>const Duration(days:1)){throw const ConfigurationException('timeout must be positive and at most one day');}}

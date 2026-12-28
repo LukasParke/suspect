@@ -327,7 +327,7 @@ pub(super) fn operation(plan: &HttpPlan, op: &PlannedOperation) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "/// Source-backed protocol and metadata for this operation.\npub static OPERATION:crate::http::Operation=crate::http::Operation {{operation_id:{:?},source:{},provenance:{},method:{:?},path_template:{:?},servers:&[{}],security:{},parameters:&[{}],request_media:&[{}],responses:&[{responses}],accept:{accept:?},limits:crate::http::Limits{{request:{},response:{},part:{},item:{},chunk:{},header:{}}},json_limits:crate::JsonLimits{{max_input_bytes:{},max_output_bytes:{},max_depth:{},max_work:{}}}}};\n",
+        "/// Source-backed protocol and metadata for this operation.\npub static OPERATION:crate::http::Operation=crate::http::Operation {{operation_id:{:?},source:{},provenance:{},method:{:?},path_template:{:?},servers:&[{}],security:{},parameters:&[{}],request_media:&[{}],responses:&[{responses}],accept:{accept:?},limits:crate::http::Limits{{request:{},response:{},part:{},item:{},chunk:{},header:{}}},json_limits:crate::JsonLimits{{max_input_bytes:{},max_output_bytes:{},max_depth:{},max_work:{}}},retries:{:?}}};\n",
         op.operation_id,
         source(&op.source),
         provenance(op.wire.source()),
@@ -365,7 +365,8 @@ pub(super) fn operation(plan: &HttpPlan, op: &PlannedOperation) -> String {
         j.max_input_bytes,
         j.max_output_bytes,
         j.max_depth,
-        j.max_work
+        j.max_work,
+        plan.retries.of(&op.wire),
     )
 }
 pub(super) fn part(plan: &HttpPlan, p: &PartPlan) -> String {

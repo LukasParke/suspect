@@ -5,6 +5,8 @@
 //! file. Run one file with `cargo test -p suspect-codegen --test shared <file>::`.
 
 // Support modules shared by several files of this group, loaded once.
+#[path = "../support/installed.rs"]
+mod installed;
 #[path = "../python_support/mod.rs"]
 mod python_support;
 

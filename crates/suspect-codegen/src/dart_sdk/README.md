@@ -107,11 +107,22 @@ and `id` are strings; `retry` is an exact integer. Comments/unknown fields and
 invalid id/retry fields are ignored, multiline data is combined, and absent
 envelope fields remain absent. JSON in `data` is not implicitly decoded;
 `[DONE]` has no special meaning. JSON-lines records use the exact JSON parser.
-Each item is validated independently. There is no inferred sentinel, retry,
+Each item is validated independently. There is no inferred sentinel,
 pagination loop or automatic reconnection.
 
-Always close an owned client in `finally`. The default whole-exchange timeout is
-30 seconds; pass a positive per-call `timeout` of at most one day. A completed call
+## Timeouts and retries
+
+A call may take 30 seconds, with its retries and the whole body or stream. Set
+`timeout` on the client or on a call to change that; at most one day.
+
+{{retries}}
+
+A transport sends once. A failed connection is any `Exception` that it throws,
+except a `FormatException` and the SDK's own exceptions.
+
+## Ownership
+
+Always close an owned client in `finally`. A completed call
 detaches from a reusable caller token. If importing `dart:async` unprefixed, hide
 its `TimeoutException` or qualify the SDK to distinguish the two types.
 

@@ -286,7 +286,7 @@ impl Emitter<'_> {
             "/** Immutable admitted protocol metadata. @internal */\nfinal class ProtocolData {\n",
         );
         for op in self.plan.operations() {
-            writeln!(out,"    public static function {}(): JsonValue {{\n        /** @var JsonValue|null $value */\n        static $value = null;\n        return $value ??= JsonValue::parse({});\n    }}",op.method,php_data(&op.wire.runtime_data().to_string())).unwrap();
+            writeln!(out,"    public static function {}(): JsonValue {{\n        /** @var JsonValue|null $value */\n        static $value = null;\n        return $value ??= JsonValue::parse({});\n    }}",op.method,php_data(&self.plan.retries.operation_data(&op.wire).to_string())).unwrap();
         }
         out.push_str("}\n");
         out
@@ -1025,7 +1025,18 @@ Response `ItemStream<T>` is a single-use, closable iterable. Call `close()` in `
 
 OAS 3.2 SSE items are parsed envelopes: `data` stays a string, repeated data lines join with LF, comments/unknown fields and invalid id/retry values are ignored, and UTF-8 decoding follows the SSE replacement rule. `[DONE]` has no special meaning. JSON-lines validate every record against the source `itemSchema`, including a final record without LF; a BOM or malformed JSON is rejected. Request `iterable<T>` values are consumed once and buffered under finite request/item ceilings before transport. A caller-owned producer remains the caller's responsibility.
 
-Per-call settings only lower generated ceilings. Whole-call deadlines include preparation and item consumption. Redirects, retries, cookie persistence, pagination loops, token acquisition and JSON-inside-SSE inference are never added.
+Per-call settings only lower generated ceilings. Whole-call deadlines include preparation and item consumption. Redirects, cookie persistence, pagination loops, token acquisition and JSON-inside-SSE inference are never added.
+"#);
+        guide.push_str("
+## Timeouts and retries
+
+A call may take 30 seconds, with its retries and the whole body or stream. `ClientOptions::$timeoutMilliseconds` replaces this.
+
+");
+        guide.push_str(&self.plan.retries.guide("maxRetries"));
+        guide.push_str(r#"
+
+A transport sends once. A failed connection is an `SdkError` of the kind `transport` without a response, or any other `Exception`.
 
 ## Source examples and interpretation
 

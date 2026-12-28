@@ -130,6 +130,7 @@ pub(super) fn plan(
     // Compiled OAuth lifecycle planning follows the configured policy, like
     // pagination helpers; helpers are emitted only for usable schemes, so
     // no-policy output stays byte-identical.
+    let retries = protocol::plan_retries(&contract, config.sdk_defaults.as_ref())?;
     let oauth = super::oauth::plan(&contract, &wire, config.sdk_defaults.as_ref())?;
     let oauth_emits = oauth
         .as_ref()
@@ -454,6 +455,7 @@ pub(super) fn plan(
             crate::examples::plan_protocol_examples(contract.clone(), &wire, Default::default())
         };
     Ok(HttpPlan {
+        retries,
         contract,
         operations,
         codecs,

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -148,8 +149,14 @@ type ClientOptions struct {
 	// satisfiable member in declaration order (including an anonymous member).
 	SecurityAlternative                                                 *int
 	MaxResponseBytes, MaxCaptureBytes, MaxPartBytes, MaxStreamItemBytes int
-	// Timeout includes headers, complete body reading and stream iteration.
+	// Timeout limits a whole call: its retries, the complete body and stream
+	// iteration. Zero gives every call without a context deadline 30 seconds, and
+	// a stream 30 seconds to start. A negative value sets no limit.
 	Timeout time.Duration
+	// MaxRetries is how often a failed call is repeated, up to 10. Zero uses the
+	// SDK's default and a negative value turns retries off. Only calls that are
+	// safe to send twice are repeated.
+	MaxRetries int
 	// UserAgent overrides the automatic ua/v1 attribution header. A non-nil
 	// empty string suppresses the header entirely.
 	UserAgent *string
@@ -192,7 +199,7 @@ func (c *Client) resolveUserAgent() (string, bool) {
 }
 
 func NewClient(credentials Credentials, options ClientOptions) (*Client, error) {
-	if options.ServerIndex < 0 || options.MaxResponseBytes < 0 || options.MaxCaptureBytes < 0 || options.MaxPartBytes < 0 || options.MaxStreamItemBytes < 0 || options.Timeout < 0 || options.SecurityAlternative != nil && *options.SecurityAlternative < 0 {
+	if options.ServerIndex < 0 || options.MaxResponseBytes < 0 || options.MaxCaptureBytes < 0 || options.MaxPartBytes < 0 || options.MaxStreamItemBytes < 0 || options.MaxRetries > 10 || options.SecurityAlternative != nil && *options.SecurityAlternative < 0 {
 		return nil, &SDKError{Kind: "request-representation"}
 	}
 	if options.ServerURL != "" {
@@ -314,6 +321,9 @@ type httpOperation struct {
 	Parameters                                []httpParameterPlan
 	Body                                      []httpMediaPlan
 	Responses                                 []httpResponsePlan
+	// Retries is the default number of repetitions, or nil for an operation that
+	// must be sent once.
+	Retries *int
 }
 type httpSerial struct {
 	Content, Style, Shape, Scalar, Additional, Encoding string
@@ -468,10 +478,105 @@ func httpError(kind string, op httpOperation, at HTTPSource, cause error) *SDKEr
 }
 func httpProblem(kind string) error { return &SDKError{Kind: kind} }
 func httpCause(ctx context.Context, err error) error {
+	if cause := context.Cause(ctx); cause == error(errHTTPTimeout) {
+		return errHTTPTimeout
+	}
 	if cause := ctx.Err(); cause != nil && !errors.Is(err, cause) {
 		return errors.Join(err, cause)
 	}
 	return err
+}
+
+// httpDefaultTimeout applies when neither the client nor the context has a limit.
+const httpDefaultTimeout = 30 * time.Second
+
+// httpTimeout is our own deadline, which a started stream outlives.
+type httpTimeout struct{}
+
+var errHTTPTimeout = httpTimeout{}
+
+func (httpTimeout) Error() string    { return "the call took longer than " + httpDefaultTimeout.String() }
+func (e httpTimeout) reason() string { return e.Error() }
+func (httpTimeout) Unwrap() error    { return context.DeadlineExceeded }
+
+func (c *Client) retries(op httpOperation) int {
+	if op.Retries == nil || c.options.MaxRetries < 0 {
+		return 0
+	}
+	if c.options.MaxRetries > 0 {
+		return c.options.MaxRetries
+	}
+	return *op.Retries
+}
+
+// httpRetryDelay is the wait before the next attempt. It reports false when the
+// outcome is final. A nil response is a failed connection.
+func httpRetryDelay(attempt int, response *http.Response) (time.Duration, bool) {
+	if response != nil {
+		switch response.StatusCode {
+		case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusInternalServerError,
+			http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		default:
+			return 0, false
+		}
+		stated := strings.TrimSpace(response.Header.Get("Retry-After"))
+		wait := time.Duration(-1)
+		if seconds, err := strconv.ParseUint(stated, 10, 31); err == nil {
+			wait = time.Duration(seconds) * time.Second
+		} else if at, err := http.ParseTime(stated); err == nil {
+			wait = time.Until(at)
+		}
+		// A server that asks for more than a minute gets its answer to the caller.
+		if wait > time.Minute {
+			return 0, false
+		}
+		if wait >= 0 {
+			return wait, true
+		}
+	}
+	// Half to all of 0.5, 1, 2, 4 and then 8 seconds: clients that failed
+	// together don't come back together.
+	limit := min(8*time.Second, 500*time.Millisecond<<attempt)
+	return limit/2 + rand.N(limit/2+1), true
+}
+
+// send repeats the request while that is safe and likely to help.
+func (c *Client) send(ctx context.Context, op httpOperation, request *http.Request, body httpBody) (*http.Response, error) {
+	for attempt := 0; ; attempt++ {
+		response, err := c.transport.Do(request)
+		if ctx.Err() != nil || attempt >= c.retries(op) || err == nil && response == nil {
+			return response, err
+		}
+		// Asking again does not help when the credentials could not be renewed.
+		var final interface{ finalFailure() }
+		if errors.As(err, &final) {
+			return response, err
+		}
+		answer := response
+		if err != nil {
+			answer = nil
+		}
+		wait, again := httpRetryDelay(attempt, answer)
+		if deadline, limited := ctx.Deadline(); !again || limited && time.Until(deadline) <= wait {
+			return response, err
+		}
+		if response != nil && response.Body != nil {
+			// A short rest lets the connection serve the next attempt.
+			_, _ = io.CopyN(io.Discard, response.Body, 4096)
+			_ = response.Body.Close()
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+		request = request.Clone(ctx)
+		if body.present {
+			request.Body = io.NopCloser(bytes.NewReader(body.data))
+		}
+	}
 }
 
 // An owned body has one close/cancel owner. Context cancellation interrupts both
@@ -737,10 +842,17 @@ func (c *Client) exchange(ctx context.Context, op httpOperation, parameters []ht
 		return nil, httpError("request-validation", op, op.Source, nil)
 	}
 	var cancel context.CancelFunc
+	started := func() {}
 	if c.options.Timeout > 0 {
 		ctx, cancel = context.WithTimeout(ctx, c.options.Timeout)
-	} else {
+	} else if _, limited := ctx.Deadline(); limited || c.options.Timeout < 0 {
 		ctx, cancel = context.WithCancel(ctx)
+	} else {
+		var stop context.CancelCauseFunc
+		ctx, stop = context.WithCancelCause(ctx)
+		timer := time.AfterFunc(httpDefaultTimeout, func() { stop(errHTTPTimeout) })
+		started = func() { timer.Stop() }
+		cancel = func() { timer.Stop(); stop(nil) }
 	}
 	handed := false
 	defer func() {
@@ -831,7 +943,7 @@ func (c *Client) exchange(ctx context.Context, op httpOperation, parameters []ht
 	if len(request.URL.String())+httpHeaderBytes(request.Header) > op.MaxRequest {
 		return nil, httpError("resource-limit", op, op.Source, nil)
 	}
-	response, e := c.transport.Do(request)
+	response, e := c.send(ctx, op, request, body)
 	e = httpCause(ctx, e)
 	if e != nil {
 		if response != nil && response.Body != nil {
@@ -855,6 +967,7 @@ func (c *Client) exchange(ctx context.Context, op httpOperation, parameters []ht
 	selectionErr := raw.selectResponse(op)
 	if selectionErr == nil && !raw.forbidden && raw.media >= 0 && op.Responses[raw.response].Media[raw.media].Kind == "stream" {
 		complete = true
+		started()
 		return raw, nil
 	}
 	if raw.forbidden {

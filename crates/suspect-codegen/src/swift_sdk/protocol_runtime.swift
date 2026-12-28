@@ -397,7 +397,8 @@ extension HTTPBuild {
         let clientLimit = options.maxResponseBytes ?? maxResponse
         let limit = request.maxResponseBytes ?? clientLimit
         guard timeout.isFinite, timeout > 0, timeout <= 86_400, clientLimit > 0, clientLimit <= maxResponse,
-              limit > 0, limit <= clientLimit, (body?.bytes.count ?? 0) <= maxRequest else { throw JsonError(.resourceLimit, "invalid timeout or byte ceiling") }
+              limit > 0, limit <= clientLimit, (body?.bytes.count ?? 0) <= maxRequest,
+              (0...10).contains(request.maxRetries ?? 0), (0...10).contains(options.maxRetries ?? 0) else { throw JsonError(.resourceLimit, "invalid timeout, byte ceiling or maxRetries") }
         var text = HTTPWireBuffer(limit: maxRequest)
         try text.append(server.trimmingSuffixSlash); try text.append(path)
         for (index, pair) in query.enumerated() { try text.append(index == 0 ? "?" : "&"); try text.append(pair) }

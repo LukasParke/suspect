@@ -27,6 +27,36 @@ function limitsFor(descriptor: OperationDescriptor<unknown>, client: TransportOp
     };
 }
 
+const MAX_TIMER = 2 ** 31 - 1;
+function timeoutFor(descriptor: OperationDescriptor<unknown>, client: TransportOptions<object>, call: CallOptions): number | null {
+    const value = call.timeoutMs === undefined ? client.timeoutMs === undefined ? 30_000 : client.timeoutMs : call.timeoutMs;
+    if (value === null || Number.isSafeInteger(value) && value > 0 && value <= MAX_TIMER) return value;
+    throw new RuntimeError('request-representation', `timeoutMs must be null or a whole number from 1 to ${MAX_TIMER}`, descriptor.source, descriptor.source);
+}
+function retriesFor(descriptor: OperationDescriptor<unknown>, client: TransportOptions<object>, call: CallOptions): number {
+    const chosen = call.maxRetries ?? client.maxRetries;
+    if (chosen !== undefined && !(Number.isInteger(chosen) && chosen >= 0 && chosen <= 10)) {
+        throw new RuntimeError('request-representation', 'maxRetries must be a whole number from 0 to 10', descriptor.source, descriptor.source);
+    }
+    return descriptor.retries === null ? 0 : chosen ?? descriptor.retries;
+}
+const TEMPORARY: ReadonlySet<number> = new Set([408, 429, 500, 502, 503, 504]);
+/** Milliseconds until the next attempt, or undefined when the outcome is final. */
+function retryDelay(attempt: number, response: Response | undefined): number | undefined {
+    if (response !== undefined) {
+        if (!TEMPORARY.has(response.status)) return undefined;
+        const stated = response.headers.get('retry-after')?.trim();
+        if (stated) {
+            const wait = /^[0-9]+$/.test(stated) ? Number(stated) * 1000 : Date.parse(stated) - Date.now();
+            // A server that asks for more than a minute gets its answer to the caller.
+            if (wait > 60_000) return undefined;
+            if (wait >= 0) return wait;
+        }
+    }
+    // Half to all of 0.5, 1, 2, 4 and then 8 seconds: clients that failed together don't come back together.
+    return Math.min(8000, 500 * 2 ** attempt) * (0.5 + Math.random() / 2);
+}
+
 /** Runtime-discovered language version, degrading to `unknown` without omission. */
 function languageVersion(): string {
     const globalProcess = (globalThis as { process?: { versions?: { node?: string } } }).process;
@@ -103,13 +133,16 @@ function decodeBody(bytes: Uint8Array, media: MediaPlan, contentType: string, de
     } catch (error) { throw responseFailure(error, descriptor.source, source); }
 }
 
-/** Executes one source-planned exchange with pull-driven streaming and no retries. */
+/** Executes one source-planned exchange with pull-driven streaming. Only an operation that is safe to send twice is repeated. */
 export async function executeOperation<I, S>(descriptor: OperationDescriptor<I>, input: I, client: TransportOptions<object> = {}, call: CallOptions = {}): Promise<S> {
     const control = new Control(descriptor.source, call.signal);
     let response: Response | undefined;
     let streamOwnsControl = false;
     try {
         control.check();
+        const retries = retriesFor(descriptor, client, call);
+        const timeout = timeoutFor(descriptor, client, call);
+        if (timeout !== null) control.limit(timeout);
         let data: Record<string, unknown>;
         try {
             data = objectData(input);
@@ -204,18 +237,31 @@ export async function executeOperation<I, S>(descriptor: OperationDescriptor<I>,
                 for (const [name, value] of headers) if (request.headers.get(name) !== value) throw new TypeError(`native Fetch cannot send declared header ${name}`);
             } catch (error) { throw new RuntimeError('request-representation', 'native Fetch cannot represent this URL, method, body or header; use a capable explicit transport', descriptor.source, descriptor.source, error); }
         }
-        try {
-            const pending = transport(target, init);
-            // A caller transport may ignore AbortSignal and resolve after the
-            // public call rejects. Its body must still be cancelled.
-            void pending.then(late => { if (control.signal.aborted) cancelBody(late, control.signal.reason); }, () => {});
-            response = await control.race(pending);
-        } catch (error) {
-            if (isSdkError(error)) throw error;
+        for (let attempt = 0; ; attempt++) {
+            let failure: RuntimeError | undefined, final = false;
+            try {
+                const pending = transport(target, attempt === 0 ? init : { ...init, headers: new Headers(headers) });
+                // A caller transport may ignore AbortSignal and resolve after the
+                // public call rejects. Its body must still be cancelled.
+                void pending.then(late => { if (control.signal.aborted) cancelBody(late, control.signal.reason); }, () => {});
+                response = await control.race(pending);
+            } catch (error) {
+                if (isSdkError(error)) throw error;
+                control.check();
+                // Asking again does not help when the credentials could not be renewed.
+                final = typeof error === 'object' && error !== null && 'suspectAuthError' in error;
+                failure = new RuntimeError('transport', 'the request failed', descriptor.source, descriptor.source, error);
+            }
             control.check();
-            throw new RuntimeError('transport', 'the request failed', descriptor.source, descriptor.source, error);
+            const delay = attempt < retries && !final ? retryDelay(attempt, response) : undefined;
+            if (delay === undefined || !control.allows(delay)) {
+                if (failure !== undefined) throw failure;
+                break;
+            }
+            if (response !== undefined) { cancelBody(response); response = undefined; }
+            await control.wait(delay);
         }
-        control.check();
+        if (response === undefined) throw new RuntimeError('transport', 'the transport returned no response', descriptor.source, descriptor.source);
         const selected = selectResponse(descriptor.wire, response.status);
         const source = selected?.source.terminal.source ?? descriptor.source;
         const suppressed = forbiddenBody(descriptor.wire.method, response.status);
@@ -251,6 +297,7 @@ export async function executeOperation<I, S>(descriptor: OperationDescriptor<I>,
         else if (media?.representation.kind === 'stream') {
             responseData = streamItems(response, media.representation.stream, descriptor,
                 { ...limits, response: Math.min(limits.response, selected.max_body_bytes) }, control);
+            control.untimed();
             streamOwnsControl = true;
         } else {
             const bytes = await new BodyReader(response, control, source, Math.min(limits.response, selected.max_body_bytes,

@@ -96,7 +96,7 @@ pub(super) fn client(plan: &SdkPlan) -> String {
         }
         out.push_str("        return result\n");
     }
-    out.push_str("    }\n}\n\n/// Immutable Sendable client. Each call performs one source-selected request.\npublic struct Client: Sendable {\n    let credentials: Credentials\n    let transport: any HTTPTransport\n    let options: ClientOptions\n");
+    out.push_str("    }\n}\n\n/// Immutable Sendable client. Failed calls are repeated when that is safe; see `ClientOptions.maxRetries`.\npublic struct Client: Sendable {\n    let credentials: Credentials\n    let transport: any HTTPTransport\n    let options: ClientOptions\n");
     if plan.credential_env.is_some() {
         out.push_str("    /// Explicit credentials are authoritative as a whole; missing or empty members are not filled from the environment.\n    public init(credentials: Credentials, transport: any HTTPTransport = URLSessionTransport(), options: ClientOptions = .init()) {\n        self.credentials = credentials; self.transport = transport; self.options = options\n    }\n    /// Snapshots the configured process environment once, at client creation.\n    public init(transport: any HTTPTransport = URLSessionTransport(), options: ClientOptions = .init()) {\n        self = Self.fromEnvironment(transport: transport, options: options)\n    }\n");
         environment_factory(&mut out, plan);
@@ -113,10 +113,10 @@ pub(super) fn client(plan: &SdkPlan) -> String {
         plan.config.max_stream_item_bytes,
         plan.config.max_stream_buffer_bytes
     );
-    out.push_str(r#"    func send(_ request: HTTPRequest, source: SourceLocation) async throws -> HTTPResponse {
+    out.push_str(r#"    func send(_ request: HTTPRequest, source: SourceLocation, retries: Int? = nil) async throws -> HTTPResponse {
         do {
             try Task.checkCancellation()
-            let response = try await transport.send(request)
+            let response = try await HTTPRetry.repeated(request, retries: retries, status: { $0.status }, headers: { $0.headers }, discard: { _ in }, send: transport.send)
             try Task.checkCancellation()
             guard response.body.count <= request.maxResponseBytes else { throw TransportError.responseTooLarge(limit: request.maxResponseBytes) }
             try HTTPBuild.checkHeaders(response.headers)
@@ -124,10 +124,12 @@ pub(super) fn client(plan: &SdkPlan) -> String {
             return response
         } catch { throw transportFailure(error, source: source) }
     }
-    func open(_ request: HTTPRequest, source: SourceLocation) async throws -> HTTPStreamResponse {
+    func open(_ request: HTTPRequest, source: SourceLocation, retries: Int? = nil) async throws -> HTTPStreamResponse {
         do {
             try Task.checkCancellation()
-            let response = try await transport.open(request, maxBufferedBytes: Self.maxStreamBufferBytes)
+            let response = try await HTTPRetry.repeated(request, retries: retries, status: { $0.status }, headers: { $0.headers }, discard: { $0.close() }) {
+                try await transport.open($0, maxBufferedBytes: Self.maxStreamBufferBytes)
+            }
             do {
                 try Task.checkCancellation()
                 try HTTPBuild.checkHeaders(response.headers)
@@ -155,6 +157,13 @@ pub(super) fn client(plan: &SdkPlan) -> String {
 }
 "#);
     out
+}
+
+/// The `retries` argument of an operation that is safe to send twice.
+pub(super) fn retries(plan: &SdkPlan, op: &super::PlannedOperation) -> String {
+    plan.retries.of(&op.wire).map_or_else(String::new, |max| {
+        format!(", retries: requestOptions.maxRetries ?? options.maxRetries ?? {max}")
+    })
 }
 
 fn environment_factory(out: &mut String, plan: &SdkPlan) {
@@ -813,15 +822,17 @@ fn response_decode(out: &mut String, op: &PlannedOperation, plan: &SdkPlan) {
     if streaming {
         let _ = writeln!(
             out,
-            "        let stream = try await open(request, source: {})\n        {} response = HTTPResponse(status: stream.status, headers: stream.headers, body: Data())",
+            "        let stream = try await open(request, source: {}{})\n        {} response = HTTPResponse(status: stream.status, headers: stream.headers, body: Data())",
             source(&op.source),
+            retries(plan, op),
             if mutable { "var" } else { "let" }
         );
     } else {
         let _ = writeln!(
             out,
-            "        let response = try await send(request, source: {})",
-            source(&op.source)
+            "        let response = try await send(request, source: {}{})",
+            source(&op.source),
+            retries(plan, op)
         );
     }
     let _ = writeln!(

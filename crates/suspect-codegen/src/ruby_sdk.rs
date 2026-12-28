@@ -201,6 +201,7 @@ pub struct SdkPlan {
     protocol: http_protocol::ProtocolPlan,
     records: Vec<NativeRecord>,
     credential_env: Option<credential_env::CredentialEnvPlan>,
+    retries: http_protocol::RetryPlan,
     /// Compiled pagination selection over the admitted protocol plan, when a
     /// policy is configured and at least one operation is emittable.
     pagination: Option<pagination::PaginationPlan>,
@@ -635,6 +636,7 @@ pub fn plan_sdk(
     // pagination helpers; the module is emitted only for usable schemes, so
     // no-policy output stays byte-identical.
     let oauth = oauth::plan(&contract, &wire, config.sdk_defaults.as_ref())?;
+    let retries = http_protocol::plan_retries(&contract, config.sdk_defaults.as_ref())?;
     // Compiled typed-stream semantics are infallible and unconditional: they
     // record the declared event kinds, payload codecs, sentinel and completion
     // policies for every operation stream media. Emission stays conditional on
@@ -711,6 +713,7 @@ pub fn plan_sdk(
         pagination,
         stream_events,
         oauth,
+        retries,
         incoming: incoming_emission,
     })
 }

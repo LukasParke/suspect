@@ -72,8 +72,8 @@ const OPTIONS: &[(&str, &str, &str, &str)] = &[
     (
         "python-http",
         ".py",
-        "allow_insecure_http: bool = False) -> None:",
-        "allow_insecure_http: bool = True) -> None:",
+        "allow_insecure_http: bool = False, max_retries: int | None = None) -> None:",
+        "allow_insecure_http: bool = True, max_retries: int | None = None) -> None:",
     ),
     (
         "python-http",

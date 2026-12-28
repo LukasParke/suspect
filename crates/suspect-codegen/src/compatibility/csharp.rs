@@ -513,15 +513,26 @@ fn operation(plan: &SdkPlan, operation: &PlannedOperation) -> NativeOperation {
             json!({"kind":"default-value"}),
         )
     };
+    // `XInput? input = null` when nothing in it is required, as the client declares it.
+    let input_parameter = if operation.has_no_input_overload() {
+        parameter(
+            "input",
+            nullable(named(&input)),
+            false,
+            json!({"kind":"literal","value":null}),
+        )
+    } else {
+        parameter("input", named(&input), true, Value::Null)
+    };
     let mut overloads = vec![
         json!({"name":operation.method_name,"access":"public","static":false,
-        "parameters":[parameter("input",named(&input),true,Value::Null),
+        "parameters":[input_parameter,
             parameter("requestOptions",nullable(named(qualified(namespace,"RequestOptions"))),false,json!({"kind":"literal","value":null})),cancellation()],
         "returns":{"kind":"generic","name":"System.Threading.Tasks.Task","arguments":[named(&result)]}}),
     ];
     if operation.has_no_input_overload() {
         overloads.push(json!({"name":operation.method_name,"access":"public","static":false,
-            "parameters":[cancellation()],"omittedInputs":"absent",
+            "parameters":[parameter("cancellationToken",token.clone(),true,Value::Null)],"omittedInputs":"absent",
             "returns":{"kind":"generic","name":"System.Threading.Tasks.Task","arguments":[named(&result)]}}));
     }
     let parameters = operation

@@ -107,6 +107,8 @@ media, malformed responses, transport failures and response limits become
 `SdkError`; input codec errors can propagate directly. Ordinary HTTP error
 formatting hides captures and causes; explicit attributes retain diagnostics.
 
+Automatic retries belong to the client, not to its transport
+([SDK generation guide](../../guide/sdk-generation.md#timeouts-and-retries)).
 The default raw httpx transports ignore environment proxies and add no retries,
 redirect handling, cookie persistence or decompression. Custom transports own
 their policy. SDK-created transports close on client/context-manager exit;

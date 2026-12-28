@@ -55,7 +55,14 @@ Messages do not print credentials or raw response bodies.
 incorrect use throws `std::bad_variant_access`. Standard allocation failures use
 `std::bad_alloc`. Internal unwinding requires C++ exceptions to be enabled.
 
-## Timeout, cancellation and transport ownership
+## Timeouts and retries
+
+A call may take 30 seconds, with its retries and the whole body or stream.
+`ClientOptions::timeout` replaces this.
+
+{{retries}}
+
+## Cancellation and transport ownership
 
 `ClientOptions` and `CallOptions` set positive timeouts and lower byte ceilings.
 Per-call timeouts can only lower the client timeout; the maximum is one day.
@@ -75,7 +82,7 @@ The linked libcurl must be at least 7.85 with TLS, asynchronous DNS and thread-s
 initialization. The loop polls at most every 25ms and closes native I/O on every
 exit. Cancellation cannot preempt arbitrary code inside a user-provided adapter.
 
-Redirect following, automatic replay/retries, cookie storage, netrc, environment
+Redirect following, cookie storage, netrc, environment
 proxies, referer generation and content decompression are disabled. No credential
 is discovered from the environment. HTTP/HTTPS server selection and overrides are
 explicit. Source path/query serializers use exact RFC3986 escapes; server paths

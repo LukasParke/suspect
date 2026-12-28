@@ -1825,8 +1825,8 @@ const REPLAY_PLAIN: &str = r#"
 /// 401s share one token request round — and exactly one replay of the request
 /// with the fresh token. The second response is surfaced whatever it is: a
 /// second 401 reaches the caller as the declared error. The overall budget is
-/// one refresh plus one replay, never nested with other retry policies
-/// (requests are not retried today). Attaches for stream-protected
+/// one refresh plus one replay, for each attempt; automatic retries never
+/// react to a 401. Attaches for stream-protected
 /// requirements are never replayed, because delivered stream data prevents a transparent restart.
 /// A refresh failure surfaces as the typed `AuthError`
 /// instead of a replay. The plain provider keeps today's semantics: replay is
@@ -2023,8 +2023,8 @@ const REPLAY_DISCOVERY: &str = r#"
 /// 401s share one token request round — and exactly one replay of the request
 /// with the fresh token. The second response is surfaced whatever it is: a
 /// second 401 reaches the caller as the declared error. The overall budget is
-/// one refresh plus one replay, never nested with other retry policies
-/// (requests are not retried today). Attaches for stream-protected
+/// one refresh plus one replay, for each attempt; automatic retries never
+/// react to a 401. Attaches for stream-protected
 /// requirements are never replayed, because delivered stream data prevents a transparent restart.
 /// A refresh failure surfaces as the typed `AuthError`
 /// instead of a replay. The plain provider keeps today's semantics: replay is

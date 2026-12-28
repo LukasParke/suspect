@@ -80,7 +80,6 @@ index. Git preserves the history; gaps in numbers are expected.
 
 ### Generated clients, packaging, and testing
 
-- [0025](0025-one-http-exchange-per-call.md) — Generated clients make exactly one HTTP exchange per call
 - [0026](0026-environment-credentials-are-opt-in.md) — Environment credentials are opt-in, names-only and bound at client creation
 - [0027](0027-deprecated-oauth-flows-are-not-executed.md) — OAuth implicit and password flows are described, never executed
 - [0028](0028-ua-v1-attribution.md) — Every request carries a versioned `ua/v1` attribution User-Agent
@@ -104,3 +103,4 @@ index. Git preserves the history; gaps in numbers are expected.
 - [0043](0043-objects-in-all-of-become-one-object.md) — An `allOf` that describes one object becomes that object before generation
 - [0044](0044-plain-http-overrides-follow-the-source.md) — A client accepts a plain-HTTP address when the source declares one
 - [0045](0045-limits-follow-the-body.md) — Work limits follow from the size of a body
+- [0046](0046-clients-repeat-only-what-is-safe.md) — Generated clients repeat only what is safe to send twice

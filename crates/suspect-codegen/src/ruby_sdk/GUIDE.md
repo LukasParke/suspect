@@ -16,7 +16,7 @@ scheme, permissions and authorization/discovery metadata. `url_base` is
 `effective-server`; `server_url` retains the complete selected server URL,
 including its trailing slash. Endpoint strings retain their source spelling.
 No token type, login,
-discovery, refresh or retry operation is inferred.
+discovery or refresh operation is inferred.
 
 Security alternatives are explicit indices when there is more than one choice.
 All schemes in the chosen alternative apply conjunctively; `{}` is anonymous and
@@ -85,14 +85,21 @@ are `RequestError`, `ResponseError`, `TransportError`, `TimeoutError`,
 `CancelledError` and `ResourceLimitError`. Causes retain native hook/codec errors.
 Messages and inspect hide credentials and payloads; bounded captures are explicit.
 
-The default total deadline is 30 seconds. It includes encoding, HTTP consumption
-and decoding; operations accept `timeout:` and `cancellation:`. Request/response,
+The default total deadline is 30 seconds. It includes encoding, retries, HTTP
+consumption and decoding; the client and operations accept `timeout:`, and
+operations accept `cancellation:`.
+
+{{retries}}
+
+Request/response,
 part/item, framing/header, URL, count, JSON, conversion and schema/equality work
 ceilings are finite. Logical trials share budgets and cannot hide incomplete
 evaluation. `JsonNumber` preserves exact decimal tokens with symbolic exponents;
 `to_i(max_digits:)` is bounded and `to_f` is explicitly lossy.
 
-The injectable transport is `exchange(request:, context:) { |response| ... }`.
+The injectable transport is `exchange(request:, context:) { |response| ... }`. It
+sends once. A failed connection is an `IOError`, `SocketError`, `SystemCallError`
+or `OpenSSL::SSL::SSLError`; the client repeats those when that is safe.
 Client consumes and closes each yielded response. Injected transports are
 borrowed; client-owned adapters close on `Client.open` exit. Net::HTTP uses one
 connection per exchange, verifies TLS, preserves method spelling and disables

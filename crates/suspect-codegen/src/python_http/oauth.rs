@@ -1937,8 +1937,8 @@ class _ReplayingCredential:
     coordinated refresh — concurrent 401s share one token request round — and
     exactly one replay of the request with the fresh token. The second
     response is surfaced whatever it is. The overall budget is one refresh
-    plus one replay, never nested with other retry policies (requests are not
-    retried today). Attaches for stream-protected requirements are never
+    plus one replay, for each attempt; automatic retries never react to a
+    401. Attaches for stream-protected requirements are never
     replayed, because delivered stream data prevents a transparent restart;
     a refresh failure surfaces as the typed :class:`AuthError` instead of a
     replay.

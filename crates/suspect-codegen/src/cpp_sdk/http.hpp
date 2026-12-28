@@ -88,7 +88,8 @@ struct HttpExchange {
     void close() noexcept { if (body) body->close(); body.reset(); }
 };
 /** An adapter owns I/O until send returns or the returned response body closes.
- * Implementations honor deadlines/stop, streaming caps and one-attempt policy.
+ * Implementations honor deadlines/stop, streaming caps and one-attempt policy;
+ * the client repeats a Network or Tls failure without a response when that is safe.
  * The default open() adapts a bounded legacy send(); libcurl overrides it. */
 class Transport {
 public:
@@ -137,7 +138,11 @@ struct ClientOptions {
     std::size_t server_index = 0;
     std::map<std::string, std::string, std::less<>> server_variables;
     Presence<std::size_t> security_alternative;
-    std::chrono::milliseconds timeout{60'000};
+    /** Deadline of a whole call with its retries, and of a stream. */
+    std::chrono::milliseconds timeout{30'000};
+    /** How often a failed call is sent again when that is safe, 0 through 10;
+     * absent keeps the SDK's default. See the guide. */
+    Presence<unsigned> max_retries;
     std::size_t max_request_bytes = @REQUEST_BYTES@;
     std::size_t max_response_bytes = @RESPONSE_BYTES@;
     std::size_t max_capture_bytes = @CAPTURE_BYTES@;
@@ -156,6 +161,7 @@ struct ClientOptions {
 struct CallOptions {
     std::stop_token stop;
     Presence<std::chrono::milliseconds> timeout;
+    Presence<unsigned> max_retries;
     Presence<std::size_t> max_request_bytes, max_response_bytes, max_capture_bytes, max_header_bytes;
     Presence<std::size_t> max_part_bytes, max_parts, max_stream_item_bytes, max_stream_buffer_bytes;
     Presence<std::size_t> server_index;

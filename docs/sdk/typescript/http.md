@@ -93,7 +93,8 @@ including OpenRouter's `/api/v1`, is preserved.
 Path serialization follows RFC 3986, including encoding `!'()*`. Dot segments,
 malformed UTF-16 and values subject to unsafe URL normalization fail before a
 request. Calls use injected fetch, explicit caller cancellation,
-`redirect: 'error'`, `credentials: 'omit'` and no retries. Schema defaults do
+`redirect: 'error'` and `credentials: 'omit'`. `timeoutMs` and `maxRetries` follow the
+[SDK generation guide](../../guide/sdk-generation.md#timeouts-and-retries). Schema defaults do
 not populate missing input; codecs retain exact decimal/integer semantics.
 
 The default response cap is 8 MiB. A caller can lower the generated cap but
@@ -121,7 +122,7 @@ from the same plan; `http-manifest.json` records exact selected source identitie
 Native recording-server tests cover each declared status of these three
 operations, two-origin redirect rejection, pre/header/body abort, stalled and
 rejected streams, lying Content-Length, split UTF-8, truncation, caps, exact
-request bytes, no retries and error mutation/forgery. Installed tarball consumers
+request bytes, no retries without `sdk_defaults` and error mutation/forgery. Installed tarball consumers
 make a real localhost credits request and compile/execute the generated README
 helper while retaining exact decimals.
 

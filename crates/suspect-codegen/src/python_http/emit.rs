@@ -347,7 +347,7 @@ pub(super) fn operation_binding(
 ) -> Value {
     let module = format!("{}.operations", package.import_name);
     json!({
-        "operationId":op.operation_id,"method":op.snake_name,"httpMethod":op.wire.method().as_str(),"path":op.wire.path(),
+        "operationId":op.operation_id,"retries":plan.retries.of(&op.wire),"method":op.snake_name,"httpMethod":op.wire.method().as_str(),"path":op.wire.path(),
         "source":source(&op.source),"provenance":op.wire.source(),"description":op.description(),
         "success":op.success_type,"asyncSuccess":op.async_success_type,"apiError":op.error_type,"asyncApiError":op.async_error_type,"resultModule":module,
         "servers":op.wire.servers(),"security":op.wire.security(),

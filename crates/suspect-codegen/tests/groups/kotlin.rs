@@ -29,6 +29,8 @@ mod kotlin_pagination;
 mod kotlin_protocol;
 #[path = "../kotlin_protocol_documents.rs"]
 mod kotlin_protocol_documents;
+#[path = "../kotlin_retries.rs"]
+mod kotlin_retries;
 #[path = "../kotlin_sdk.rs"]
 mod kotlin_sdk;
 #[path = "../kotlin_stream_typed.rs"]
@@ -41,3 +43,5 @@ mod kotlin_validation_resource_integration;
 mod kotlin_validation_v2;
 #[path = "../kotlin_validation_v3.rs"]
 mod kotlin_validation_v3;
+#[path = "../support/retries.rs"]
+mod retries;

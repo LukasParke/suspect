@@ -11,11 +11,13 @@ public final class RequestOptions {
     final Integer serverIndex, securityAlternative;
     final Map<String,String> variables;
     final Duration timeout;
+    final Integer maxRetries;
     private RequestOptions(Builder b) {
         server=b.server;documentUrl=b.documentUrl;serverName=b.serverName;accept=b.accept;serverIndex=b.serverIndex;
-        securityAlternative=b.securityAlternative;variables=Map.copyOf(b.variables);timeout=b.timeout;
+        securityAlternative=b.securityAlternative;variables=Map.copyOf(b.variables);timeout=b.timeout;maxRetries=b.maxRetries;
         if(serverIndex!=null&&serverIndex<0||securityAlternative!=null&&securityAlternative<0||serverIndex!=null&&serverName!=null)throw new IllegalArgumentException("invalid source choice");
         if(timeout!=null&&(timeout.isZero()||timeout.isNegative()||timeout.compareTo(Duration.ofDays(1))>0))throw new IllegalArgumentException("invalid deadline");
+        if(maxRetries!=null&&(maxRetries<0||maxRetries>10))throw new IllegalArgumentException("maxRetries must be from 0 to 10");
         if(accept!=null)HttpWire.headerValue(accept);
     }
     /** Source defaults with no per-call override. @return defaults */
@@ -24,7 +26,7 @@ public final class RequestOptions {
     public static Builder builder(){return new Builder();}
     /** Mutable construction of an immutable request policy. */
     public static final class Builder {
-        private URI server,documentUrl;private String serverName,accept;private Integer serverIndex,securityAlternative;private Duration timeout;
+        private URI server,documentUrl;private String serverName,accept;private Integer serverIndex,securityAlternative,maxRetries;private Duration timeout;
         private final Map<String,String> variables=new LinkedHashMap<>();
         private Builder(){}
         /** Explicit absolute server override. @param value URI @return builder */
@@ -41,6 +43,8 @@ public final class RequestOptions {
         public Builder securityAlternative(int value){securityAlternative=value;return this;}
         /** Whole-call/stream deadline override. @param value duration @return builder */
         public Builder timeout(Duration value){timeout=Objects.requireNonNull(value);return this;}
+        /** How often a failed call is sent again when that is safe; see the README. @param value 0 through 10 @return builder */
+        public Builder maxRetries(int value){maxRetries=value;return this;}
         /** Explicit Accept negotiation value. @param value header @return builder */
         public Builder accept(String value){accept=Objects.requireNonNull(value);return this;}
         /** Validate and snapshot. @return policy */

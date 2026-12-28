@@ -53,7 +53,9 @@ emit_http(&HttpPlan, &PackageConfig) -> Result<Vec<OutFile>, Vec<String>>
   fields use the planned `Optional`, `Nullable` and `Presence` distinctions.
 - Success is typed per exact declared status; errors are typed per declared
   error status (`<Op>ApiError`) plus transport-level failures.
-- The SDK installs no retry policy. Standard net/http connection recovery
+- `ClientOptions.MaxRetries` sets how often a failed call is repeated
+  ([SDK generation guide](../../guide/sdk-generation.md#timeouts-and-retries)).
+  Standard net/http connection recovery
   remains transport policy; generated requests clear `GetBody`, so request
   bodies have no replay factory.
 - The default transport suppresses ambient proxy environment variables and

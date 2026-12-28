@@ -1,5 +1,5 @@
 {
-  "java/README.md": "b17f74e9104ae538a09a44286dc7d02bebe4679aa3ae628718f5bf98f9ab0650",
+  "java/README.md": "15f9e0c3ce141623ed980bfce9f6efbfee7bc4b574406405f552068058b29452",
   "java/doc-coverage.json": "50e333019c5e2fdaea7fa070eecf628c39ab753ae02d2c34935a0502249013d2",
   "java/docs/api.md": "afb8c35cae0466c53b35d6122a50cec5a18db563a7737c4e2fd45a8b05f3766b",
   "java/docs/examples.md": "31cf6dae5cdbd3ad1adb0934cd9ca047aa23a0f24e246261660164d67d87e065",
@@ -18,7 +18,7 @@
   "java/src/main/java/example/credentialenv/EventStream.java": "95e55d80062f10ad5d0c47dbb59eeb4eca9d38d38dd1466c5a5a39dd73cc24e0",
   "java/src/main/java/example/credentialenv/ExactHttp.java": "d3b7c31a490a3c3325ca2e1e5e6376e4a80cf1c46b70968aa6aef0cd7038d177",
   "java/src/main/java/example/credentialenv/FromEnvResponse.java": "d4cf316fd3b0fd2fcd72dbb80d64b001b256f9ba7a9574a183499ed2cd7c77a0",
-  "java/src/main/java/example/credentialenv/HttpRuntime.java": "1ec2b080ddecfe57b435d9759bc08130cec76e6a7a9cbd857e9f110d5dabe3da",
+  "java/src/main/java/example/credentialenv/HttpRuntime.java": "cf030d562ac8b44c7b9f5ce4936bef6c4bd219bddddca55649eb546fa352b745",
   "java/src/main/java/example/credentialenv/HttpWire.java": "5b4db8457f8d8e966d1852069b52412bd0d00138af0a328322a7d0ec7f2034a3",
   "java/src/main/java/example/credentialenv/JsonRuntime.java": "f065ae6aab0981f4a5ca67cb7a52fa84cde72e56e76966211e7e23a80c05dcca",
   "java/src/main/java/example/credentialenv/KeysResponse.java": "f9d1bf80f12c56bfaa5ce6d52d282193c7daba625830b37eab4d5a0fe0ddfa07",
@@ -30,7 +30,7 @@
   "java/src/main/java/example/credentialenv/Presence.java": "a312d9ab4443c81247fc8666ab40265d378f0ea99beaf39a2109abdfc66157d8",
   "java/src/main/java/example/credentialenv/Protocol.java": "5b7f5144f4b1e634b764872a4ec0451eeadb21d346510db7ad3a425fe015fd67",
   "java/src/main/java/example/credentialenv/PublicValueResponse.java": "6e0ae1394c61c73afb97e1180f68239b4c79d36e39d974ab800aeecb82d2554e",
-  "java/src/main/java/example/credentialenv/RequestOptions.java": "191e7f9b0911cb196149fe31d2901b37ed81da7d2e08318e5adc101dc0dab6b1",
+  "java/src/main/java/example/credentialenv/RequestOptions.java": "5a3da1f13e2a479a90ba0470cf777e3ca185f4d14fd321e834bde68b72237fe8",
   "java/src/main/java/example/credentialenv/ResponseBody.java": "61e82cba543f00c254b2ccc6c6d02e24d463a644a033306f427fce2ff608b975",
   "java/src/main/java/example/credentialenv/SdkExamples.java": "806d1c231fb926a8be155b03d185806c74240ffa2d66d437631ed2b4531fbcbc",
   "java/src/main/java/example/credentialenv/SdkException.java": "ffb7d8b6b550181e0f65dd8039bcfa1529b90c473d78934b41695e9c9f380455",
@@ -41,7 +41,7 @@
   "java/src/main/java/example/credentialenv/package-info.java": "da0de6a4bca3367a6ba2dc75b7064b5d66f656858c6e9ccd783d7ba13435252a",
   "java/src/main/resources/example/credentialenv/doc-coverage.json": "50e333019c5e2fdaea7fa070eecf628c39ab753ae02d2c34935a0502249013d2",
   "java/src/main/resources/example/credentialenv/examples.json": "7755893a7cda7cb447b6fb8b9fbf750b9879308b5ed2ba42df40a37748da67d1",
-  "java/src/main/resources/example/credentialenv/protocol-program.json": "bbcaf998ffbe5cabc1dec56f0adc486c15a6d0053589b4f079ff63fb137261fb",
+  "java/src/main/resources/example/credentialenv/protocol-program.json": "1a8b3d330a7d653683a82d1dba57412748bb613725b0cf79ee569e0249aabeb5",
   "java/src/main/resources/example/credentialenv/sdk-manifest.json": "a3b2ef565c2193465db9371dba768a4a0922020ed22a7e5067f576a54ff1ba71",
   "java/src/main/resources/example/credentialenv/validation-program.json": "31752952718723421d02d33180fc7af6c54d7704ce587550c0cd64926be45de2"
 }

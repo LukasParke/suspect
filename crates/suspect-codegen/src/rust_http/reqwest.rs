@@ -7,8 +7,8 @@
 //! cookies, and no referer. Policies are applied on top of any
 //! caller-provided builder so an already-built client whose redirect policy
 //! cannot be enforced is never accepted. No implicit credentials, cookies,
-//! referer, proxy or default timeout are configured; callers cancel by
-//! dropping futures inside their own executor.
+//! referer or proxy are configured; `ClientOptions` has the timeout, and callers
+//! cancel by dropping futures inside their own executor.
 //!
 //! Raw response header values are preserved; `reqwest` normalizes header
 //! names to lowercase. The adapter rejects any URL normalization and any
@@ -29,7 +29,8 @@ pub struct ReqwestTransport {
 
 impl ReqwestTransport {
     /// Build the hardened default client: no redirects, no retries, no
-    /// automatic decompression, no cookies, no referer, no timeout.
+    /// automatic decompression, no cookies, no referer. `ClientOptions` has
+    /// the timeout and retries of a call.
     ///
     /// # Errors
     /// Returns the underlying `reqwest::Error` when the TLS backend or
@@ -65,6 +66,11 @@ impl ReqwestTransport {
 
 impl Transport for ReqwestTransport {
     type Body = ReqwestResponseBody;
+
+    async fn delay(&self, duration: std::time::Duration) -> bool {
+        tokio::time::sleep(duration).await;
+        true
+    }
 
     async fn send(
         &self,

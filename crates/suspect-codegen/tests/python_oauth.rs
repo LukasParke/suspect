@@ -130,6 +130,7 @@ fn discovery_fixture() -> Arc<Contract> {
 fn discovery_defaults() -> SdkDefaults {
     serde_json::from_value(json!({
         "version": "v1",
+        "retries": {"max": 0},
         "oauth": {
             "mode": "auto",
             "storage": "memory",
@@ -177,6 +178,7 @@ fn contract_with_document(uri: Uri, document: serde_json::Value) -> Arc<Contract
 fn defaults() -> SdkDefaults {
     serde_json::from_value(json!({
         "version": "v1",
+        "retries": {"max": 0},
         "oauth": {
             "mode": "auto",
             "storage": "memory",
@@ -197,7 +199,7 @@ fn defaults() -> SdkDefaults {
 }
 
 fn oauth_off() -> SdkDefaults {
-    serde_json::from_value(json!({"version": "v1", "oauth": "off"})).unwrap()
+    serde_json::from_value(json!({"version": "v1", "retries": {"max": 0}, "oauth": "off"})).unwrap()
 }
 
 fn generate(contract: Arc<Contract>, defaults: Option<SdkDefaults>) -> Vec<OutFile> {
@@ -373,10 +375,31 @@ fn controls_emit_no_new_files_and_keep_no_policy_bytes_identical() {
 
     // Auto mode without any OAuth scheme, and auto mode with only deprecated
     // flows, both stay at the pre-OAuth file set.
-    assert!(oauth_file(&generate(plain_fixture(), Some(SdkDefaults::v1()))).is_none());
+    assert!(
+        oauth_file(&generate(
+            plain_fixture(),
+            Some(SdkDefaults {
+                retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                    max: 0,
+                    ..Default::default()
+                },
+                ..SdkDefaults::v1()
+            })
+        ))
+        .is_none()
+    );
     // The deprecated-only document keeps its plain bytes even under auto mode
     // (its plan compiles the declaration but nothing executable).
-    let implicit_files = generate(implicit_only_fixture(), Some(SdkDefaults::v1()));
+    let implicit_files = generate(
+        implicit_only_fixture(),
+        Some(SdkDefaults {
+            retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                max: 0,
+                ..Default::default()
+            },
+            ..SdkDefaults::v1()
+        }),
+    );
     assert!(oauth_file(&implicit_files).is_none());
     let implicit_plain = generate(implicit_only_fixture(), None);
     assert_eq!(implicit_files.len(), implicit_plain.len());
@@ -430,7 +453,13 @@ fn the_plan_carries_the_compiled_oauth_plan() {
         implicit.clone(),
         &selected_of(&implicit),
         HttpConfig {
-            sdk_defaults: Some(SdkDefaults::v1()),
+            sdk_defaults: Some(SdkDefaults {
+                retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                    max: 0,
+                    ..Default::default()
+                },
+                ..SdkDefaults::v1()
+            }),
             ..Default::default()
         },
     )
@@ -456,6 +485,7 @@ fn selected_of(contract: &Arc<Contract>) -> Vec<suspect_ir::contract::SourceId> 
 fn oauth_configuration_errors_surface_as_generation_diagnostics() {
     let broken: SdkDefaults = serde_json::from_value(json!({
         "version": "v1",
+        "retries": {"max": 0},
         "oauth": {"schemes": {"ghost": {"client_id_env": "GHOST_ID"}}}
     }))
     .unwrap();
@@ -1427,6 +1457,7 @@ fn interactive_code_fixture() -> Arc<Contract> {
 fn code_only_defaults() -> SdkDefaults {
     serde_json::from_value(json!({
         "version": "v1",
+        "retries": {"max": 0},
         "oauth": {"schemes": {"userOAuth": {
             "client_id_env": "OAUTH_CODE_ONLY_ID",
             "client_secret_env": "OAUTH_CODE_ONLY_SECRET"

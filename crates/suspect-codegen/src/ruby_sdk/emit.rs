@@ -398,7 +398,7 @@ pub(super) fn package(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
     );
     add(
         format!("lib/{req}/http-protocol.json"),
-        crate::shared_json::data(&plan.protocol().runtime_data()) + "\n",
+        crate::shared_json::data(&plan.retries.program(plan.protocol())) + "\n",
     );
     let mut program = format!(
         "# frozen_string_literal: true\nmodule {ns}\n  # @api private\n  module Internal\n    PROGRAM = load_program(::File.binread(::File.join(__dir__, 'validation-program.json'), 16 * 1024 * 1024 + 1))\n    PROTOCOL = restore_shared(::File.read(::File.join(__dir__, 'http-protocol.json'), encoding: 'UTF-8'))\n    SCHEMA_INDICES = {{\n"
@@ -438,7 +438,9 @@ pub(super) fn package(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
     add("OPERATIONS.md".into(), operations(plan));
     add(
         "RUNTIME.md".into(),
-        include_str!("GUIDE.md").replace("__NAMESPACE__", ns),
+        include_str!("GUIDE.md")
+            .replace("__NAMESPACE__", ns)
+            .replace("{{retries}}", &plan.retries.guide("max_retries:")),
     );
     add(".yardopts".into(),"--markup markdown\n--markup-provider redcarpet\n--no-private\n--fail-on-warning\nlib/**/*.rb\n-\nREADME.md\nOPERATIONS.md\nRUNTIME.md\nEXAMPLES.md\n".into());
     add(

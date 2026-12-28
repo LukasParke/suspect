@@ -494,7 +494,7 @@ owned adapter; injected transports remain caller-owned. Calls after close fail
 before dispatch.
 
 The default adapter uses Net::HTTP, verifies TLS peers and explicitly disables
-ambient proxies, redirects, decompression and automatic retries. Each exchange
+ambient proxies, redirects, decompression and transport retries. Each exchange
 owns one connection. Its per-connection bounded line reader prevents unbounded
 header/chunk-framing buffering before response dispatch. HTTP framing, body,
 header, URL, chunk-count, JSON depth/work, conversion, equality and validation
@@ -515,7 +515,8 @@ and invalid package identities fail with located diagnostics before artifacts.
 Runtime URI handling explicitly rejects unsafe spellings and dot-segment path
 arguments. Runtime server overrides accept HTTPS or loopback HTTP unless
 `allow_insecure_http: true` is passed; declared servers keep their scheme
-([ADR 0035](../../adr/0035-one-server-url-policy.md)). No retry or
+([ADR 0035](../../adr/0035-one-server-url-policy.md)). Automatic
+retries follow the [SDK generation guide](../../guide/sdk-generation.md#timeouts-and-retries); no
 business behavior is inferred from operation names.
 
 ## Native verification
