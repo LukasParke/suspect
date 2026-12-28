@@ -615,6 +615,7 @@ pub(super) fn emit(
     oauth: &[&OAuthSchemePlan],
     streams: &[super::stream_emit::StreamEventsOperation],
     retries: &crate::http_protocol::RetryPlan,
+    client_parameters: &[crate::http_protocol::ClientParameterPlan],
 ) -> String {
     let mut code = String::from(
         "// Generated from the verified HTTP protocol and native model plans.\nimport type * as Models from './models.js';\nimport * as Codecs from './model-codecs.js';\nimport * as Wires from './http/protocol-data.js';\nimport { JsonNumber } from './json.js';\nimport { executeOperation, createRuntimeClient, isDeclaredApiError, freezeMetadata, type ClientOptions as RuntimeClientOptions, type CallOptions, type Credential, type BasicCredential, type AuthorizationCredential, type ApiResponse, type DeclaredApiError, type MediaBody, type Part, type LinkMetadata } from './runtime.js';\nexport { isSdkError } from './runtime.js';\nexport type { ClientOptions as RuntimeClientOptions, CallOptions, CredentialContext, CredentialProvider, Credential, BasicCredential, AuthorizationCredential, ApiResponse, DeclaredApiError, ReadonlyResponseData, ReadonlyBytes, SdkError, SdkFailureKind, Fetch, MediaBody, Part, BinaryPart, LinkMetadata } from './runtime.js';\n/** One actual HTTP status class; response selection excludes more-specific declarations. */\ntype StatusClass<C extends 1 | 2 | 3 | 4 | 5> = `${C}${Digit}${Digit}` extends `${infer S extends number}` ? S : never;\n/** A decimal status digit. */\ntype Digit = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;\n\n",
@@ -670,7 +671,26 @@ pub(super) fn emit(
             .collect::<Vec<_>>()
             .join(" | ")
     };
-    writeln!(code,"/** Reusable client policy with source-named credentials and explicit transport controls. */\nexport interface ClientOptions extends RuntimeClientOptions<{scheme_names}, ClientCredentials> {{ {} }}\n", if requirements.is_empty() || credential_env.is_some() { "" } else { "readonly auth: ClientCredentials;" }).unwrap();
+    if !client_parameters.is_empty() {
+        code.push_str("/** Values that belong to the client and not to one call. */\nexport interface ClientParameters {\n");
+        for parameter in client_parameters {
+            writeln!(
+                code,
+                "    /** {}{} */\n    readonly {}{}: string;",
+                crate::typescript::escape_prose(&parameter.summary()),
+                if parameter.deprecated() {
+                    " @deprecated"
+                } else {
+                    ""
+                },
+                parameter.member(),
+                if parameter.required() { "" } else { "?" }
+            )
+            .unwrap();
+        }
+        code.push_str("}\n\n");
+    }
+    writeln!(code,"/** Reusable client policy with source-named credentials and explicit transport controls. */\nexport interface ClientOptions extends RuntimeClientOptions<{scheme_names}, ClientCredentials> {{ {} }}\n", if requirements.is_empty() || credential_env.is_some() { "" } else { "readonly auth: ClientCredentials;" }.to_owned() + if client_parameters.is_empty() { "" } else { " /** Set once here, sent with every call that declares them. */ readonly parameters?: ClientParameters;" }).unwrap();
     let limits = json!({"response":config.max_response_bytes,"request":config.max_request_bytes,"part":config.max_part_bytes,"streamItem":config.max_stream_item_bytes,"streamBuffer":config.max_stream_buffer_bytes,"streamItems":config.max_stream_items});
     for op in ops {
         let input = &op.input_type;

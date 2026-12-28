@@ -16,6 +16,7 @@ use super::ModelView;
 use super::codecs::CodecPlan;
 use super::http::HttpPlan;
 use crate::OutFile;
+use crate::http_protocol::client_parameters;
 
 const TYPESCRIPT_VERSION: &str = "5.9.3";
 const NPM_VERSION: &str = "10.9.8";
@@ -271,10 +272,19 @@ fn http_readme(plan: &HttpPlan, config: &PackageConfig) -> String {
                 .find(|operation| operation.source().use_site().source() == &first.source)?;
             Some((
                 operation,
-                first.program(&config.name, operation, plan.credential_env())?,
+                first.program(
+                    &config.name,
+                    operation,
+                    plan.credential_env(),
+                    &client_parameters::needed(plan.protocol(), operation),
+                )?,
             ))
         }),
         file: None,
+        parameters: format!(
+            "const client = createClient({{ parameters: {} }});",
+            super::http::client_parameters_literal(&client_parameters::shown(plan.protocol()))
+        ),
     }
     .render(plan.protocol(), plan.credential_env());
     format!(
@@ -282,7 +292,7 @@ fn http_readme(plan: &HttpPlan, config: &PackageConfig) -> String {
 ## How calls behave
 
 - A call returns the declared responses as a union with `status`, `data`, `headers` and `typedHeaders`. A declared error response is thrown and has a guard per operation, such as `operations.isGetPetError(error)`.
-- Requests are sent once. The client doesn't retry, and a redirect is an error.
+- A call may take 30 seconds. [Timeouts and retries](http.md#timeouts-and-retries) says when a failed call is repeated. A redirect is an error.
 - `client.operation(input, {{ signal }})` cancels a call. An event stream is an `AsyncIterable`; leaving the loop closes it.
 - Integers that can exceed 2^53 are `bigint`, and decimals are `JsonNumber`, which keeps every digit.
 - A default that the API documents is not sent unless you pass it.

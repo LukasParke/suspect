@@ -181,6 +181,13 @@ export async function executeOperation<I, S>(descriptor: OperationDescriptor<I>,
             else if (parameter.location === 'cookie') cookies.push(text);
             else setHeader(headers, parameter.name, text, descriptor.source, source);
         }
+        const { parameters = {} } = client as { readonly parameters?: Readonly<Record<string, unknown>> };
+        for (const { member, name, required } of descriptor.wire.client_parameters ?? []) {
+            const value = parameters[member];
+            if (typeof value === 'string') setHeader(headers, name, value, descriptor.source, descriptor.source);
+            else if (value !== undefined) throw new RuntimeError('request-validation', `the client parameter ${member} must be a string`, descriptor.source, descriptor.source);
+            else if (required) throw new RuntimeError('request-validation', `${descriptor.operationId} needs the client parameter ${member}: createClient({ parameters: { ${member} } })`, descriptor.source, descriptor.source);
+        }
         const accepts = [...new Set(descriptor.wire.responses.flatMap(response => response.media.map(media => canonicalMedia(media.media_type))))];
         if (accepts.length !== 0) setHeader(headers, 'Accept', accepts.join(', '), descriptor.source, descriptor.source);
         const effectiveServerURL = serverURL(descriptor, client, call);
@@ -323,8 +330,9 @@ export async function executeOperation<I, S>(descriptor: OperationDescriptor<I>,
 /** Snapshot reusable options while keeping explicit credential callbacks callable. */
 export function createRuntimeClient<Options extends TransportOptions<object>>(options: Options): Readonly<Options> {
     const given = options.auth === undefined ? undefined : objectData(options.auth);
+    const { parameters } = options as { readonly parameters?: object };
     const auth = given === undefined ? undefined : Object.fromEntries(Object.entries(given).map(([key, value]) => [key, plainObject(value) ? Object.freeze(objectData(value)) : value]));
     const server = options.server === undefined ? undefined : { ...options.server,
         ...(options.server.variables === undefined ? {} : { variables: Object.freeze({ ...options.server.variables }) }) };
-    return Object.freeze({ ...options, ...(auth === undefined ? {} : { auth: Object.freeze(auth) }), ...(server === undefined ? {} : { server: Object.freeze(server) }) });
+    return Object.freeze({ ...options, ...(auth === undefined ? {} : { auth: Object.freeze(auth) }), ...(server === undefined ? {} : { server: Object.freeze(server) }), ...(parameters === undefined ? {} : { parameters: Object.freeze({ ...parameters }) }) });
 }

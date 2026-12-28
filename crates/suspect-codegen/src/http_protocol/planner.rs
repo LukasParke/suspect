@@ -276,11 +276,13 @@ pub fn plan(
             servers,
             security,
             parameters,
+            client_parameters: Vec::new(),
             body,
             responses,
             annotations,
         });
     }
+    let client_parameters = super::client_parameters::take(&mut p, &mut operations);
     let mut roots = BTreeSet::new();
     for op in &operations {
         operation_roots(op, &mut roots);
@@ -355,6 +357,7 @@ pub fn plan(
         version: PROTOCOL_PLAN_VERSION,
         capabilities: p.capabilities,
         operations: if admitted { operations } else { Vec::new() },
+        client_parameters,
         codec_roots: if admitted { roots } else { Vec::new() },
         codec_schema_closure: if admitted { reachable } else { Vec::new() },
         diagnostics: p.diagnostics,

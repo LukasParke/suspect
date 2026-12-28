@@ -4,8 +4,12 @@
 //! full test build links one executable per backend rather than one per
 //! file. Run one file with `cargo test -p suspect-codegen --test dart <file>::`.
 
+#[path = "../support/client_parameters.rs"]
+mod client_parameters;
 #[path = "../dart_attribution.rs"]
 mod dart_attribution;
+#[path = "../dart_client_parameters.rs"]
+mod dart_client_parameters;
 #[path = "../dart_credential_env.rs"]
 mod dart_credential_env;
 #[path = "../dart_elimination.rs"]

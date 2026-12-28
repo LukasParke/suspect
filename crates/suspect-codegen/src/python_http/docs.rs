@@ -2,6 +2,7 @@
 //! HTTP slice. Native signatures are obtained by importing the built package at
 //! documentation time; neither source text nor a second signature table is used.
 
+use crate::http_protocol::client_parameters;
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
@@ -95,7 +96,7 @@ fn type_links(ty: &PyType, plan: &HttpPlan, import: &str, links: &mut Vec<String
 fn symbols(plan: &HttpPlan, package: &PackageConfig) -> Vec<Symbol> {
     let import = &package.import_name;
     let mut result = Vec::new();
-    for &(module, name, description) in super::emit::ROOT_EXPORTS {
+    for (module, name, description) in super::emit::root_exports(plan) {
         result.push(Symbol {
             module: import.clone(),
             name: name.into(),
@@ -679,6 +680,10 @@ pub(super) fn artifacts(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile
             .as_ref()
             .map(|(index, code)| (plan.operations()[*index].wire(), code.clone())),
         file: Some("examples/quickstart.py"),
+        parameters: format!(
+            "client = Client(parameters={})",
+            super::client_parameters::literal(&client_parameters::shown(plan.protocol()))
+        ),
     }
     .render(plan.protocol(), plan.credential_env());
     readme.push_str("`response.data` holds the typed answer; `response.status` and `response.headers` hold the rest. Use one client for many calls. The [operation reference](docs/operations.rst) lists every call.\n\n");
@@ -728,9 +733,8 @@ pub(super) fn artifacts(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile
             content: page,
         });
     }
-    let exports = super::emit::ROOT_EXPORTS
-        .iter()
-        .map(|(_, name, _)| *name)
+    let exports = super::emit::root_exports(plan)
+        .map(|(_, name, _)| name)
         .chain(["models", "codecs", "operations"])
         .map(|name| format!("`{name}`"))
         .collect::<Vec<_>>()
@@ -1085,6 +1089,13 @@ fn program(
     if !credentials.is_empty() {
         options.push_str(&format!("    auth={{{}}},\n", credentials.join(", ")));
     }
+    let needed = client_parameters::needed(plan.protocol(), operation);
+    if !needed.is_empty() {
+        options.push_str(&format!(
+            "    parameters={},\n",
+            super::client_parameters::literal(&needed)
+        ));
+    }
     if needs_server(operation) {
         options.push_str(&format!("    server_url=os.environ[{}],\n", q(SERVER)));
     }
@@ -1102,6 +1113,7 @@ fn program(
     for (name, usage) in [
         ("Authorization", "Authorization("),
         ("BasicAuth", "BasicAuth("),
+        ("ClientParameters", "ClientParameters("),
         ("JsonNumber", "JsonNumber"),
         ("models", "models."),
         ("operations", "operations."),

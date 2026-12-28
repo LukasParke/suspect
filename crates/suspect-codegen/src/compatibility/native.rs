@@ -832,13 +832,13 @@ pub(super) fn compare(
                         Impact::PotentiallyBreaking,
                         backend.name(),
                         format!(
-                            "The configured client behavior defaults changed for {}; automatic pagination policy, the proposed page size, the automatic API-key environment prefix or how often failed calls are repeated may now differ for existing consumers.",
+                            "The configured client behavior defaults changed for {}; automatic pagination policy, the proposed page size, the automatic API-key environment prefix, how often failed calls are repeated or which headers the client sends itself may now differ for existing consumers.",
                             backend.name()
                         ),
                     );
                     c.before = Some(json!({"configuration":a.generation.sdk_defaults,"binding":a.sdk_defaults}));
                     c.after = Some(json!({"configuration":b.generation.sdk_defaults,"binding":b.sdk_defaults}));
-                    c.migration = "Regenerate with the intended defaults and review pagination accessors, proposed page size, automatic credential environment setup and automatic retries in existing consumers.".into();
+                    c.migration = "Regenerate with the intended defaults and review pagination accessors, proposed page size, automatic credential environment setup, automatic retries and client parameters in existing consumers.".into();
                     changes.push(c);
                 }
                 if a.runtime != b.runtime {

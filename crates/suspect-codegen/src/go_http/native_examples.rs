@@ -799,11 +799,18 @@ pub(super) fn quickstart<'a>(
             }
         })
         .collect::<String>();
-    let options = if needs_server(&op.wire) {
-        format!("sdk.ClientOptions{{ServerURL: os.Getenv({})}}", q(SERVER))
-    } else {
-        "sdk.ClientOptions{}".to_owned()
-    };
+    let needed = crate::http_protocol::client_parameters::needed(&plan.protocol, &op.wire);
+    let mut options = Vec::new();
+    if needs_server(&op.wire) {
+        options.push(format!("ServerURL: os.Getenv({})", q(SERVER)));
+    }
+    if !needed.is_empty() {
+        options.push(format!(
+            "Parameters: {}",
+            super::client_parameters::literal(&needed)
+        ));
+    }
+    let options = format!("sdk.ClientOptions{{{}}}", options.join(", "));
     let client = match plan.credential_env_factory() {
         Some(factory) if credentials.is_empty() => format!("sdk.{factory}({options})"),
         _ => format!("sdk.NewClient(sdk.Credentials{{}}{credentials}, {options})"),

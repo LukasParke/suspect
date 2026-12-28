@@ -644,7 +644,7 @@ pub fn plan(
     capabilities: wire::Capabilities,
     used: &mut BTreeSet<String>,
 ) -> Result<Surface, Vec<HttpDiagnostic>> {
-    let protocol = wire::plan(&contract, selected, capabilities)
+    let protocol = wire::plan(&contract, selected, capabilities.with_client_parameters(config.sdk_defaults.as_ref(), crate::http_protocol::client_parameters::camel))
         .into_result()
         .map_err(|errors| {
             errors

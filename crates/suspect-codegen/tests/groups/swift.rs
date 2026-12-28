@@ -9,10 +9,14 @@
 #[path = "../../src/swift_sdk/validation_v2_support.rs"]
 mod swift_validation_v2_support;
 
+#[path = "../support/client_parameters.rs"]
+mod client_parameters;
 #[path = "../support/retries.rs"]
 mod retries;
 #[path = "../swift_attribution.rs"]
 mod swift_attribution;
+#[path = "../swift_client_parameters.rs"]
+mod swift_client_parameters;
 #[path = "../swift_credential_env.rs"]
 mod swift_credential_env;
 #[path = "../swift_credential_env_canonical.rs"]

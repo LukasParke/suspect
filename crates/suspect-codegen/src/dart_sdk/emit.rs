@@ -98,6 +98,10 @@ pub(super) fn package(plan: &Plan) -> Vec<OutFile> {
     if incoming.is_some() {
         parts.push("incoming");
     }
+    let client_parameters = super::client_parameters::source(plan);
+    if client_parameters.is_some() {
+        parts.push("client_parameters");
+    }
     let mut library = format!(
         "/// Exact native models, Future/Stream operations and portable transport.\nlibrary {name};\nimport 'dart:async' hide TimeoutException;\nimport 'dart:collection';\nimport 'dart:convert' show utf8, base64Encode;\nimport 'dart:math' as _math;\nimport 'dart:typed_data';\n"
     );
@@ -148,13 +152,13 @@ pub(super) fn package(plan: &Plan) -> Vec<OutFile> {
             format!("{}\n{}", codec_config(plan), include_str!("codec.dart")),
         ),
         ("models", models(plan)),
-        ("wire", include_str!("wire.dart").into()),
+        ("wire", super::client_parameters::runtime(plan, "wire", include_str!("wire.dart"))),
         ("url", include_str!("url.dart").into()),
         ("auth", include_str!("auth.dart").into()),
         ("forms", include_str!("forms.dart").into()),
         ("framing", include_str!("framing.dart").into()),
         ("attribution", attribution(plan)),
-        ("transport", include_str!("transport.dart").into()),
+        ("transport", super::client_parameters::runtime(plan, "transport", include_str!("transport.dart"))),
         ("protocol", http_emit::data(plan)),
         ("client", http_emit::client(plan, pagination.as_ref(), stream_events.as_ref())),
     ] {
@@ -163,6 +167,12 @@ pub(super) fn package(plan: &Plan) -> Vec<OutFile> {
             format!(
                 "// Generated from canonical source and checked plans.\npart of '../{name}.dart';\n\n{source}"
             ),
+        );
+    }
+    if let Some(source) = &client_parameters {
+        push(
+            "lib/src/client_parameters.dart",
+            format!("// Generated from the configured client parameters.\npart of '../{name}.dart';\n\n{source}"),
         );
     }
     if let Some(pagination) = &pagination {
@@ -241,6 +251,12 @@ pub(super) fn package(plan: &Plan) -> Vec<OutFile> {
         fence: "dart",
         example: http_emit::quickstart(plan),
         file: Some("example/quickstart.dart"),
+        parameters: format!(
+            "final client = Client(\n  transport: IoTransport(),\n  parameters: {},\n);",
+            super::client_parameters::literal(
+                &crate::http_protocol::client_parameters::shown(&plan.protocol)
+            )
+        ),
     }
     .render(&plan.protocol, plan.credential_env());
     readme.push_str(&format!(

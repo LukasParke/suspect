@@ -12,6 +12,7 @@
 
 mod bodies;
 mod capabilities;
+pub(crate) mod client_parameters;
 mod examples;
 mod incoming;
 mod media;

@@ -14,6 +14,7 @@ use suspect_ir::contract::{Contract, SchemaId, SourceId};
 
 use crate::{OutFile, http_protocol as protocol};
 
+mod client_parameters;
 mod credential_env;
 mod descriptors;
 mod docs;
@@ -652,6 +653,7 @@ const RUNTIME_NAMES: &[&str] = &[
     "Doer",
     "Credentials",
     "ClientOptions",
+    "ClientParameters",
     "Client",
     "NewClient",
     "APIResponse",

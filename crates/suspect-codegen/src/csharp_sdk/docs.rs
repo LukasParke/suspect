@@ -436,11 +436,19 @@ fn first_request(plan: &SdkPlan) -> Option<(&p::OperationPlan, String)> {
         .find_map(|op| Some((op, request_expr(plan, op, true)?)))?;
     let environment = |variable: &str| format!("Environment.GetEnvironmentVariable(\"{variable}\")");
     let mut options = String::from("null");
+    let mut chosen = Vec::new();
     if needs_server(&op.wire) {
-        options = format!(
-            "new ClientOptions {{ ServerUrl = {} }}",
-            environment(SERVER)
-        );
+        chosen.push(format!("ServerUrl = {}", environment(SERVER)));
+    }
+    let needed = p::client_parameters::needed(&plan.protocol, &op.wire);
+    if !needed.is_empty() {
+        chosen.push(format!(
+            "Parameters = {}",
+            super::client_parameters::literal(&needed)
+        ));
+    }
+    if !chosen.is_empty() {
+        options = format!("new ClientOptions {{ {} }}", chosen.join(", "));
     }
     let client = if plan.credential_env().is_some() {
         format!(
@@ -528,6 +536,10 @@ fn readme(plan: &SdkPlan) -> String {
         fence: "csharp",
         example: first_request(plan),
         file: Some("examples/quickstart/Program.cs"),
+        parameters: format!(
+            "var options = new ClientOptions {{ Parameters = {} }};",
+            super::client_parameters::literal(&p::client_parameters::shown(&plan.protocol))
+        ),
     }
     .render(&plan.protocol, plan.credential_env())
         + "Every type and method has XML documentation, so the editor shows it as you type. The same reference is in `docs/index.html`.\n\n"
