@@ -603,7 +603,10 @@ pub(super) fn lower(protocol: &p::ProtocolPlan) -> (Vec<PlannedOperation>, Vec<P
             .parameters()
             .iter()
             .map(|parameter| PlannedParameter {
-                name: allocate(&python_name(parameter.name()), &mut members),
+                name: allocate(
+                    &python_name(&crate::model_naming::spoken(parameter.name())),
+                    &mut members,
+                ),
                 wire: parameter.clone(),
             })
             .collect();

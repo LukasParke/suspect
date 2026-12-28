@@ -36,9 +36,8 @@ pub(super) fn emit(plan: &HttpPlan, op: &PlannedOperation, crate_name: &str) -> 
     for p in &op.parameters {
         let ty = format!("crate::models::{}", p.model);
         code.push_str(&format!(
-            "    /// {:?} parameter {}. Source: {}#{}\n    pub {}:{},\n",
-            p.wire.location(),
-            prose(p.wire.name()),
+            "    /// {}\n    ///\n    /// Source: {}#{}\n    pub {}:{},\n",
+            prose(&crate::param_docs::line(&p.wire)),
             prose(p.wire.source().use_site().source().document().as_str()),
             prose(p.wire.source().use_site().source().pointer()),
             p.name,

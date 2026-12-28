@@ -686,9 +686,14 @@ pub fn plan(
                 surface
                     .names
                     .entry(schema.clone())
-                    .or_insert_with(|| format!("{stem}{}", models::pascal(p.name())));
+                    .or_insert_with(|| {
+                        crate::model_naming::component(schema.pointer()).map_or_else(
+                            || format!("{stem}{}", models::pascal(p.name())),
+                            |name| models::pascal(&name),
+                        )
+                    });
                 Parameter {
-                    name: models::allocate(&models::member(p.name()), &mut fields),
+                    name: models::allocate(&models::member(&crate::model_naming::spoken(p.name())), &mut fields),
                     schema,
                     wire: p.clone(),
                 }

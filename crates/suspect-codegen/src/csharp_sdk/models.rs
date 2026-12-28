@@ -748,6 +748,9 @@ fn annotation(key: &str) -> bool {
         )
 }
 fn source_name(contract: &Contract, id: &SchemaId, hints: &crate::model_naming::Hints) -> String {
+    if let Some(name) = crate::model_naming::component(id.pointer()) {
+        return exported(&name);
+    }
     for operation in contract.operations() {
         if id.document() == operation.source().document()
             && let Some(tail) = id

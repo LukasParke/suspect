@@ -29,7 +29,7 @@ pub(super) fn render(plan: &SdkPlan) -> String {
                 &p.property_name,
                 &p.native_type,
                 p.required,
-                &format!("{:?} parameter {}", p.location, p.wire_name),
+                crate::param_docs::line(&p.wire).trim_end_matches('.'),
             );
         }
         if let Some(body) = &op.body {
@@ -105,7 +105,7 @@ pub(super) fn render(plan: &SdkPlan) -> String {
     out.push_str("    });\n");
     out.push_str(&super::credential_env::factory(plan));
     for (i, op) in plan.operations.iter().enumerate() {
-        out.push_str(&format!("    /// <summary>{} Source: {}.</summary>\n    public Task<{}> {}({} input, RequestOptions? requestOptions = null, CancellationToken cancellationToken = default)\n    {{\n        return _runtime.CallAsync<{}>({i}, requestOptions, cancellationToken, () =>\n        {{\n            if (input is null) throw new SdkException(SdkErrorKind.RequestRepresentation);\n            var operation = ProtocolData.Operation({i});\n            var request = new WireRequest();\n",xml(&op.description),xml(&source(&op.source)),op.result_type,op.method_name,op.input_type,op.result_type));
+        out.push_str(&format!("    /// <summary>{} Source: {}.</summary>\n    public Task<{}> {}({}, RequestOptions? requestOptions = null, CancellationToken cancellationToken = default)\n    {{\n        return _runtime.CallAsync<{}>({i}, requestOptions, cancellationToken, () =>\n        {{\n            {}\n            var operation = ProtocolData.Operation({i});\n            var request = new WireRequest();\n",xml(&op.description),xml(&source(&op.source)),op.result_type,op.method_name,input_parameter(op),op.result_type,if input_is_optional(op){"input ??= new();"}else{"if (input is null) throw new SdkException(SdkErrorKind.RequestRepresentation);"}));
         out.push_str(&request_preparation(plan, op));
         out.push_str("            return request;\n        }, static raw =>\n        {\n            switch (raw.ResponseIndex)\n            {\n");
         for (j, r) in op.responses.iter().enumerate() {
@@ -710,4 +710,18 @@ fn parts_codecs(plan: &SdkPlan, out: &mut String, parts: &PlannedParts) {
         ));
     }
     out.push_str("        return value;\n    }\n");
+}
+
+/// Whether a call can leave its input out: the source requires none of it.
+pub(super) fn input_is_optional(op: &PlannedOperation) -> bool {
+    op.parameters.iter().all(|parameter| !parameter.required)
+        && !op.body.as_ref().is_some_and(|body| body.required)
+}
+/// The declaration of a method's `input` parameter.
+pub(super) fn input_parameter(op: &PlannedOperation) -> String {
+    if input_is_optional(op) {
+        format!("{}? input = null", op.input_type)
+    } else {
+        format!("{} input", op.input_type)
+    }
 }

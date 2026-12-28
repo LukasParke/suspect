@@ -103,6 +103,16 @@ pub fn ts_doc_comment(text: &str) -> String {
     text.replace("*/", "*\\/")
 }
 
+/// Whether `name` has the form of a TypeScript identifier. Reserved words do too.
+#[must_use]
+pub fn is_ts_identifier(name: &str) -> bool {
+    let mut characters = name.chars();
+    characters
+        .next()
+        .is_some_and(|c| matches!(c, '_' | '$') || unicode_ident::is_xid_start(c))
+        && characters.all(|c| c == '$' || unicode_ident::is_xid_continue(c))
+}
+
 /// Makes a case-converted symbol safe as a TypeScript declaration or binding.
 /// Wire property names must use quoted literals instead of this function.
 #[must_use]

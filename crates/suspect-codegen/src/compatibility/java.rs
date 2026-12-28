@@ -517,7 +517,7 @@ fn operation(plan: &SdkPlan, op: &crate::java_sdk::http::JavaOperation) -> Nativ
     } else {
         nested(plan, &op.success_type)
     };
-    let no_input = op.parameters.is_empty() && op.body.is_none();
+    let no_input = op.input_is_optional();
     let mut symbols = BTreeMap::from([
         ("client".into(), client.clone()),
         ("method".into(), op.method_name.clone()),

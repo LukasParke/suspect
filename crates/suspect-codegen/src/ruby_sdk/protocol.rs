@@ -388,7 +388,14 @@ pub(super) fn hints(
         }
         for p in op.parameters() {
             if let Some(i) = indices.get(p.codec().schema().id()) {
-                hints.insert(*i, format!("{stem}{}Parameter", models::constant(p.name())));
+                let id = p.codec().schema().id();
+                hints.insert(
+                    *i,
+                    crate::model_naming::component(id.pointer()).map_or_else(
+                        || format!("{stem}{}Parameter", models::constant(p.name())),
+                        |name| models::constant(&name),
+                    ),
+                );
             }
             if let Some(m) = p.content_media() {
                 media(
@@ -456,7 +463,7 @@ pub(super) fn lower(
                 PlannedParameter {
                     source: p.source().use_site().source().clone(),
                     wire_name: p.name().into(),
-                    keyword: models::allocate(&models::member(p.name()), &mut keywords),
+                    keyword: models::allocate(&models::member(&crate::model_naming::spoken(p.name())), &mut keywords),
                     required: p.required(),
                     value_type,
                     wire: p.clone(),

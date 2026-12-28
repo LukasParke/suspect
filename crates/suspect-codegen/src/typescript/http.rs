@@ -10,7 +10,7 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use suspect_gen::filters::ts_identifier;
+use suspect_gen::filters::{is_ts_identifier, ts_identifier};
 use suspect_ir::contract::{Contract, ParameterLocation, ParameterStyle, SchemaId, SourceId};
 
 use super::ModelView;
@@ -711,7 +711,22 @@ pub fn plan_http(
                 ParameterLocation::Cookie,
             ] {
                 let mut allocated = Vec::new();
+                // `year>` and `year>>` both read as `year`. Names that aren't
+                // unique within a location keep their exact spelling instead.
+                let readable: Vec<_> = parameters
+                    .iter()
+                    .filter(|p| p.location == location)
+                    .map(|p| p.native_name.clone())
+                    .collect();
                 for parameter in parameters.iter_mut().filter(|p| p.location == location) {
+                    if readable
+                        .iter()
+                        .filter(|name| **name == parameter.native_name)
+                        .count()
+                        > 1
+                    {
+                        parameter.native_name = ts_identifier(&parameter.wire_name);
+                    }
                     if occupied.contains(&parameter.native_name) {
                         parameter.native_name =
                             format!("{}_{}", location_name(location), parameter.native_name);
@@ -1067,7 +1082,7 @@ pub fn plan_http(
         content: crate::http_examples::markdown(&examples, "node dist/examples/validated.js"),
     });
     let (example_code, first_request) =
-        native_examples::emit(&operations, &symbols, &examples, &codecs);
+        native_examples::emit(&operations, &symbols, &examples, &codecs, &wire);
     files.push(OutFile {
         path: "typescript/examples/validated.ts".into(),
         content: example_code,
@@ -1313,8 +1328,15 @@ fn parameter_member(name: &str, location: ParameterLocation) -> String {
             | "__lookupSetter__"
     ) {
         format!("{}_{name}", location_name(location))
-    } else {
+    } else if is_ts_identifier(name) {
         ts_identifier(name)
+    } else {
+        // `X-Plex-Product` reads as `xPlexProduct`, `Item[uri]` as `itemUri`.
+        let words = crate::rust_models::pascal(&crate::model_naming::spoken(name));
+        let mut characters = words.chars();
+        ts_identifier(&characters.next().map_or_else(String::new, |first| {
+            first.to_ascii_lowercase().to_string() + characters.as_str()
+        }))
     }
 }
 fn source_json(s: &SourceId) -> Value {

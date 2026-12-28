@@ -372,8 +372,16 @@ pub struct ProtocolPlan {
     #[serde(serialize_with = "serialize_roots")]
     pub(super) codec_schema_closure: Vec<SchemaId>,
     pub(super) diagnostics: Vec<Diagnostic>,
+    /// `info.title`, for a package's own description.
+    #[serde(skip)]
+    pub(super) title: String,
 }
 impl ProtocolPlan {
+    /// The API's `info.title`; empty when the source has none.
+    #[must_use]
+    pub fn title(&self) -> &str {
+        &self.title
+    }
     /// Descriptor semantics version; see [`super::PROTOCOL_PLAN_VERSION`].
     #[must_use]
     pub fn version(&self) -> u32 {

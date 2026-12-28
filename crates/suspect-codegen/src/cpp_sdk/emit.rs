@@ -142,6 +142,9 @@ pub(super) fn package(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic
     if let Some(example) = native_example {
         add("examples/client.cpp".into(), example.source);
     }
+    if let Some((_, program)) = native_example::first_request(plan) {
+        add("examples/quickstart.cpp".into(), program);
+    }
     use sha2::{Digest, Sha256};
     let mut digest = Sha256::new();
     for (uri, document) in plan.contract.documents() {
@@ -1179,17 +1182,20 @@ fn readme(plan: &SdkPlan, example: Option<&native_example::NativeExample>) -> St
     } else {
         "[example findings](docs/coverage.json)"
     };
-    let mut out = format!(
-        "# {name} — C++20 SDK\n\n```sh\ncmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=\"$PWD/install\" -DSUSPECT_SDK_BUILD_DOCS=ON\ncmake --build build\nctest --test-dir build --output-on-failure\ncmake --build build --target sdk_docs\ncmake --install build\n```\n\nConsumer CMake:\n\n```cmake\nfind_package({name} {} CONFIG REQUIRED)\ntarget_link_libraries(app PRIVATE {name}::{name})\n```\n\nInclude `<{name}/sdk.hpp>`. The installed target exports its C++20 and libcurl\nrequirements. Use `SUSPECT_SDK_WITH_CURL=OFF` for a core-only package with an\ninjected transport. Native documentation requires Doxygen 1.9.8 or newer; use\n`SUSPECT_SDK_BUILD_DOCS=OFF` when only building the library.\n",
-        plan.config.version
-    );
-    if let Some(example) = example {
-        let callsite = &example.callsite;
-        write!(out,"\n## First request\n\nThese actual public names and native constructors are compiled and run in\n`examples/client.cpp`. Fixed values originate in the checked example plan;\ncomments identify declared or synthesized examples.\n\n```cpp\n#include <{name}/sdk.hpp>\n#include <iostream>\nusing namespace {};\n\n{callsite}\n```\n",plan.config.namespace).unwrap();
-        if let (Some(scheme), Some(field)) = (&example.security_scheme, &example.credential_name) {
-            write!(out,"\nSupply the bearer credential for source scheme `{}` explicitly:\n\n```cpp\nCredentials credentials;\ncredentials.{field} = token; // application-supplied string\nauto connected = Client::with_curl(std::move(credentials));\nif (!connected) return 2;\nreturn first_request(connected.value());\n```\n\nThe executable uses a fixture when run without arguments. Passing a bearer token\nexplicitly executes one request against the source-declared server. Credential\nacquisition belongs to the application.\n",single_line(scheme)).unwrap();
-        }
+    let mut out = crate::first_request::Opening {
+        package: name,
+        language: "C++",
+        requires: "a C++20 compiler, CMake 3.24 or newer and libcurl 7.85 or newer",
+        install: format!(
+            "Build and install the package:\n\n```sh\ncmake -S . -B build -DCMAKE_BUILD_TYPE=Release\ncmake --build build --parallel\ncmake --install build --prefix ~/.local\n```\n\nThen use it in your own `CMakeLists.txt`:\n\n```cmake\nfind_package({name} {} CONFIG REQUIRED)\ntarget_link_libraries(app PRIVATE {name}::{name})\n```",
+            plan.config.version
+        ),
+        fence: "cpp",
+        example: native_example::first_request(plan),
+        file: Some("examples/quickstart.cpp"),
     }
+    .render(&plan.protocol, plan.credential_env());
+    out.push_str("`-DSUSPECT_SDK_WITH_CURL=OFF` builds the package without libcurl, for a transport of your own. `ctest --test-dir build` runs the packaged examples offline.\n");
     out.push_str("\n## Documentation\n\n- [API reference](docs/reference.md) — index over every operation and model type\n- [Operations](docs/operations.md) — grouped into one page per API tag\n- [Models](docs/models.md) — every native type and its codec\n- [SDK guide](docs/guide.md) — building against and consuming the package\n");
     if plan.credential_env().is_some() {
         out.push_str("- [Environment credentials](docs/credentials.md) — optional v1 policy\n");

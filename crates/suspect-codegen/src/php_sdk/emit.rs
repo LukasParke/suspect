@@ -970,7 +970,7 @@ fn php(value: &str) -> String {
     out.push('"');
     out
 }
-fn comment_inline(text: &str) -> String {
+pub(super) fn comment_inline(text: &str) -> String {
     text.replace("*/", "* /")
         .replace("?>", "? >")
         .replace("<?", "< ?")

@@ -1,6 +1,6 @@
 {
   "rust/Cargo.toml": "d2a0d7c9b3e5d0d3b6c1deb9824be10d4c3c39e0339e0f40a796767673d07593",
-  "rust/README.md": "d9f0d96eda2b241bc4479e9140cb9b9bca4b1a4ea074009d18be0af8664b7590",
+  "rust/README.md": "17f5ac04a6599c5ff5a18caf5394d1f5741b12b1b451033b357d9f490f3d3d43",
   "rust/docs/execution-contract.md": "b2d85dd0a3dd6d9350f258167dd724b1dd4ba34c1c7fb8fe28d7cc0388296655",
   "rust/docs/models.md": "059e4e95e79322bbfcb655ed6a927f2293ab678c9a206c6a4cc2f8bf4a61dc57",
   "rust/docs/operations.md": "b3fdb47e24f54d668c6d718c461837e58466c6fbaf0d2b67c479bca260c20a55",
@@ -23,7 +23,7 @@
   "rust/src/http/servers.rs": "f1f90b3bb2211636412ad792589aae145fc9558a831f0b8e9edf34af7c9d0661",
   "rust/src/http/stream.rs": "49fdda0f9a8dd313244e0c614872b946878a28e527e2d69ccc413968a87ded85",
   "rust/src/json.rs": "d951a79e544b8ccc6dd71dec02edfed6b1df3e0ec6353c759cb945d6447fbed0",
-  "rust/src/lib.rs": "7857741f7d7f33e0e6334243c904524389ac5620cfc9d4f9c2339272261b6902",
+  "rust/src/lib.rs": "c3f95463474f7e0ac68ca1ed8bddc778a1cb916a34c6f9c71e3bd2812c1ad2bb",
   "rust/src/models.rs": "f22483e8a0a2b60e6cc05ce9a111674253df76226be37a0288197da002237212",
   "rust/src/operations/anonymous.rs": "56c2320c6758b26997fccbf56aa34534a5f0b9ab565de0315285898d212aa539",
   "rust/src/operations/both.rs": "2fb828c47b14857734357ffa07e4e9d05d0bda81880439fc1788df1cdaf0b930",

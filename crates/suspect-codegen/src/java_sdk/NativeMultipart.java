@@ -18,8 +18,8 @@ public final class NativeMultipart {
     }
     private static StyledPartsInput input() {
         return StyledPartsInput.builder(StyledPartsMultipart.builder(
-                StyledPartsMultipartColorPart.builder(ComponentsRequestBodiesStyledMultipartFormDataColor.builder(JsonNumber.of(2), JsonNumber.of(1)).build()).build(),
-                StyledPartsMultipartDeepPart.builder(ComponentsRequestBodiesStyledMultipartFormDataDeep.builder(JsonNumber.of(2), JsonNumber.of(1)).build()).build(),
+                StyledPartsMultipartColorPart.builder(StyledRequestMultipartColor.builder(JsonNumber.of(2), JsonNumber.of(1)).build()).build(),
+                StyledPartsMultipartDeepPart.builder(StyledRequestMultipartDeep.builder(JsonNumber.of(2), JsonNumber.of(1)).build()).build(),
                 StyledPartsMultipartListPart.builder(List.of("blue", "black")).build(),
                 StyledPartsMultipartPipePart.builder(List.of("a", "b")).build(),
                 StyledPartsMultipartPlainPart.builder("  a=b&c + %20  ").build(),

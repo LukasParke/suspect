@@ -18,6 +18,7 @@ pub(crate) struct InputSlot<'a> {
     pub required: bool,
     pub container: SourceId,
 }
+#[derive(Clone, Copy)]
 pub(crate) struct BoundInput<'a> {
     pub name: &'a str,
     pub required: bool,

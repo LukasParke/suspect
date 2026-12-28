@@ -950,6 +950,9 @@ package, site = map(Path, sys.argv[1:])
 assert Path(sdk.__file__).is_relative_to(site), 'docs consumer must import the installed wheel'
 coverage = json.loads((package / 'docs/_build/html/coverage.json').read_text())
 bindings = json.loads((package / 'docs/source-bindings.json').read_text())
+if 'shared' in bindings:
+    from __IMPORT__._registry import restore
+    bindings = restore(bindings)
 documented = set(coverage['documented'])
 for name in ('Client', 'AsyncClient', 'SdkError', 'ApiError', 'Unset', 'UNSET', 'models', 'codecs'):
     assert '__IMPORT__.' + name in documented, name

@@ -491,7 +491,30 @@ maps(path.join(installed, 'dist'));
                 .split_once("\n```")
                 .unwrap()
                 .0;
-            std::fs::write(consumer.join("readme-example.ts"), example).unwrap();
+            // The first request reads Node's environment, and this consumer has
+            // no Node types.
+            let ambient = if http {
+                "declare const process: { env: Record<string, string | undefined> };\n"
+            } else {
+                ""
+            };
+            std::fs::write(
+                consumer.join("readme-example.ts"),
+                format!("{example}\n{ambient}"),
+            )
+            .unwrap();
+            if http {
+                std::fs::write(
+                    consumer.join("first-request.ts"),
+                    content(&files, "typescript/examples/first-request.ts")
+                        .replace(
+                            "'../operations.js'",
+                            "'@suspect-fixtures/model-codecs/operations'",
+                        )
+                        .replace("'../json.js'", "'@suspect-fixtures/model-codecs/json'"),
+                )
+                .unwrap();
+            }
             checked(
                 tools
                     .node()
@@ -516,12 +539,16 @@ maps(path.join(installed, 'dist'));
                     ]),
             );
             checked(tools.node().current_dir(&consumer).arg("out/consumer.js"));
-            checked(
-                tools
-                    .node()
-                    .current_dir(&consumer)
-                    .arg("out/readme-example.js"),
-            );
+            // The first request of an HTTP client calls the real server, so it
+            // is only compiled.
+            if !http {
+                checked(
+                    tools
+                        .node()
+                        .current_dir(&consumer)
+                        .arg("out/readme-example.js"),
+                );
+            }
         }
     }
 }
@@ -580,7 +607,7 @@ try {
 "#,
         r#"
 import { operations, createClient } from '@suspect-fixtures/model-codecs';
-import { firstRequest } from './readme-example.js';
+import { firstRequest } from './first-request.js';
 const options: operations.ClientOptions = {
   auth: {apiKey:'fixture-key'},
   fetch: async (input, init) => {

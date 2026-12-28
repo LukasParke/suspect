@@ -610,7 +610,7 @@ pub fn plan_sdk_with_profiles(
                 source: p.source().use_site().source().clone(),
                 schema: p.codec().schema().id().clone(),
                 wire_name: p.name().into(),
-                name: models::allocate(&models::member(p.name()), &mut members),
+                name: models::allocate(&models::member(&crate::model_naming::spoken(p.name())), &mut members),
                 required: p.required(),
                 native_type: model_plan
                     .native_type(p.codec().schema().id())

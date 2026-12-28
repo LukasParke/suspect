@@ -1,6 +1,7 @@
 {
   "Package.swift": "cdb683ae38b05db24dbec82614e2054b7ff847e36d24e046312ac38dadbb5c44",
-  "README.md": "0cfe40982182146b55b67c8c3c7c8cd915aac50d21e48d80a4965a40b5460a05",
+  "README.md": "c10f346e5fd354db60f6fbffa959185a74d584e4b746beb32d3c11a4e075b6b1",
+  "Snippets/Quickstart.swift": "24fb07f4e69a77849a21771ef0e590f7b5b2661e24bb7e8e6fe2136f5e385b97",
   "Sources/SwiftEnvSDK/Attribution.swift": "bcc2152b5ed5b9627eca02720c61bd2883a401b3d7577d0f6608d8ac328d130a",
   "Sources/SwiftEnvSDK/Client.swift": "af3c18c57956ceba740afe2944222d347706240d503f99a4d53ea997204fb06f",
   "Sources/SwiftEnvSDK/Codecs.swift": "2186544e299b81831ee87e309daf4a81f382725aa119fde74a67ae3eaed63a98",

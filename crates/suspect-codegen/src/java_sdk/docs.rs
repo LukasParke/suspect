@@ -51,6 +51,8 @@ pub struct JavaOperationExample {
     /// Input builder expression; `None` when a required parameter or body has
     /// no usable example.
     pub input_expression: Option<String>,
+    /// The same with only the inputs that the source requires.
+    pub required_input_expression: Option<String>,
     /// Example values for this operation whose schemas have Java symbols.
     pub entries: Vec<JavaExample>,
     /// Native byte fixtures are explicitly synthesized and checked as octets.
@@ -190,6 +192,8 @@ pub(crate) fn plan_examples(
                         optional.join("")
                     )
                 }),
+                required_input_expression: available
+                    .then(|| format!("{}.builder({}).build()", op.input_type, required.join(", "))),
                 entries,
                 synthesized_native_bytes: native_bytes,
             }
@@ -592,67 +596,115 @@ pub(crate) fn coverage(plan: &SdkPlan) -> String {
             "responses":op.responses.iter().map(|r|json!({"status":r.wire.status_key(),"type":r.variant_name,"href":format!("{}.{}.html",plan.package().api_name,r.variant_name)})).collect::<Vec<_>>() })).collect::<Vec<_>>()
     }))
 }
-pub(crate) fn quickstart(plan: &SdkPlan) -> String {
-    let chosen = plan
-        .operations()
-        .iter()
-        .zip(plan.native_examples())
-        .filter(|(o, e)| o.success_type != "Never" && e.input_expression.is_some())
-        .min_by_key(|(o, _)| (o.body.is_some(), o.parameters.len()));
-    let Some((op, example)) = chosen else {
-        return String::new();
-    };
+/// The operation of the first request and a complete program that calls it:
+/// credentials and the server come from the environment, and the answer is
+/// printed.
+pub(crate) fn quickstart(plan: &SdkPlan) -> Option<(&wire::OperationPlan, String)> {
+    use crate::first_request::{CredentialKind, SERVER, credentials, needs_server, ranked};
+    let op = ranked(plan.protocol(), plan.operations(), |op| {
+        op.wire.source().use_site().source()
+    })
+    .into_iter()
+    .find(|op| op.success_type != "Never" && example_input(plan, op).is_some())?;
     let package = &plan.package().package;
     let api = &plan.package().api_name;
-    let input = if op.parameters.is_empty() && op.body.is_none() {
+    let input = if op.input_is_optional() {
         String::new()
     } else {
-        example.input_expression.clone().unwrap()
+        example_input(plan, op)?.to_owned()
     };
-    if plan.credential_env().is_some() {
-        let args = if input.is_empty() {
-            "options".to_owned()
-        } else {
-            format!("{input},options")
-        };
-        return format!(
-            "import {package}.*;\nimport static {package}.JsonRuntime.*;\nimport static {package}.{api}.*;\n\n/** Source-bound request using the configured creation-time environment policy. */\npublic final class GettingStarted {{\n    private GettingStarted() {{}}\n    /** Run one checked request. @param client client @param options request choices */\n    public static void run({api} client,RequestOptions options) {{\n        try(var response=client.{}({args})) {{ System.out.println(response.status()); }}\n    }}\n    /** Use source servers or an explicit server argument. @param args optional server */\n    public static void main(String[] args) {{\n        var request=RequestOptions.builder();\n        if(args.length>0)request.serverUrl(java.net.URI.create(args[0]));\n        String document=System.getenv(\"OPENAPI_DOCUMENT_URL\");if(document!=null)request.documentUrl(java.net.URI.create(document));\n        try(var client={api}.fromEnv()) {{ run(client,request.build()); }}\n    }}\n}}\n",
-            op.method_name
-        );
-    }
-    let mut credentials = String::new();
-    if let wire::SecurityPlan::Alternatives { alternatives, .. } = op.wire.security()
-        && !alternatives.iter().any(|a| a.is_anonymous())
-    {
-        for requirement in alternatives[0].requirements() {
-            let scheme = q(requirement.name());
-            credentials.push_str(&match requirement.credential(){
-            wire::CredentialHook::Bearer{..}=>format!("\n                .credential({scheme}, System.getenv(\"API_TOKEN\"))"),
-            wire::CredentialHook::Basic=>format!("\n                .basic({scheme}, System.getenv(\"API_USERNAME\"), System.getenv(\"API_PASSWORD\"))"),
-            wire::CredentialHook::ApiKey{..}=>format!("\n                .apiKey({scheme}, System.getenv(\"API_KEY\"))"),
-            _=>format!("\n                .authorization({scheme}, context -> HttpRuntime.Authorization.of(System.getenv(\"AUTH_SCHEME\"), System.getenv(\"AUTH_CREDENTIAL\")))"),
+    let mut options = String::new();
+    let credentials = credentials(&op.wire, plan.credential_env());
+    for credential in &credentials {
+        let scheme = q(&credential.scheme);
+        let variable = format!("System.getenv({})", q(&credential.variable));
+        let bearer = crate::first_request::bearer(plan.protocol(), credential);
+        options.push_str(&match credential.kind {
+            CredentialKind::Token if bearer => {
+                format!("\n                .credential({scheme}, {variable})")
+            }
+            CredentialKind::Token => format!("\n                .apiKey({scheme}, {variable})"),
+            CredentialKind::Basic => format!(
+                "\n                .basic({scheme}, System.getenv({}), {variable})",
+                q(&credential.user_variable())
+            ),
+            CredentialKind::Authorization => format!(
+                "\n                .authorization({scheme}, context -> HttpRuntime.Authorization.of(\"Bearer\", {variable}))"
+            ),
         });
-        }
     }
-    format!(
-        "import {package}.*;\nimport static {package}.JsonRuntime.*;\nimport static {package}.{api}.*;\n\n/** A complete source-bound native request. */\npublic final class GettingStarted {{\n    private GettingStarted() {{}}\n    /** Run with explicit configuration. @param client client */\n    public static void run({api} client) {{\n        try (var response=client.{}({input})) {{ System.out.println(response.status()); }}\n    }}\n    /** Use source servers, or an explicit URL argument. @param args optional server */\n    public static void main(String[] args) {{\n        var options=HttpRuntime.Options.builder(){credentials};\n        if(args.length>0)options.serverUrl(java.net.URI.create(args[0]));\n        String document=System.getenv(\"OPENAPI_DOCUMENT_URL\");if(document!=null)options.documentUrl(java.net.URI.create(document));\n        try(var client=new {api}(options.build())) {{ run(client); }}\n    }}\n}}\n",
-        op.method_name
-    )
+    let server = needs_server(&op.wire).then(|| {
+        format!(".serverUrl(java.net.URI.create(System.getenv({})))", q(SERVER))
+    });
+    // `fromEnv` reads the credentials itself; the server is then a choice of the call.
+    let environment = plan.credential_env().is_some() && credentials.is_empty();
+    let (setup, client, input) = match (environment, server) {
+        (true, None) => (String::new(), format!("{api}.fromEnv()"), input),
+        (true, Some(server)) => (
+            String::new(),
+            format!("{api}.fromEnv()"),
+            format!(
+                "{input}{}RequestOptions.builder(){server}.build()",
+                if input.is_empty() { "" } else { ", " }
+            ),
+        ),
+        (false, server) => {
+            if let Some(server) = server {
+                options.push_str(&format!("\n                {server}"));
+            }
+            (
+                format!(
+                    "        var options = HttpRuntime.Options.builder(){options}\n                .build();\n"
+                ),
+                format!("new {api}(options)"),
+                input,
+            )
+        }
+    };
+    let answer = crate::first_request::answer(&op.wire)
+        .and_then(|schema| {
+            plan.models()
+                .symbols()
+                .iter()
+                .find(|symbol| symbol.source() == schema)
+        })
+        .map_or_else(
+            || "response.status()".to_owned(),
+            |symbol| format!("{}.encode(response.data())", symbol.name()),
+        );
+    Some((
+        &op.wire,
+        format!(
+            "import {package}.*;\nimport static {package}.JsonRuntime.*;\nimport static {package}.{api}.*;\n\n/** The first request from the README. */\npublic final class GettingStarted {{\n    private GettingStarted() {{}}\n\n    /** Create a client and call it. @param args unused */\n    public static void main(String[] args) {{\n{setup}        try (var client = {client}) {{\n            run(client);\n        }}\n    }}\n\n    /** Call the API and print the answer. @param client client */\n    public static void run({api} client) {{\n        try (var response = client.{}({input})) {{\n            System.out.println({answer});\n        }}\n    }}\n}}\n",
+            op.method_name
+        ),
+    ))
+}
+fn example_input<'a>(plan: &'a SdkPlan, op: &super::http::JavaOperation) -> Option<&'a str> {
+    plan.native_examples()
+        .iter()
+        .find(|example| example.source == op.source)?
+        .required_input_expression
+        .as_deref()
 }
 pub(crate) fn readme(plan: &SdkPlan) -> String {
     let api = &plan.package().api_name;
-    let package = &plan.package().package;
     let artifact = &plan.maven().artifact_id;
     let version = &plan.package().version;
-    let mut text = format!(
-        "# {api}: Java SDK\n\nMaven coordinates: `{}:{artifact}:{version}`. Java release: **{}**. No runtime dependencies. Source semantics use the shared versioned HTTP protocol plan.\n\n```sh\nmvn -B install\njava -ea -cp target/{artifact}-{version}.jar {package}.SdkExamples\n```\n\n",
-        plan.maven_group_id(),
-        plan.maven().java_release
-    );
-    let quick = quickstart(plan);
-    if !quick.is_empty() {
-        text.push_str(&format!("## First request\n\nThis is the exact compilable `examples/GettingStarted.java`:\n\n```java\n{quick}```\n\n"));
+    let group = plan.maven_group_id();
+    let mut text = crate::first_request::Opening {
+        package: &format!("{group}:{artifact}"),
+        language: "Java",
+        requires: &format!("Java {} or newer", plan.maven().java_release),
+        install: format!(
+            "Maven:\n\n```xml\n<dependency>\n  <groupId>{group}</groupId>\n  <artifactId>{artifact}</artifactId>\n  <version>{version}</version>\n</dependency>\n```\n\nGradle:\n\n```kotlin\nimplementation(\"{group}:{artifact}:{version}\")\n```"
+        ),
+        fence: "java",
+        example: quickstart(plan),
+        file: Some("examples/GettingStarted.java"),
     }
+    .render(plan.protocol(), plan.credential_env());
+    text.push_str("The package has no dependencies. Use one client for many calls; closing it releases its connections.\n\n");
     if let Some(policy) = plan.credential_env() {
         text.push_str(&include_str!("readme-credential-env.md").replace("{client}", api));
         text.push_str("\nConfigured source bindings (variable names only):\n\n| Source scheme | Runtime variable | Attachment |\n| --- | --- | --- |\n");

@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use serde_json::{Map, Value, json};
-use suspect_gen::filters::ts_identifier;
+use suspect_gen::filters::{is_ts_identifier, ts_identifier};
 use suspect_ir::contract::{Contract, ContractSeverity, SchemaDialect, SchemaId};
 
 use crate::OutFile;
@@ -1267,11 +1267,13 @@ fn allocate_names(
             .get(id)
             .map(|name| ts_identifier(&crate::rust_models::pascal(&name)))
             .unwrap_or_else(|| {
-                ts_identifier(if decoded.is_empty() {
-                    "Schema"
+                if decoded.is_empty() {
+                    "Schema".into()
+                } else if is_ts_identifier(&decoded) && !decoded.starts_with('_') {
+                    ts_identifier(&decoded)
                 } else {
-                    &decoded
-                })
+                    ts_identifier(&crate::rust_models::pascal(&decoded))
+                }
             });
         for view in views.iter().copied().collect::<BTreeSet<_>>() {
             proposed
@@ -1393,7 +1395,7 @@ fn declaration_comment(description: &str, source: &str, remarks: &str) -> String
         description
     };
     format!(
-        "/**\n * Source description: {}\n *\n * @remarks\n * OpenAPI source: {}\n *\n * {remarks}\n */\n",
+        "/**\n * {}\n *\n * @remarks\n * OpenAPI source: {}\n *\n * {remarks}\n */\n",
         escape_prose(description)
             .replace('_', "&#95;")
             .replace('~', "&#126;"),

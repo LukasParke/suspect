@@ -9,26 +9,10 @@ use suspect_schema::{OwnedCompiler, OwnedOutcome, OwnedSchema};
 
 pub(super) struct NativeExample {
     pub source: String,
-    pub callsite: String,
-    pub credential_name: Option<String>,
-    pub security_scheme: Option<String>,
 }
 
 pub(super) fn example(plan: &SdkPlan) -> Option<NativeExample> {
-    let roots = plan
-        .models
-        .symbols()
-        .map(|s| s.source.clone())
-        .collect::<Vec<_>>();
-    let compiler = OwnedCompiler::new(plan.config.validation.clone());
-    let validator = if plan.program.version == suspect_schema::OwnedProgram::V3_VERSION {
-        compiler.compile_v3(plan.contract.clone(), &roots)
-    } else if plan.program.version == suspect_schema::OwnedProgram::V2_VERSION {
-        compiler.compile_v2(plan.contract.clone(), &roots)
-    } else {
-        compiler.compile(plan.contract.clone(), &roots)
-    }
-    .ok()?;
+    let validator = validator(plan)?;
     let mut operations = plan.operations.iter().collect::<Vec<_>>();
     operations.sort_by_key(|op| op.body.is_none());
     for op in operations {
@@ -56,20 +40,6 @@ pub(super) fn example(plan: &SdkPlan) -> Option<NativeExample> {
         else {
             continue;
         };
-        let parameter_example = |schema: &suspect_ir::contract::SchemaId| {
-            examples
-                .entries
-                .iter()
-                .find(|e| &e.schema == schema && matches!(e.role, ExampleRole::Parameter { .. }))
-        };
-        if op.parameters.iter().any(|p| {
-            p.required
-                && p.value
-                    .schema()
-                    .is_none_or(|schema| parameter_example(schema).is_none())
-        }) {
-            continue;
-        }
         let Some(response) = response_fixture(op, &examples.entries) else {
             continue;
         };
@@ -80,74 +50,22 @@ pub(super) fn example(plan: &SdkPlan) -> Option<NativeExample> {
             string(op.wire.method().as_str()),
         );
         let mut callsite = String::from("int first_request(Client& client) {\n");
+        let Some(values) = arguments(plan, &validator, op, &examples.entries) else {
+            continue;
+        };
         let mut args = Vec::new();
-        let mut usable = true;
-        for arg in &op.constructor.parameters {
-            let expression = if arg.member_name == "body" {
-                let Some(body) = &op.body else {
-                    usable = false;
-                    break;
-                };
-                let mut selected = None;
-                for media in &body.media {
-                    if media.requires_content_type {
-                        continue;
-                    }
-                    if let Some(value) = protocol_value(
-                        plan,
-                        &validator,
-                        &media.value,
-                        &examples.entries,
-                        media.wire.media_type().declared(),
-                        media.wire.representation(),
-                    ) {
-                        selected = Some(if body.choice_type.is_some() {
-                            format!("{}({value})", media.wrapper_type)
-                        } else {
-                            value
-                        });
-                        break;
-                    }
-                }
-                let Some(value) = selected else {
-                    usable = false;
-                    break;
-                };
-                value
-            } else {
-                let Some(source) = arg.value.schema() else {
-                    usable = false;
-                    break;
-                };
-                let Some(entry) = parameter_example(source) else {
-                    usable = false;
-                    break;
-                };
-                let Some(value) = native_value(plan, &validator, source, &entry.value, 0) else {
-                    usable = false;
-                    break;
-                };
-                value
-            };
+        for argument in values {
             writeln!(
                 callsite,
                 "    // Source-validated values; exact origins are in docs/coverage.json."
             )
             .unwrap();
-            if arg.member_name == "body" {
-                let expression = if arg.value.cpp_type == "std::string" {
-                    format!("std::string({expression})")
-                } else {
-                    expression
-                };
-                writeln!(callsite, "    auto body = {expression};").unwrap();
+            if argument.body {
+                writeln!(callsite, "    auto body = {};", argument.expression).unwrap();
                 args.push("std::move(body)".into());
             } else {
-                args.push(expression);
+                args.push(argument.expression);
             }
-        }
-        if !usable {
-            continue;
         }
         let input = if args.is_empty() {
             String::new()
@@ -159,12 +77,234 @@ pub(super) fn example(plan: &SdkPlan) -> Option<NativeExample> {
         writeln!(out,"\nint main(int argc, char** argv) {{\n    (void)argv; Credentials credentials;\n    {}\n    if (argc > 1) {{\n#if defined({}_HAS_CURL)\n        auto connected = Client::with_curl(std::move(credentials));\n        if (!connected) {{ std::cerr << connected.error().message; return 2; }}\n        return first_request(connected.value());\n#else\n        std::cerr << \"Build with SUSPECT_SDK_WITH_CURL for network execution\"; return 2;\n#endif\n    }}\n    ClientOptions fixture; fixture.server_url = \"https://fixture.invalid\";\n    Client client(std::make_shared<FixtureTransport>(), std::move(credentials), fixture);\n    return first_request(client);\n}}",credential.map(|c|format!("credentials.{} = argc > 1 ? argv[1] : \"example-fixture-token\";",c.field_name)).unwrap_or_default(),plan.config.name).unwrap();
         return Some(NativeExample {
             source: out,
-            callsite,
-            credential_name: credential.map(|c| c.field_name.clone()),
-            security_scheme: credential.map(|c| c.wire.name().to_owned()),
         });
     }
     None
+}
+
+fn validator(plan: &SdkPlan) -> Option<OwnedSchema> {
+    let roots = plan
+        .models
+        .symbols()
+        .map(|s| s.source.clone())
+        .collect::<Vec<_>>();
+    let compiler = OwnedCompiler::new(plan.config.validation.clone());
+    if plan.program.version == suspect_schema::OwnedProgram::V3_VERSION {
+        compiler.compile_v3(plan.contract.clone(), &roots)
+    } else if plan.program.version == suspect_schema::OwnedProgram::V2_VERSION {
+        compiler.compile_v2(plan.contract.clone(), &roots)
+    } else {
+        compiler.compile(plan.contract.clone(), &roots)
+    }
+    .ok()
+}
+
+/// One value of an input's constructor.
+struct Argument {
+    body: bool,
+    expression: String,
+}
+
+/// The values an input's constructor takes, which are the ones the source
+/// requires. `None` when one of them has no example.
+fn arguments(
+    plan: &SdkPlan,
+    validator: &OwnedSchema,
+    op: &PlannedOperation,
+    entries: &[ExampleEntry],
+) -> Option<Vec<Argument>> {
+    let mut arguments = Vec::new();
+    for argument in &op.constructor.parameters {
+        let body = argument.member_name == "body";
+        let expression = if body {
+            let body = op.body.as_ref()?;
+            let value = body
+                .media
+                .iter()
+                .filter(|media| !media.requires_content_type)
+                .find_map(|media| {
+                    let value = protocol_value(
+                        plan,
+                        validator,
+                        &media.value,
+                        entries,
+                        media.wire.media_type().declared(),
+                        media.wire.representation(),
+                    )?;
+                    Some(if body.choice_type.is_some() {
+                        format!("{}({value})", media.wrapper_type)
+                    } else {
+                        value
+                    })
+                })?;
+            if argument.value.cpp_type == "std::string" {
+                format!("std::string({value})")
+            } else {
+                value
+            }
+        } else {
+            let schema = argument.value.schema()?;
+            let entry = entries.iter().find(|entry| {
+                &entry.schema == schema && matches!(entry.role, ExampleRole::Parameter { .. })
+            })?;
+            native_value(plan, validator, schema, &entry.value, 0)?
+        };
+        arguments.push(Argument { body, expression });
+    }
+    Some(arguments)
+}
+
+/// The operation of the first request and a complete program that calls it with
+/// the bundled libcurl transport.
+pub(super) fn first_request(plan: &SdkPlan) -> Option<(&w::OperationPlan, String)> {
+    use crate::first_request::{CredentialKind, SERVER, credentials, needs_server, ranked};
+    let validator = validator(plan)?;
+    let (op, arguments) = ranked(&plan.protocol, &plan.operations, |op| {
+        op.wire.source().use_site().source()
+    })
+    .into_iter()
+    .filter(|op| {
+        !op.wire.responses().iter().any(|response| {
+            response
+                .media()
+                .iter()
+                .any(|media| matches!(media.representation(), w::Representation::Stream { .. }))
+        })
+    })
+    .find_map(|op| {
+        let entries = plan
+            .examples
+            .operations()
+            .iter()
+            .find(|examples| &examples.source == op.wire.source().terminal().source())
+            .map_or(&[][..], |examples| &examples.entries);
+        Some((op, arguments(plan, &validator, op, entries)?))
+    })?;
+    // Every variable that the program reads, with the name it has in the program.
+    let mut variables = Vec::<(String, String)>::new();
+    let mut setup = String::new();
+    let mut options = String::new();
+    let mut read = |variable: &str| {
+        let local = variable.to_ascii_lowercase();
+        variables.push((variable.to_owned(), local.clone()));
+        local
+    };
+    if plan.credential_env().is_none() {
+        let requirements = op
+            .wire
+            .security()
+            .alternatives()
+            .first()
+            .map_or(&[][..], |alternative| alternative.requirements());
+        let credentials = credentials(&op.wire, None);
+        if !credentials.is_empty() {
+            setup.push_str("    Credentials credentials;\n");
+        }
+        for (credential, requirement) in credentials.iter().zip(requirements) {
+            let field = &plan.credential_for(requirement).field_name;
+            let value = match credential.kind {
+                CredentialKind::Token => read(&credential.variable),
+                CredentialKind::Basic => {
+                    let user = read(&credential.user_variable());
+                    format!("BasicCredentials({user}, {})", read(&credential.variable))
+                }
+                CredentialKind::Authorization => {
+                    let token = read(&credential.variable);
+                    format!(
+                        "[{token} = std::string({token})](const CredentialRequest&) {{\n        return Result<Authorization, TransportError>::success(Authorization(\"Bearer\", {token}));\n    }}"
+                    )
+                }
+            };
+            writeln!(setup, "    credentials.{field} = {value};").unwrap();
+        }
+        options = if credentials.is_empty() {
+            "{}".into()
+        } else {
+            "std::move(credentials)".into()
+        };
+    }
+    if needs_server(&op.wire) {
+        let server = read(SERVER);
+        write!(
+            setup,
+            "    ClientOptions options;\n    options.server_url = {server};\n"
+        )
+        .unwrap();
+        if !options.is_empty() {
+            options.push_str(", ");
+        }
+        options.push_str("std::move(options)");
+    } else if options == "{}" {
+        options.clear();
+    }
+    let constructor = if plan.credential_env().is_some() {
+        "from_env"
+    } else {
+        "with_curl"
+    };
+    let mut reads = String::new();
+    if !variables.is_empty() {
+        for (variable, local) in &variables {
+            writeln!(
+                reads,
+                "    const char* {local} = std::getenv(\"{variable}\");"
+            )
+            .unwrap();
+        }
+        let missing = variables
+            .iter()
+            .map(|(_, local)| format!("!{local}"))
+            .collect::<Vec<_>>()
+            .join(" || ");
+        let names = variables
+            .iter()
+            .map(|(variable, _)| variable.as_str())
+            .collect::<Vec<_>>()
+            .join(" and ");
+        write!(
+            reads,
+            "    if ({missing}) {{\n        std::cerr << \"Set {names}.\\n\";\n        return 2;\n    }}\n"
+        )
+        .unwrap();
+    }
+    let input = if arguments.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "{}({})",
+            op.input_type,
+            arguments
+                .iter()
+                .map(|argument| argument.expression.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    let print = crate::first_request::answer(&op.wire)
+        .and_then(|schema| plan.models.symbol(schema))
+        .map_or_else(
+            || {
+                "    std::visit([](const auto& answer) { std::cout << answer.response.status << '\\n'; }, result.value());\n".to_owned()
+            },
+            |model| {
+                format!(
+                    "    const auto& answer = std::get<0>(result.value());\n    std::cout << {}::encode(answer.data).value() << '\\n';\n",
+                    model.codec_name
+                )
+            },
+        );
+    let standard = if variables.is_empty() {
+        ""
+    } else {
+        "#include <cstdlib>\n"
+    };
+    Some((
+        &op.wire,
+        format!(
+            "{standard}#include <iostream>\n#include <{}/sdk.hpp>\n\nint main() {{\n    using namespace {};\n{reads}{setup}    auto client = Client::{constructor}({options});\n    if (!client) {{\n        std::cerr << client.error().message << '\\n';\n        return 1;\n    }}\n    auto result = client.value().{}({input});\n    if (!result) {{\n        std::visit([](const auto& error) {{\n            if constexpr (std::is_same_v<std::decay_t<decltype(error)>, SdkError>)\n                std::cerr << error.message << '\\n';\n            else\n                std::cerr << \"HTTP \" << error.response.status << '\\n';\n        }}, result.error());\n        return 1;\n    }}\n{print}}}\n",
+            plan.config.name, plan.config.namespace, op.method_name
+        ),
+    ))
 }
 
 // Use v2 roles to select real codec samples. In particular a RequestPart sample

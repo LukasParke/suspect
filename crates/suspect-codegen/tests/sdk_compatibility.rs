@@ -1157,19 +1157,14 @@ fn source_correspondence_reports_model_renames_without_inventing_wire_breaks() {
     let report = compatibility::compare(before, fixture.load(), &selection(), &targets()).unwrap();
     assert!(report.wire.is_empty(), "{:?}", report.wire);
     for native in &report.native {
-        let (old_name, new_name) = if native.backend == Backend::TypescriptHttp {
-            ("_$defs_Thing", "_$defs_RenamedThing")
-        } else {
-            ("Thing", "RenamedThing")
-        };
         let renamed = native
             .changes
             .iter()
             .find(|change| {
-                change.code == "native-model-renamed" && change.before == Some(json!(old_name))
+                change.code == "native-model-renamed" && change.before == Some(json!("Thing"))
             })
             .unwrap_or_else(|| panic!("{:?}", native.changes));
-        assert_eq!(renamed.after, Some(json!(new_name)));
+        assert_eq!(renamed.after, Some(json!("RenamedThing")));
         assert_eq!(renamed.impact, Impact::Breaking);
         assert!(
             renamed

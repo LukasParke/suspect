@@ -382,7 +382,10 @@ fn root(
     if plan.credential_env().is_some() {
         code.push_str("#[cfg(feature=\"http\")]\nmod credential_env;\n");
     }
-    if let Some(op) = plan.operations.first() {
+    let first = crate::first_request::ranked(plan.protocol(), &plan.operations, |op| {
+        op.wire.source().use_site().source()
+    });
+    if let Some(op) = first.first() {
         let snippet = format!(
             "# First request\n\n```no_run\n{}\n```",
             docs::example(plan, op, crate_name)

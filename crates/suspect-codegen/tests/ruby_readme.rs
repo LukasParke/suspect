@@ -99,10 +99,7 @@ fn no_input_readme_first_request_calls_the_first_callable_operation() {
             .unwrap()
             .content;
         let snippet = first_request(readme);
-        assert!(
-            snippet.contains("response = client.inspect_value\n"),
-            "{snippet}"
-        );
+        assert!(snippet.contains("client.inspect_value\n"), "{snippet}");
     }
 }
 
@@ -160,7 +157,7 @@ class ReadmeProbe::NetHTTPTransport
     yield ReadmeProbe::WireResponse.new(status: {status}, headers: {{'Content-Type' => 'application/json'}}, body: {body:?})
   end
 end
-credentials = {{'apiKey' => 'controlled-readme-token'}}
+ENV['API_TOKEN'] = 'controlled-readme-token'
 Timeout.timeout(5) {{ eval(File.binread('readme-fragment.rb'), binding, 'ruby/README.md first request') }}
 raise 'README did not perform exactly one request' unless REQUESTS.length == 1
 puts 'Actual README first request executed its allocated no-input source method'

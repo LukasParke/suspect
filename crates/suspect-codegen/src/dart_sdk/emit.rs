@@ -233,16 +233,29 @@ pub(super) fn package(plan: &Plan) -> Vec<OutFile> {
             include_str!("io_exact.dart")
         ),
     );
-    let readme = include_str!("README.md").to_owned();
+    let mut readme = crate::first_request::Opening {
+        package: name,
+        language: "Dart",
+        requires: "Dart 3.9.4 or newer",
+        install: format!("```sh\ndart pub add {name}\n```"),
+        fence: "dart",
+        example: http_emit::quickstart(plan),
+        file: Some("example/quickstart.dart"),
+    }
+    .render(&plan.protocol, plan.credential_env());
+    readme.push_str(&format!(
+        "\
+The package has no dependencies. `{name}_io.dart` includes the transport for `dart:io`; import `{name}.dart` to bring your own, in a browser for example.
+
+"
+    ));
     push(
         "README.md",
         format!(
-            "{}{}{}",
-            readme
+            "{readme}{}{}{}",
+            include_str!("README.md")
                 .replace("__PACKAGE__", name)
-                .replace("__VERSION__", version)
-                .replace("__OPENAPI__", plan.contract.openapi_version())
-                .replace("__QUICKSTART__", http_emit::quickstart(plan).trim_end()),
+                .replace("__VERSION__", version),
             if plan.program.version == suspect_schema::OwnedProgram::V3_VERSION {
                 format!(
                     "\n{}",
@@ -299,7 +312,9 @@ pub(super) fn package(plan: &Plan) -> Vec<OutFile> {
         format!("{}\n", crate::shared_json::evidence(&plan.program)),
     );
     push("example/source_examples.dart", http_emit::examples(plan));
-    push("example/quickstart.dart", http_emit::quickstart(plan));
+    if let Some((_, program)) = http_emit::quickstart(plan) {
+        push("example/quickstart.dart", program);
+    }
     push("sdk-manifest.json", http_emit::manifest(plan));
     files.sort_by(|a, b| a.path.cmp(&b.path));
     files

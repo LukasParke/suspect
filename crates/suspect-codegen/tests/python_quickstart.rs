@@ -494,6 +494,7 @@ import inspect
 import io
 import json
 from pathlib import Path
+import runpy
 import sys
 from typing import Any, get_type_hints
 from unittest.mock import patch
@@ -515,6 +516,9 @@ ROOT = Path(__file__).parent
 PACKAGE = ROOT / 'python'
 CONFIG = json.loads((ROOT / 'probe-config.json').read_text())
 BINDINGS = json.loads((PACKAGE / 'docs/source-bindings.json').read_text())
+if 'shared' in BINDINGS:
+    from __IMPORT__._registry import restore
+    BINDINGS = restore(BINDINGS)
 EXAMPLES = json.loads((PACKAGE / 'src/__IMPORT__/examples.json').read_text(), parse_float=JsonNumber, parse_int=JsonNumber)
 for example_operation in EXAMPLES['operations']:
     for example_entry in example_operation['entries']:
@@ -522,7 +526,6 @@ for example_operation in EXAMPLES['operations']:
             example_entry['role']['status'] = example_entry['role']['status'].to_int()
 assert Path(sdk.__file__ or '').is_relative_to(Path(sys.prefix)), 'must import installed wheel'
 sys.path.insert(0, str(PACKAGE / 'examples'))
-quickstart = importlib.import_module('quickstart')
 asynchronous = importlib.import_module('async_client')
 errors = importlib.import_module('errors')
 presence = importlib.import_module('presence')
@@ -530,7 +533,9 @@ transport_recipe = importlib.import_module('transport')
 validated = importlib.import_module('validated')
 
 for snippet in (ROOT / 'readme-snippets').glob('*.py'):
-    exec(compile(snippet.read_text(), str(snippet), 'exec'), {'__name__': 'readme_consumer'})
+    # The first request is a script that calls the server; it runs below.
+    if snippet.name != 'snippet_0.py':
+        exec(compile(snippet.read_text(), str(snippet), 'exec'), {'__name__': 'readme_consumer'})
 
 assert set(sdk.__all__) == {
     'Client', 'AsyncClient', 'ApiError', 'SdkError', 'CodecError', 'JsonError',
@@ -625,10 +630,10 @@ def decoded(request: httpx.Request) -> Any:
 
 def check_first(request: httpx.Request) -> None:
     if CONFIG['scenario'] == 'm2':
-        assert request.method == 'POST' and request.url.raw_path == b'/api/v1/widgets'
-        assert request.content == b'{"name":"alpha"}'
+        assert request.method == 'GET' and request.url.raw_path == b'/api/v1/widgets'
+        assert request.content == b''
     elif CONFIG['scenario'] == 'edge':
-        assert request.method == 'POST' and request.url.raw_path == b'/v1/probe/alpha%2Fslash?client=query%20value&body=query-body'
+        assert request.method == 'POST' and request.url.raw_path == b'/v1/probe/alpha%2Fslash'
         body = decoded(request)
         assert body['count'] == 9007199254740993 and isinstance(body['count'], int)
         assert body['properties'] == {'items': 120}
@@ -641,14 +646,16 @@ def check_first(request: httpx.Request) -> None:
         assert body['extra " values'] == [Decimal('2.50'), 2]
         assert body['class'] == "quotes: '\"\\\n雪\u2028 # still a value"
     else:
-        assert FIRST == 'create_keys'
-        assert request.method == 'POST' and request.url.raw_path == b'/api/v1/keys'
-        assert decoded(request) == {'expires_at': '2027-12-31T23:59:59Z', 'include_byok_in_limit': True, 'limit': 50, 'limit_reset': 'monthly', 'name': 'My New API Key'}
+        assert FIRST == 'get_credits'
+        assert request.method == 'GET' and request.url.raw_path == b'/api/v1/credits'
+        assert request.content == b''
 
 
 with patch('httpx.HTTPTransport', side_effect=factory), patch('httpx.AsyncHTTPTransport', side_effect=factory):
-    response = quickstart.first_request('dx-token')
-    assert response.status == SUCCESS['role']['status']
+    output = io.StringIO()
+    with patch.dict('os.environ', {'API_TOKEN': 'dx-token'}), redirect_stdout(output):
+        runpy.run_path(str(PACKAGE / 'examples/quickstart.py'))
+    assert output.getvalue().strip(), 'the first request prints its answer'
     check_first(seen[-1])
     assert closed == ['sync']
     response = asyncio.run(asynchronous.first_request_async('dx-token'))

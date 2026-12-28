@@ -426,9 +426,11 @@ pub(super) fn package(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
         "EXAMPLES.md".into(),
         http_examples::markdown(plan.examples(), "ruby examples/contract_examples.rb"),
     );
-    let (samples, quickstart) = examples(plan, package);
-    add("examples/contract_examples.rb".into(), samples);
-    if let Some(s) = quickstart {
+    add(
+        "examples/contract_examples.rb".into(),
+        examples(plan, package),
+    );
+    if let Some((_, s)) = quickstart(plan, package) {
         add("examples/quickstart.rb".into(), s);
     }
     add("source-map.json".into(), source_map(plan, package));
@@ -883,11 +885,11 @@ fn client(plan: &SdkPlan, ns: &str) -> String {
         for p in &op.parameters {
             writeln!(
                 out,
-                "    # @param {} [{}{}] wire parameter <code>{}</code>",
+                "    # @param {} [{}{}] {}",
                 p.keyword,
                 yard_value(plan, &p.value_type),
                 if p.required { "" } else { ", Unset" },
-                esc(&p.wire_name)
+                esc(&crate::param_docs::line(&p.wire))
             )
             .unwrap();
         }
@@ -1235,7 +1237,7 @@ fn sample(plan: &SdkPlan, v: &SampleValue, ns: &str) -> String {
         }
     }
 }
-fn examples(plan: &SdkPlan, p: &PackageConfig) -> (String, Option<String>) {
+fn examples(plan: &SdkPlan, p: &PackageConfig) -> String {
     let ns = &p.namespace;
     let mut out = format!(
         "# frozen_string_literal: true\n# Validated source examples; all exchanges are offline.\nrequire {}\n",
@@ -1244,7 +1246,6 @@ fn examples(plan: &SdkPlan, p: &PackageConfig) -> (String, Option<String>) {
     let bindings = http_examples::bindings(plan.examples());
     let mut responses = Vec::new();
     let mut calls = Vec::new();
-    let mut quick = None;
     for (oi, op) in plan.operations().iter().enumerate() {
         let Some(binding) = bindings.get(&op.source) else {
             continue;
@@ -1353,23 +1354,6 @@ fn examples(plan: &SdkPlan, p: &PackageConfig) -> (String, Option<String>) {
             .collect::<Vec<_>>()
             .join(", ");
         calls.push(format!("  client.{}({args})", op.method_name));
-        if quick.is_none() && op.body.is_some() {
-            let args = inputs
-                .iter()
-                .map(|i| {
-                    let n = plan
-                        .native_examples()
-                        .iter()
-                        .find(|n| {
-                            n.operation_source == op.source && n.entry_index == i.example_index
-                        })
-                        .unwrap();
-                    format!("{}: {}", i.name, sample(plan, &n.value, ns))
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            quick = Some(format!("client.{}({args})", op.method_name));
-        }
     }
     writeln!(out,"class ContractExampleTransport\n  attr_reader :calls\n  def initialize\n    @calls = []\n    @responses = {{{}}}\n  end\n  def exchange(request:, context:)\n    context.check!\n    @calls << request.operation_id\n    status, media, bytes = @responses.fetch(request.operation_id)\n    yield {ns}::WireResponse.new(status: status, headers: {{'Content-Type' => media}}, body: bytes)\n  end\nend",responses.join(", ")).unwrap();
     let auth = plan
@@ -1385,56 +1369,182 @@ fn examples(plan: &SdkPlan, p: &PackageConfig) -> (String, Option<String>) {
         .collect::<Vec<_>>()
         .join(", ");
     writeln!(out,"transport = ContractExampleTransport.new\n{ns}::Client.open(auth: {{{auth}}}, transport: transport, server_url: 'http://127.0.0.1') do |client|\n{}\nend\nraise 'missing example exchanges' unless transport.calls.length == {}\nputs 'Source-bound Ruby examples passed ({} offline exchanges)'",calls.join("\n"),calls.len(),calls.len()).unwrap();
-    let quick=quick.map(|call|format!("# frozen_string_literal: true\nrequire {}\nmodule {ns}\n  module Quickstart\n    def self.run(auth:, transport: nil, server_url: nil)\n      Client.open(auth: auth, transport: transport, server_url: server_url) do |client|\n        {call}\n      end\n    end\n  end\nend\n",q(&p.require_name)));
-    if quick.is_some() {
-        writeln!(out,"require_relative 'quickstart'\n{ns}::Quickstart.run(auth: {{{auth}}}, transport: transport, server_url: 'http://127.0.0.1')\nputs 'Native keyword quickstart passed through the installed gem'").unwrap();
+    out
+}
+/// The operation of the first request and a complete program that calls it:
+/// credentials and the server come from the environment, and the answer is
+/// printed.
+fn quickstart<'a>(
+    plan: &'a SdkPlan,
+    package: &PackageConfig,
+) -> Option<(&'a wire::OperationPlan, String)> {
+    use crate::first_request::{CredentialKind, SERVER, credentials, needs_server, ranked};
+    let namespace = &package.namespace;
+    let bindings = http_examples::bindings(plan.examples());
+    let (op, arguments) = ranked(plan.protocol(), plan.operations(), |op| {
+        op.wire.source().use_site().source()
+    })
+    .into_iter()
+    .find_map(|op| Some((op, required_arguments(plan, op, &bindings, namespace)?)))?;
+    let call = if arguments.is_empty() {
+        format!("client.{}", op.method_name)
+    } else {
+        format!("client.{}({})", op.method_name, arguments.join(", "))
+    };
+    let mut options = Vec::new();
+    let mut auth = Vec::new();
+    for credential in credentials(&op.wire, plan.credential_env()) {
+        let variable = format!("ENV.fetch({})", q(&credential.variable));
+        match credential.kind {
+            CredentialKind::Token => {
+                auth.push(format!("{} => {variable}", q(&credential.scheme)));
+            }
+            CredentialKind::Basic => auth.push(format!(
+                "{} => {namespace}::BasicCredential.new(username: ENV.fetch({}), password: {variable})",
+                q(&credential.scheme),
+                q(&credential.user_variable())
+            )),
+            CredentialKind::Authorization => options.push(format!(
+                "credential_provider: ->(_context) {{ {namespace}::AuthorizationCredential.new(scheme: \"Bearer\", token: {variable}) }}"
+            )),
+        }
     }
-    (out, quick)
+    if !auth.is_empty() {
+        options.insert(0, format!("auth: {{ {} }}", auth.join(", ")));
+    }
+    if !options.is_empty() && op.wire.security().alternatives().len() > 1 {
+        options.push("security: 0".to_owned());
+    }
+    if needs_server(&op.wire) {
+        options.push(format!("server_url: ENV.fetch({})", q(SERVER)));
+    }
+    let options = if options.is_empty() {
+        String::new()
+    } else {
+        format!("(\n  {}\n)", options.join(",\n  "))
+    };
+    let answer = if crate::first_request::answer(&op.wire).is_some() {
+        "pp response.data"
+    } else {
+        "puts response.status"
+    };
+    Some((
+        &op.wire,
+        format!(
+            "require {}\n\n{namespace}::Client.open{options} do |client|\n  response = {call}\n  {answer}\nend\n",
+            q(&package.require_name)
+        ),
+    ))
+}
+
+/// The keyword arguments of the inputs that the source requires; `None` when one
+/// of them has no example.
+fn required_arguments(
+    plan: &SdkPlan,
+    op: &PlannedOperation,
+    bindings: &std::collections::BTreeMap<
+        &suspect_ir::contract::SourceId,
+        http_examples::ExampleBindings<'_>,
+    >,
+    namespace: &str,
+) -> Option<Vec<String>> {
+    let body = op.body.as_ref().filter(|body| body.required);
+    if op.parameters.iter().all(|parameter| !parameter.required) && body.is_none() {
+        return Some(Vec::new());
+    }
+    let media = match body {
+        Some(body) => match body.media.as_slice() {
+            [media] if matches!(media.value_type, NativeType::Codec(_)) => Some(media),
+            _ => return None,
+        },
+        None => None,
+    };
+    let binding = bindings.get(&op.source)?;
+    let slots = op
+        .parameters
+        .iter()
+        .filter(|parameter| parameter.required)
+        .map(|parameter| http_examples::InputSlot {
+            name: &parameter.keyword,
+            required: true,
+            container: parameter.source.clone(),
+        })
+        .chain(media.map(|media| http_examples::InputSlot {
+            name: "body",
+            required: true,
+            container: media.source.clone(),
+        }));
+    binding
+        .bind(slots)?
+        .into_iter()
+        .map(|input| {
+            if let Some(parameter) = op
+                .parameters
+                .iter()
+                .find(|parameter| parameter.keyword == input.name)
+                && (matches!(parameter.value_type, NativeType::Record(_))
+                    || parameter
+                        .wire
+                        .serialize(&binding.operation.entries[input.example_index].value)
+                        .is_err())
+            {
+                return None;
+            }
+            let example = plan.native_examples().iter().find(|example| {
+                example.operation_source == op.source && example.entry_index == input.example_index
+            })?;
+            Some(format!(
+                "{}: {}",
+                input.name,
+                sample(plan, &example.value, namespace)
+            ))
+        })
+        .collect()
 }
 fn source_map(plan: &SdkPlan, p: &PackageConfig) -> String {
     format!("{}\n",crate::shared_json::evidence(&json!({"version":"suspect.ruby-native-plan.v2","protocolVersion":plan.protocol().version(),"adapter":plan.protocol().capabilities(),"package":{"name":p.name,"require":p.require_name,"namespace":p.namespace},"models":plan.models().symbols().map(|s|json!({"source":src(&s.source),"schemaIndex":s.schema_index,"name":s.name,"typeName":s.type_name})).collect::<Vec<_>>(),"records":plan.records().iter().map(|r|json!({"source":src(&r.source),"name":r.name,"fields":r.fields.iter().map(|f|json!({"name":f.name,"wire":f.wire_name,"required":f.required,"type":native_type(plan,&f.value_type,true)})).collect::<Vec<_>>()})).collect::<Vec<_>>(),"operations":plan.operations().iter().map(|o|json!({"source":src(&o.source),"operationId":o.operation_id,"method":o.method_name,"body":o.body.as_ref().map(|b|b.media.iter().map(|m|json!({"media":m.wire.media_type().declared(),"type":native_type(plan,&m.value_type,true)})).collect::<Vec<_>>()),"responses":o.responses.iter().map(|r|json!({"status":r.status_key,"class":r.class_name,"errorClass":r.error_class,"type":response_type(plan,r)})).collect::<Vec<_>>()})).collect::<Vec<_>>()})))
 }
-/// The README's first call when no source example yields a complete
-/// quickstart: the first operation (plan order) callable with no inputs,
-/// i.e. no required parameters or body and at most one bearer-only security
-/// alternative (what `Client.open(auth:)` alone satisfies).
-fn no_input_call(plan: &SdkPlan) -> Option<String> {
-    plan.operations()
-        .iter()
-        .find(|op| {
-            let alternatives = op.wire.security().alternatives();
-            op.parameters.iter().all(|p| !p.required)
-                && op.body.as_ref().is_none_or(|b| !b.required)
-                && alternatives.len() <= 1
-                && alternatives
-                    .iter()
-                    .flat_map(|a| a.requirements())
-                    .all(|r| matches!(r.credential(), wire::CredentialHook::Bearer { .. }))
-        })
-        .map(|op| format!("client.{}", op.method_name))
-}
 fn guide(plan: &SdkPlan, p: &PackageConfig) -> String {
-    let ns = &p.namespace;
-    let (_, quick) = examples(plan, p);
-    let no_input = no_input_call(plan);
-    let snippet = quick
-        .as_deref()
-        .and_then(|q| q.lines().find(|l| l.trim_start().starts_with("client.")))
-        .or(no_input.as_deref())
-        .unwrap_or("        # Choose a source operation from the reference below.")
-        .trim();
-    let mut out = format!(
-        "# {}\n\nNative Ruby keyword models and HTTP calls. Requires Ruby 3.3.12+.\n\n## Install\n\n```sh\ngem build {}.gemspec\ngem install --local {}-{}.gem\n```\n\n## First request\n\nSupply credentials explicitly under the names declared by your API. A complete source-derived model call is shown below; values and origins are retained in `examples.json`.\n\n```ruby\nrequire {}\n{ns}::Client.open(auth: credentials) do |client|\n  response = {snippet}\n  puts response.status\nend\n```\n\nAnonymous operations accept `Client.new`. Multiple security alternatives require `security: index`; conjunctive credentials are all applied. Supply `BasicCredential` for Basic and an explicit `AuthorizationCredential` via `credential_provider:` for OAuth/OIDC. The provider receives source, scheme, permissions and flow/discovery metadata. It owns acquisition and refresh.\n\nChoose multiple/relative servers with `server:`, `server_variables:` and `document_url:`. An explicit `server_url:` overrides the source choice. Choose request media with `content_type:` and response preference with `accept:`. The selected response uses exact > range > default status precedence and concrete > wildcard media precedence, preserving actual status.\n\nUse `UNSET` for omission and `nil` only for source-permitted JSON null. Byte bodies use `Bytes`; `BytePart.new(bytes:, filename:, content_type:, headers:)` supplies actual bytes and MIME metadata. Forms and multipart have generated keyword body models. `response.typed_headers` holds decoded header models; `response.links` is immutable metadata and invokes nothing.\n\nA sequential response's `data` is an `ItemStream` Enumerator. Use `each` for automatic cleanup, or `next` with explicit `close`. Cancellation and the total deadline remain active while paused. SSE data stays text, retry is metadata, and `[DONE]` is ordinary data.\n\n## Verify and explore\n\n```sh\ngem install yard:0.9.37 redcarpet:3.6.1 rbs:3.9.5 steep:1.10.0\nruby examples/contract_examples.rb\nyard doc\nrbs -I sig validate\n```\n\nInstalled Steep consumers use `library '{}'`. `RUNTIME.md` documents values, failures, bounds, transport and streaming. `EXAMPLES.md` retains example origins/findings; `OPERATIONS.md` lists every operation grouped by API tag; `source-map.json` and the native YARD reference retain detailed bindings.\n\n## Operations\n\n",
-        p.name,
-        p.name,
-        p.name,
-        p.version,
-        q(&p.require_name),
+    let mut out = crate::first_request::Opening {
+        package: &p.name,
+        language: "Ruby",
+        requires: "Ruby 3.3.12 or newer",
+        install: format!(
+            "```sh\ngem install {}\n```\n\nOr in a `Gemfile`:\n\n```ruby\ngem {}, {}\n```",
+            p.name,
+            q(&p.name),
+            q(&format!("~> {}", p.version))
+        ),
+        fence: "ruby",
+        example: quickstart(plan, p),
+        file: Some("examples/quickstart.rb"),
+    }
+    .render(plan.protocol(), plan.credential_env());
+    writeln!(
+        out,
+        "\
+`Client.open` closes the connections when its block ends; `Client.new` leaves that to you.
+
+## How calls behave
+
+- A response has `status`, `data`, `typed_headers` and `links`. A declared error response is raised as an error class of its own.
+- Pass inputs as keyword arguments. Leave one out, or pass `UNSET`, to not send it. `nil` sends JSON null where the API allows it.
+- `server:` and `server_variables:` select a server from the API description. `server_url:` replaces it.
+- When an operation accepts several kinds of credentials, choose one with `security: index`. HTTP Basic takes a `BasicCredential`; OAuth takes an `AuthorizationCredential` from `credential_provider:`. The client doesn't fetch or refresh tokens.
+- Files are `Bytes`, or `BytePart.new(bytes:, filename:, content_type:, headers:)` in a multipart body.
+- The `data` of an event stream is an `ItemStream`. `each` closes it when it's done; after `next`, call `close`.
+
+[RUNTIME.md](RUNTIME.md) covers values, failures, limits, transports and streams.
+
+## Reference
+
+- [OPERATIONS.md](OPERATIONS.md) lists every operation by tag
+- [EXAMPLES.md](EXAMPLES.md) has example values and where they come from
+- `yard doc` builds the full reference, and Steep uses the signatures with `library '{}'`
+",
         p.name
-    );
-    out.push_str(
-        "Every operation — native method, wire route and source description — is\nlisted in `OPERATIONS.md`, grouped one section per API tag so this page stays\nreadable whatever the API size.\n",
-    );
+    )
+    .unwrap();
     if let Some(env) = plan.credential_env() {
         writeln!(out, "\n## Runtime environment credentials\n\nThis package has an explicit `credential_env` v1 policy. `{}::Client.new` and `{}::Client.open` snapshot the mapped variables at construction only when `auth:` is omitted. Import and generation do not read their values.\n", p.namespace, p.namespace).unwrap();
         for binding in env.bindings() {

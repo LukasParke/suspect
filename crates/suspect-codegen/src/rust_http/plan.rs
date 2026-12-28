@@ -436,7 +436,7 @@ fn plan_with_codecs(
             .parameters()
             .iter()
             .map(|p| {
-                let base = rust_models::snake(p.name());
+                let base = rust_models::snake(&crate::model_naming::spoken(p.name()));
                 let proposed = if members.contains(&base) {
                     format!(
                         "{}_{base}",
