@@ -4,41 +4,66 @@ import functools
 import json
 from pathlib import Path
 from typing import Any, cast
-from . import json_runtime as J, model_codecs
+from . import json_rows, json_runtime as J, model_codecs
 from .codec_runtime import ModelCodec
 from ._types import Source
 from ._wire import location
 
 
-def restore(document: dict[str, Any]) -> Any:
-    """Put back the parts that the file states once. An entry only refers to earlier entries."""
-    key: str = document['key']
-    shared: list[Any] = []
+class _Plan:
+    """The protocol plan. It states repeated parts once, and an entry refers to
+    earlier entries by number. A part is put back when it is first asked for."""
 
-    def part(value: Any) -> Any:
+    def __init__(self, document: dict[str, Any]) -> None:
+        self.document = document
+        self.key: str = document['key']
+        self.shared: dict[int, Any] = {}
+
+    def part(self, value: Any) -> Any:
         if type(value) is dict:
-            return shared[value[key]] if key in value else {name: part(child) for name, child in value.items()}
+            if self.key not in value:
+                return {name: self.part(child) for name, child in value.items()}
+            index = value[self.key]
+            if index not in self.shared:
+                self.shared[index] = self.part(self.document['shared'][index])
+            return self.shared[index]
         if type(value) is list:
-            return [part(child) for child in value]
+            return [self.part(child) for child in value]
         return value
 
-    for entry in document['shared']:
-        shared.append(part(entry))
-    return part(document['value'])
+    def entry(self, member: str, name: str | int) -> Any:
+        return self.part(self.document[member][name])
+
+
+def restore(document: dict[str, Any]) -> Any:
+    """Put back the parts that a large document of this package, such as
+    ``http-manifest.json``, states once."""
+    return _Plan(document).part(document['value'])
 
 
 @functools.lru_cache(maxsize=1)
-def plan() -> dict[str, Any]:
-    return cast(dict[str, Any], restore(json.loads(Path(__file__).with_name('protocol-plan.json').read_text(encoding='utf-8'), parse_float=J.JsonNumber)))
+def _plan() -> _Plan:
+    file = Path(__file__).with_name('protocol-plan.json')
+    return _Plan(json_rows.read(file, json.JSONDecoder(parse_float=J.JsonNumber).decode))
 
 
-@functools.lru_cache(maxsize=1)
-def codecs() -> dict[Source, ModelCodec[Any]]:
-    return {location(entry['source']): getattr(model_codecs, entry['name'] + 'Codec') for entry in plan()['models']}
+@functools.lru_cache(maxsize=None)
+def group(name: str) -> dict[str, Any]:
+    """The native fields of an input or header class."""
+    return cast(dict[str, Any], _plan().entry('groups', name))
+
+
+def limit(name: str) -> int:
+    return cast(int, _plan().entry('limits', name))
 
 
 def codec(reference: dict[str, Any]) -> ModelCodec[Any]:
-    return codecs()[location(reference['schema']['id'])]
+    if 'codec' in reference:
+        # Given by a caller that changed its copy of the plan, for typed stream events.
+        return cast(ModelCodec[Any], reference['codec'])
+    schema = reference['schema']['id']
+    name: str = _plan().entry('models', schema['document'] + '#' + schema['pointer'])
+    return cast(ModelCodec[Any], getattr(model_codecs, name + 'Codec'))
 
 
 def native_class(name: str) -> type[Any]:
@@ -48,15 +73,15 @@ def native_class(name: str) -> type[Any]:
 
 class Operation:
     def __init__(self, index: int) -> None:
-        self.wire: dict[str, Any] = plan()['protocol']['operations'][index]
-        self.binding: dict[str, Any] = plan()['bindings'][index]
+        self.wire: dict[str, Any] = _plan().entry('operations', index)
+        self.binding: dict[str, Any] = _plan().entry('bindings', index)
         self.source = location(self.binding['source'])
         # Default repetitions after a failure, or None for a call that must be sent once.
         self.retries: int | None = self.binding['retries']
-        self.max_request_bytes: int = plan()['limits']['request']
-        self.max_response_bytes: int = plan()['limits']['response']
-        self.max_part_bytes: int = plan()['limits']['part']
-        self.max_parts: int = plan()['limits']['parts']
+        self.max_request_bytes: int = limit('request')
+        self.max_response_bytes: int = limit('response')
+        self.max_part_bytes: int = limit('part')
+        self.max_parts: int = limit('parts')
 
 
 @functools.lru_cache(maxsize=None)

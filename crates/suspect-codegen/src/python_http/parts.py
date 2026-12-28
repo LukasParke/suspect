@@ -28,7 +28,7 @@ def encode_headers(group_name: str | None, owner: object, maximum: int, source: 
         if owner is not None:
             raise SdkError('request-representation', source, code='http-undeclared-header-group')
         return ()
-    group = registry.plan()['groups'][group_name]
+    group = registry.group(group_name)
     if owner is not None and type(owner) is not registry.native_class(group_name):
         raise SdkError('request-representation', source, code='http-header-group-type')
     result: list[tuple[str, str]] = []
@@ -53,7 +53,7 @@ def encode_headers(group_name: str | None, owner: object, maximum: int, source: 
 def decode_headers(group_name: str | None, headers: RawHeaders, source: Source) -> object:
     if group_name is None:
         return None
-    group = registry.plan()['groups'][group_name]
+    group = registry.group(group_name)
     fields: dict[str, object] = {}
     for header in group['headers']:
         descriptor = header['protocol']
@@ -69,7 +69,7 @@ def decode_headers(group_name: str | None, headers: RawHeaders, source: Source) 
 
 
 def group_values(name: str, body: object, source: Source) -> dict[str, object]:
-    group = registry.plan()['groups'][name]
+    group = registry.group(name)
     if type(body) is not registry.native_class(name):
         raise SdkError('request-representation', source, code='http-part-body-type')
     result: dict[str, object] = {}
@@ -195,10 +195,10 @@ def disposition_text(value: str, maximum: int, source: Source) -> bytes:
 
 
 def part_group(group_name: str, wire_name: str) -> dict[str, Any] | None:
-    group = registry.plan()['groups'][group_name]
+    group = registry.group(group_name)
     field = next((field for field in group['fields'] if field['wire'] == wire_name), None)
     wrapper = field['partClass'] if field is not None else group.get('additionalPartClass')
-    return registry.plan()['groups'][wrapper] if wrapper is not None else None
+    return registry.group(wrapper) if wrapper is not None else None
 
 
 def encode_multipart(group_name: str, values: Mapping[str, object], descriptor: dict[str, Any], selected: str,
@@ -362,7 +362,7 @@ def parse_style(text: str, part: dict[str, Any], source: Source) -> J.JsonValue:
 
 
 def construct(group_name: str, values: dict[str, object], source: Source) -> object:
-    group = registry.plan()['groups'][group_name]
+    group = registry.group(group_name)
     members = {field['wire']: field['member'] for field in group['fields']}
     known = {members[key]: value for key, value in values.items() if key in members}
     result = registry.native_class(group_name)(**known)
@@ -481,7 +481,7 @@ def decode_multipart(group_name: str, body: bytes, descriptor: dict[str, Any], c
         typed = decode_headers(header_group, tuple(headers), source)
         cls = registry.native_class(group['name']) if group else Part
         item = cls(value=value, content_type=selected, filename=filename, headers=typed,
-                   extra_headers=tuple((key, value) for key, value in headers if key.lower() not in ('content-type', 'content-disposition') and key.lower() not in {header['protocol']['name'].lower() for header in registry.plan()['groups'].get(header_group, {}).get('headers', [])}))
+                   extra_headers=tuple((key, value) for key, value in headers if key.lower() not in ('content-type', 'content-disposition') and key.lower() not in {header['protocol']['name'].lower() for header in (registry.group(header_group)['headers'] if header_group else [])}))
         if part['multiplicity'] == 'repeated-array-items':
             previous = values.setdefault(name, [])
             cast(list[object], previous).append(item)

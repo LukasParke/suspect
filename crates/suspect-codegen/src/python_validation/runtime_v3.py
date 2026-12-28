@@ -34,25 +34,25 @@ class _Frame:
     started: bool = False
 
 
-def _admit(program: dict[str, Any], own: bool = True) -> _v1._Admitted | None:
+def _admit(program: dict[str, Any]) -> _v1._Admitted | None:
     """Check a program; None means it is a valid v1 or v2 program."""
     limits = check_program(program)
     if (program['version'], program['profile']) != V3:
         return None
-    program = snapshot(program) if own else program
+    program = snapshot(program)
     return program, frozenset(integer(root['target']) for root in program['roots']), limits
 
 
 @functools.lru_cache(maxsize=1)
 def _shipped() -> _v1._Admitted | None:
-    return _admit(_v1._load(), own=False)
+    return _v1._own(V3)
 
 
 class ValidationSession(_v2.ValidationSession):
     """Shared finite budgets with an exact, ordered, actually-entered resource stack."""
     def __init__(self, program: dict[str, Any] | None = None) -> None:
-        # Checking walks the whole program. The shipped one is checked once per
-        # process; only a program the caller passes in is checked again.
+        # Checking walks the whole program. The generator checked the shipped one;
+        # only a program the caller passes in is checked here.
         admitted = _shipped() if program is None else _admit(program)
         self.resources: dict[str, Any] | None = None
         self._scope: tuple[int, ...] = ()

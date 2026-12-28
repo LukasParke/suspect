@@ -1,7 +1,7 @@
 # Canonical Python model foundation
 
 `python_models::plan_models(&Contract, roots)` builds a source-addressed immutable
-symbol/dataclass plan. Its renderer emits `python/models.py`, `json_runtime.py`,
+symbol/dataclass plan. Its renderer emits `python/models.py`, `json_runtime.py`, `lazy_dataclass.py`,
 `__init__.py`, a manifest and a guide. This is a model-only foundation: every
 selected root keeps a missing-codec obligation, and `release_ready()` is false.
 
