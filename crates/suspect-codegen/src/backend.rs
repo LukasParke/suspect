@@ -332,7 +332,14 @@ pub fn generate_with_options(
         // that are the same on every machine and don't publish its folders.
         let root = LocalRoot::of(&contract);
         let (contract, operations) = portable(&contract, operations);
-        generate_unguarded(contract.clone(), &operations, config, options).map_err(|mut errors| {
+        let generated = generate_unguarded(contract.clone(), &operations, config, options);
+        let generated = generated.map(|mut files| {
+            if crate::declared_http::is_declared(&contract, &operations) {
+                crate::declared_http::allow(config.backend, &mut files);
+            }
+            files
+        });
+        generated.map_err(|mut errors| {
             for error in &mut errors {
                 error.source = error.source.as_ref().map(|source| {
                     let origin = contract.origin(source);
