@@ -741,7 +741,9 @@ impl Walker<'_> {
                 };
                 let mut catalog =
                     super::compile::snapshot(uri.clone(), incoming.context.version.clone());
-                catalog.documents.insert(uri.clone(), document);
+                catalog
+                    .documents
+                    .insert(uri.clone(), std::sync::Arc::new(document));
                 {
                     let mut registration = walker(&mut catalog, self.workspace, self.reader, None);
                     registration.register_document(&uri, &incoming.context);

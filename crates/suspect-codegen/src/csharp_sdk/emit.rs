@@ -42,8 +42,8 @@ pub(super) fn package(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic
         file("src/PartsRuntime.cs", include_str!("PartsRuntime.cs").replace("__NAMESPACE__", &plan.config.namespace)),
         file("src/PositionalRuntime.cs",include_str!("PositionalRuntime.cs").replace("__NAMESPACE__",&plan.config.namespace)),
         file("src/StreamRuntime.cs", include_str!("StreamRuntime.cs").replace("__NAMESPACE__", &plan.config.namespace)),
-        file("protocol-plan.json", serde_json::to_string(&plan.protocol).expect("checked protocol JSON")),
-        file("src/ProtocolData.g.cs", format!("{}internal static class ProtocolData\n{{\n    private static readonly JsonElement Data = Load();\n    private static JsonElement Load()\n    {{\n        using var stream = typeof(ProtocolData).Assembly.GetManifestResourceStream(\"Suspect.ProtocolPlan.json\") ?? throw new InvalidOperationException(\"Protocol plan missing\");\n        using var document = JsonDocument.Parse(stream, new JsonDocumentOptions {{ MaxDepth = 256 }});\n        return document.RootElement.Clone();\n    }}\n    internal static JsonElement Operation(int index) => Data.GetProperty(\"operations\")[index];\n    internal static byte[]? Header(JsonElement header, IReadOnlyDictionary<string, IReadOnlyList<string>> values)\n    {{\n        if (values.TryGetValue(header.GetProperty(\"name\").GetString()!, out var value)) return WireEncoding.HeaderJson(header, value);\n        if (header.GetProperty(\"required\").GetBoolean()) throw new CodecException(CodecErrorKind.InvalidValue, \"Required header is absent\", ProtocolRuntime.Source(header.GetProperty(\"source\").GetProperty(\"terminal\")));\n        return null;\n    }}\n}}\n", header(plan))),
+        file("protocol-plan.json", crate::shared_json::data(&plan.protocol.runtime_data())),
+        file("src/ProtocolData.g.cs", format!("{}{}", header(plan), include_str!("ProtocolData.cs"))),
         file("validation-program.json", program),
         file("src/Attribution.g.cs", attribution_source(plan)),
         file(

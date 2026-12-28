@@ -98,7 +98,7 @@ pub(super) fn render(plan: &SdkPlan) -> String {
     out.push_str("/// <summary>Source-selected Task operations. Default transport has no cookies, redirects, proxy discovery or retries.</summary>\npublic sealed class Client : IDisposable\n{\n    private readonly Credentials _credentials;\n    private readonly HttpRuntime _runtime;\n    /// <summary>Create a client; an injected HttpClient stays caller-owned.</summary>\n    public Client(Credentials credentials, ClientOptions? options = null, HttpClient? httpClient = null)\n    { _credentials = credentials ?? throw new SdkException(SdkErrorKind.RequestRepresentation); _runtime = new HttpRuntime(options, httpClient); }\n    /// <summary>Create an anonymous client. Auth-required calls still require explicit credentials.</summary>\n    public Client() : this(new Credentials()) { }\n    /// <summary>Cancel calls and release the owned transport.</summary>\n    public void Dispose() => _runtime.Dispose();\n    /// <summary>Source-backed method/server information, keyed by allocated method name.</summary>\n    public static IReadOnlyDictionary<string, OperationInfo> Operations { get; } = new global::System.Collections.ObjectModel.ReadOnlyDictionary<string, OperationInfo>(new Dictionary<string, OperationInfo>\n    {\n");
     for (i, op) in plan.operations.iter().enumerate() {
         out.push_str(&format!(
-            "        [{}] = new OperationInfo(ProtocolData.Operation({i})),\n",
+            "        [{}] = new OperationInfo({i}),\n",
             quote(&op.method_name)
         ));
     }

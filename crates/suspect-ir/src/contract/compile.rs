@@ -123,7 +123,7 @@ impl Contract {
             return Ok(());
         }
         self.documents
-            .insert(uri.clone(), document(handle.doc(), reader)?);
+            .insert(uri.clone(), Arc::new(document(handle.doc(), reader)?));
         Ok(())
     }
 

@@ -123,7 +123,7 @@ fn codec_planning_is_deterministic_and_does_not_promote_an_sdk() {
             .map(|f| (&f.path, &f.content))
             .collect::<Vec<_>>()
     );
-    let manifest: Value = serde_json::from_str(
+    let manifest: Value = suspect_codegen::shared_json::read(
         &files
             .iter()
             .find(|f| f.path == "typescript/docs-manifest.json")

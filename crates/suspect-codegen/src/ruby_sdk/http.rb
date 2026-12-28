@@ -376,7 +376,7 @@ module __NAMESPACE__
           attach(headers, queries, cookies, ownership, 'header', 'Authorization', 'Bearer ' + value, context.source)
         when 'basic'
           raise RequestError.new('Basic requires BasicCredential', source: context.source) unless value.instance_of?(BasicCredential)
-          attach(headers, queries, cookies, ownership, 'header', 'Authorization', 'Basic ' + ::Base64.strict_encode64(value.username + ':' + value.password), context.source)
+          attach(headers, queries, cookies, ownership, 'header', 'Authorization', 'Basic ' + [value.username + ':' + value.password].pack('m0'), context.source)
         when 'api-key'
           raise RequestError.new('API key must be a String', source: context.source) unless value.instance_of?(String)
           attach(headers, queries, cookies, ownership, hook.fetch('location'), hook.fetch('name').fetch('value'), value, context.source)

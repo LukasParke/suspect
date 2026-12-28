@@ -177,7 +177,7 @@ pub(super) fn package(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile> 
     }
     files.insert(
         "go/http-manifest.json".into(),
-        format!("{}\n", serde_json::to_string_pretty(&manifest).unwrap()),
+        format!("{}\n", crate::shared_json::evidence(&manifest)),
     );
     files.insert(
         "go/examples.json".into(),
@@ -191,6 +191,15 @@ pub(super) fn package(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile> 
         .into_iter()
         .map(|(path, content)| OutFile { path, content })
         .collect()
+}
+
+/// JSON is mostly quotes, which a raw Go literal doesn't have to escape.
+fn raw_string(text: &str) -> String {
+    // A raw literal can't hold a backtick, and Go drops carriage returns from it.
+    if text.contains(['\r', '\u{feff}']) {
+        return q(text);
+    }
+    format!("`{}`", text.replace('`', "`+\"`\"+`"))
 }
 
 fn structure(
@@ -343,8 +352,8 @@ fn operation(plan: &HttpPlan, op: &PlannedOperation, index: usize) -> String {
         }
     }
     code.push_str(&format!(
-        "var operation{index}=httpLoadOperation({})\n",
-        q(&serde_json::to_string(&descriptors::operation(op, plan)).unwrap())
+        "var lazyOperation{index}=httpLazyOperation{{text:{}}}\n",
+        raw_string(&serde_json::to_string(&descriptors::operation(op, plan)).unwrap())
     ));
     code.push_str(&super::docs::operation_comment(plan, op));
     let signature = if op.optional_input {
@@ -353,7 +362,7 @@ fn operation(plan: &HttpPlan, op: &PlannedOperation, index: usize) -> String {
         format!("input {input}")
     };
     code.push_str(&format!(
-        "func(c *Client){}(ctx context.Context,{signature})({result},error){{\n",
+        "func(c *Client){}(ctx context.Context,{signature})({result},error){{\noperation{index}:=lazyOperation{index}.load()\n",
         op.method_name
     ));
     if op.optional_input {

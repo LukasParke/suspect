@@ -689,7 +689,8 @@ fn manual_templates_emit_for_every_supported_shape_and_compile() {
         .arg("-B")
         .arg(root.path().join("build"))
         .arg(format!("-DCMAKE_CXX_COMPILER={}", cxx.display()))
-        .arg("-DCMAKE_BUILD_TYPE=Debug");
+        .arg("-DCMAKE_BUILD_TYPE=Debug")
+        .arg("-DSUSPECT_SDK_WARNINGS_AS_ERRORS=ON");
     checked(&mut configure, root.path());
     checked(
         Command::new(&cmake)
@@ -762,7 +763,8 @@ fn native_walks_count_requests_and_preserve_input() {
         .arg("-B")
         .arg(root.path().join("build"))
         .arg(format!("-DCMAKE_CXX_COMPILER={}", cxx.display()))
-        .arg("-DCMAKE_BUILD_TYPE=Debug");
+        .arg("-DCMAKE_BUILD_TYPE=Debug")
+        .arg("-DSUSPECT_SDK_WARNINGS_AS_ERRORS=ON");
     checked(&mut configure, root.path());
     checked(
         Command::new(&cmake)

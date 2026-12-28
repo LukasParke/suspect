@@ -10,6 +10,7 @@ mod http_compile;
 mod http_validate;
 mod method;
 mod payload;
+mod portable;
 mod reader;
 mod resources;
 mod security;
@@ -19,6 +20,7 @@ mod walk;
 pub use http::*;
 pub use method::HttpMethod;
 pub use payload::*;
+pub use portable::LocalRoot;
 pub use reader::ContractReader;
 pub use resources::*;
 pub use security::*;
@@ -284,7 +286,7 @@ fn method_and_route(op_source: &SourceId) -> Option<(String, String)> {
 pub struct Contract {
     entry: Uri,
     openapi_version: String,
-    documents: BTreeMap<Uri, Document>,
+    documents: BTreeMap<Uri, Arc<Document>>,
     schemas: BTreeMap<SchemaId, SchemaNode>,
     roots: Vec<SchemaId>,
     diagnostics: Vec<ContractDiagnostic>,

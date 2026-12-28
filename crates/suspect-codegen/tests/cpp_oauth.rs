@@ -1001,7 +1001,8 @@ fn native_discovery_lifecycle_resolves_caches_single_flights_and_retries() {
         .arg("-B")
         .arg(root.path().join("build"))
         .arg(format!("-DCMAKE_CXX_COMPILER={}", cxx.display()))
-        .arg("-DCMAKE_BUILD_TYPE=Debug");
+        .arg("-DCMAKE_BUILD_TYPE=Debug")
+        .arg("-DSUSPECT_SDK_WARNINGS_AS_ERRORS=ON");
     checked(&mut configure, root.path());
     checked(
         Command::new(&cmake)
@@ -1364,7 +1365,8 @@ fn native_lifecycle_acquires_refreshes_polls_and_revokes() {
         .arg("-B")
         .arg(root.path().join("build"))
         .arg(format!("-DCMAKE_CXX_COMPILER={}", cxx.display()))
-        .arg("-DCMAKE_BUILD_TYPE=Debug");
+        .arg("-DCMAKE_BUILD_TYPE=Debug")
+        .arg("-DSUSPECT_SDK_WARNINGS_AS_ERRORS=ON");
     checked(&mut configure, root.path());
     checked(
         Command::new(&cmake)
@@ -2014,7 +2016,8 @@ fn native_replay_lifecycle_over_a_stubbed_transport() {
         .arg("-B")
         .arg(root.path().join("build"))
         .arg(format!("-DCMAKE_CXX_COMPILER={}", cxx.display()))
-        .arg("-DCMAKE_BUILD_TYPE=Debug");
+        .arg("-DCMAKE_BUILD_TYPE=Debug")
+        .arg("-DSUSPECT_SDK_WARNINGS_AS_ERRORS=ON");
     checked(&mut configure, root.path());
     checked(
         Command::new(&cmake)

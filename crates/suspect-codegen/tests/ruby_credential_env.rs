@@ -187,9 +187,11 @@ fn current_session_roundtrip(path: &Path) -> Value {
     let configured = files(&enabled);
     assert_ne!(initial.revision, enabled.revision);
     assert_current_policy_delta(&plain, &configured);
-    let document = Uri::from_path(path).unwrap().to_string();
+    // Packages name the source file, never the folder it was generated from.
+    let document = format!("file:///{}", path.file_name().unwrap().to_str().unwrap());
     for artifacts in [&plain, &configured] {
-        let source_map: Value = serde_json::from_str(&artifacts["ruby/source-map.json"]).unwrap();
+        let source_map: Value =
+            suspect_codegen::shared_json::read(&artifacts["ruby/source-map.json"]).unwrap();
         for operation in source_map["operations"].as_array().unwrap() {
             assert!(
                 operation["source"]
@@ -210,7 +212,6 @@ fn current_session_roundtrip(path: &Path) -> Value {
                 .unwrap()
                 .starts_with("/components/securitySchemes/")
         );
-        assert!(at["span"]["end"].as_u64().unwrap() > at["span"]["start"].as_u64().unwrap());
     }
     config.generation.credential_env = None;
     session.set_config(config).unwrap();

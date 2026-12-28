@@ -261,8 +261,9 @@ fn retained_native_descriptors_and_source_bound_onboarding_are_deterministic() {
         .unwrap()
         .content;
     assert!(
-        example_project.contains("PackageReference")
-            && !example_project.contains("ProjectReference")
+        // Runs from a checkout as is, and against the package once copied out.
+        example_project.contains("<PackageReference")
+            && example_project.contains("<ProjectReference")
     );
     assert!(
         first

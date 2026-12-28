@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 from collections.abc import Generator
 from typing import Any, TYPE_CHECKING
 
@@ -48,20 +49,33 @@ class _Frame:
     started: bool = False
 
 
+def _admit(program: dict[str, Any], own: bool = True) -> _v1._Admitted | None:
+    """Check a program; None means it is a valid v1 program."""
+    limits = check_program(program)
+    if (program['version'], program['profile']) != V2:
+        return None
+    program = snapshot(program) if own else program
+    return program, frozenset(integer(root['target']) for root in program['roots']), limits
+
+
+@functools.lru_cache(maxsize=1)
+def _shipped() -> _v1._Admitted | None:
+    return _admit(_v1._load(), own=False)
+
+
 class ValidationSession(_v1.ValidationSession):
     """One shared budget across roots/trials; each evaluation has a fresh scope."""
     def __init__(self, program: dict[str, Any] | None = None) -> None:
-        program = _v1._load() if program is None else program
-        limits = check_program(program)
-        self.scoped = (program['version'], program['profile']) == V2
-        if not self.scoped:
+        # Checking walks the whole program. The shipped one is checked once per
+        # process; only a program the caller passes in is checked again.
+        admitted = _shipped() if program is None else _admit(program)
+        self.scoped = admitted is not None
+        if admitted is None:
             super().__init__(program)
         else:
-            program = snapshot(program)
-            self.program = program
-            self.nodes = program['nodes']
-            self.roots = {integer(root['target']) for root in program['roots']}
-            self.limits = limits
+            self.program, self.roots, limits = admitted
+            self.nodes = self.program['nodes']
+            self.limits = dict(limits)
             self.steps = limits['maxEvaluationSteps']
             self.equalities = limits['maxEqualitySteps']
             self.numeric = limits['maxEvaluationSteps']

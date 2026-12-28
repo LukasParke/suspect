@@ -405,6 +405,7 @@ fn canonical_rust_generation_session_and_capture_select_the_verified_scoped_prof
         }
     }
     let config = target(Backend::RustHttp);
+    let (contract, selected) = suspect_codegen::backend::portable(&contract, &selected);
     let direct = suspect_codegen::rust_http::plan_http_v2(
         contract.clone(),
         &selected,

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'json'
+
 module __NAMESPACE__
   # Base for SDK-owned failures. Messages never contain response bodies or credentials.
   class SdkError < StandardError
@@ -399,6 +401,45 @@ module __NAMESPACE__
       when Array then value.each { |child| freeze_tree(child) }
       end
       value.freeze
+    end
+
+    # Reads a file of this package. The generator wrote it, so the standard
+    # library's reader does, at a fraction of the time of the strict one.
+    def metadata(text)
+      ::JSON.parse(text, max_nesting: 256, decimal_class: JsonNumber)
+    rescue ::JSON::ParserError
+      raise JsonError, 'generated metadata is not JSON'
+    end
+
+    # Exact tokens, like the strict reader returns them.
+    def exact_numbers(value)
+      case value
+      when Hash then value.transform_values! { |child| exact_numbers(child) }
+      when Array then value.map! { |child| exact_numbers(child) }
+      when Integer then JsonNumber.new(value.to_s)
+      else value
+      end
+    end
+
+    # Puts back the parts that a generated file states once. An entry only
+    # refers to earlier entries. Restored parts are the same frozen objects.
+    def restore_shared(text)
+      document = metadata(text)
+      key, shared = document.fetch('key'), []
+      document.fetch('shared').each { |entry| shared << restore_part(entry, key, shared) }
+      restore_part(document.fetch('value'), key, shared)
+    end
+
+    def restore_part(value, key, shared)
+      case value
+      when Hash
+        return shared.fetch(value[key]) if value.key?(key)
+
+        value.transform_values { |child| restore_part(child, key, shared) }.freeze
+      when Array then value.map { |child| restore_part(child, key, shared) }.freeze
+      when Integer then JsonNumber.new(value.to_s)
+      else value.freeze
+      end
     end
 
     # Normalized exact decimal. Exponent magnitude is never expanded.

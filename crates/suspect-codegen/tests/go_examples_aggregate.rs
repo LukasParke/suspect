@@ -50,7 +50,7 @@ fn declared_form_and_positional_groups_keep_items_extras_and_absence() {
         .collect::<Vec<_>>();
     let plan = go_http::plan_http(c, &selected, Default::default()).unwrap();
     let files = plan.render();
-    let docs: Value = serde_json::from_str(
+    let docs: Value = suspect_codegen::shared_json::read(
         &files
             .iter()
             .find(|f| f.path == "go/docs/source-bindings.json")

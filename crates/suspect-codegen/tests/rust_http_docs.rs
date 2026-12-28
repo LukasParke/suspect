@@ -127,9 +127,10 @@ fn native_rustdoc_documents_manifest_surface_with_inert_hostile_prose() {
     suspect_codegen::write_files(&generated, &retained).unwrap();
     let package = retained.join("rust");
 
-    let manifest: Value =
-        serde_json::from_str(&std::fs::read_to_string(package.join("http-manifest.json")).unwrap())
-            .unwrap();
+    let manifest: Value = suspect_codegen::shared_json::read(
+        &std::fs::read_to_string(package.join("http-manifest.json")).unwrap(),
+    )
+    .unwrap();
     assert_eq!(manifest["package"]["name"], PACKAGE);
     assert_eq!(manifest["package"]["crate"], "docs_probe_local_sdk");
     assert_eq!(manifest["releaseReady"], false);

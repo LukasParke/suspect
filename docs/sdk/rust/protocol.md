@@ -66,7 +66,7 @@ Generated packages retain empty default features:
 | --- | --- |
 | Default | Models, exact JSON, validation, codecs; no required dependencies. |
 | `http` | Native async `Transport` / `ResponseBody` seam and pinned `url`. |
-| `reqwest-rustls` | Pinned reqwest 0.12.28 with rustls; caller-owned Tokio runtime. |
+| `reqwest-rustls` | reqwest 0.12.28 or newer 0.12 with rustls; caller-owned Tokio runtime. |
 | `serde-json` | Existing optional exact serde_json codec integration. |
 
 ```rust,no_run

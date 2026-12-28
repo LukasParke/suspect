@@ -16,51 +16,9 @@ pub(super) fn source(id: &SourceId) -> String {
 }
 pub(super) fn provenance(p: &Provenance) -> String {
     format!(
-        "HTTPProvenance(useSite: {}, terminal: {}, references: [{}], useSiteResource: {}, terminalResource: {}, referenceResources: [{}])",
+        "HTTPProvenance(useSite: {}, terminal: {})",
         source(p.use_site().source()),
-        source(p.terminal().source()),
-        p.references()
-            .iter()
-            .map(|s| source(s.source()))
-            .collect::<Vec<_>>()
-            .join(", "),
-        p.use_site_resource()
-            .map(resource)
-            .unwrap_or_else(|| "nil".into()),
-        p.terminal_resource()
-            .map(resource)
-            .unwrap_or_else(|| "nil".into()),
-        p.reference_resources()
-            .iter()
-            .map(|r| r.as_ref().map(resource).unwrap_or_else(|| "nil".into()))
-            .collect::<Vec<_>>()
-            .join(", ")
-    )
-}
-fn resource(r: &ResourceContext) -> String {
-    format!(
-        "HTTPResourceContext(source: {}, resource: {}, kind: {}, canonicalURI: {}, baseURI: {}, baseSource: {}, scopeAddress: {}, schemaRoot: {}, aliases: [{}])",
-        source(r.source().source()),
-        source(r.resource().source()),
-        match r.kind() {
-            ResourceKind::Document => ".document",
-            ResourceKind::OpenApiDocument => ".openAPIDocument",
-            ResourceKind::Schema => ".schema",
-        },
-        q(r.canonical_uri()),
-        q(r.base_uri()),
-        r.base_source()
-            .map(|s| source(s.source()))
-            .unwrap_or_else(|| "nil".into()),
-        q(r.scope_address()),
-        r.schema_root()
-            .map(|s| source(s.source()))
-            .unwrap_or_else(|| "nil".into()),
-        r.aliases()
-            .iter()
-            .map(|a| q(a))
-            .collect::<Vec<_>>()
-            .join(", ")
+        source(p.terminal().source())
     )
 }
 fn url_base(base: ApiUrlBase) -> &'static str {

@@ -10,9 +10,26 @@ from ._types import Source
 from ._wire import location
 
 
+def restore(document: dict[str, Any]) -> Any:
+    """Put back the parts that the file states once. An entry only refers to earlier entries."""
+    key: str = document['key']
+    shared: list[Any] = []
+
+    def part(value: Any) -> Any:
+        if type(value) is dict:
+            return shared[value[key]] if key in value else {name: part(child) for name, child in value.items()}
+        if type(value) is list:
+            return [part(child) for child in value]
+        return value
+
+    for entry in document['shared']:
+        shared.append(part(entry))
+    return part(document['value'])
+
+
 @functools.lru_cache(maxsize=1)
 def plan() -> dict[str, Any]:
-    return cast(dict[str, Any], json.loads(Path(__file__).with_name('protocol-plan.json').read_text(encoding='utf-8'), parse_float=J.JsonNumber))
+    return cast(dict[str, Any], restore(json.loads(Path(__file__).with_name('protocol-plan.json').read_text(encoding='utf-8'), parse_float=J.JsonNumber)))
 
 
 @functools.lru_cache(maxsize=1)

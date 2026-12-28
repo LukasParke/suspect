@@ -102,8 +102,8 @@ optional `credentialEnv` member retains the bound plan and physical provenance.
 Rust capture sets `NativeSnapshot.credential_env` from the retained plan's typed
 **`semantic_descriptor()`**, excluding physical provenance from interface equality.
 
-The pre-change **36-file** unconfigured artifact checkpoint lives in
-`tests/fixtures/rust-credential-env-no-policy.json`. Every hash matches, including
+The unconfigured artifact checkpoint lives in
+`tests/fixtures/frozen/rust.json`. Every hash matches, including
 `http-manifest.json`, constructors, docs and runtimes. Main's unchanged ordinary
 `plan_http_v3` / v2 full-artifact and generation/session/capture bridge also passes.
 
@@ -129,7 +129,7 @@ and type-checked; all requests use a controlled transport at the source HTTPS UR
 
 Ordinary host selectors:
 
-- `rust_no_policy_artifacts_match_pre_env_checkpoint`
+- `frozen_output_without_a_credential_policy`
 - `rust_credential_env_is_source_bound_and_reserves_only_configured_helpers`
 - `rust_credential_env_generation_does_not_capture_generator_values`
 

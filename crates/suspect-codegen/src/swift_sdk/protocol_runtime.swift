@@ -3,29 +3,10 @@ import Foundation
 /// HTTP explicitly forbids a response body (HEAD, 1xx, 204 or 304).
 public struct HTTPNoContent: Sendable, Equatable { public init() {} }
 
-/// Original HTTP declaration, terminal definition and reference-object hops.
+/// Original HTTP declaration and terminal definition.
 public struct HTTPProvenance: Sendable, Equatable {
     public let useSite: SourceLocation
     public let terminal: SourceLocation
-    public let references: [SourceLocation]
-    public let useSiteResource: HTTPResourceContext?
-    public let terminalResource: HTTPResourceContext?
-    public let referenceResources: [HTTPResourceContext?]
-}
-/// Logical reference metadata is separate from physical source ownership.
-/// scopeAddress identifies the registered enclosing scope, not a fabricated
-/// address for each unregistered keyword child. These fields perform no I/O.
-public struct HTTPResourceContext: Sendable, Equatable {
-    public enum Kind: Sendable, Equatable { case document, openAPIDocument, schema }
-    public let source: SourceLocation
-    public let resource: SourceLocation
-    public let kind: Kind
-    public let canonicalURI: String
-    public let baseURI: String
-    public let baseSource: SourceLocation?
-    public let scopeAddress: String
-    public let schemaRoot: SourceLocation?
-    public let aliases: [String]
 }
 /// Location bases for API URLs, distinct from a logical reference-resource base.
 public enum HTTPURLBase: Sendable, Equatable { case serverDocument, effectiveServer }

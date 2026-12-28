@@ -85,7 +85,10 @@ fn emit(root: &Path) -> (HttpPlan, Vec<OutFile>) {
 }
 
 fn json_file(files: &[OutFile], name: &str) -> Value {
-    serde_json::from_str(&files.iter().find(|file| file.path == name).unwrap().content).unwrap()
+    suspect_codegen::shared_json::read(
+        &files.iter().find(|file| file.path == name).unwrap().content,
+    )
+    .unwrap()
 }
 
 #[test]

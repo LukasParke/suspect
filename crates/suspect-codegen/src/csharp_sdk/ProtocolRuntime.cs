@@ -18,27 +18,6 @@ public enum ApiUrlBase
     /// <summary>The selected effective server; used by OAuth/OIDC endpoint metadata.</summary>
     EffectiveServer
 }
-/// <summary>Inert logical resource metadata with independent physical ownership.</summary>
-public sealed class ResourceInfo
-{
-    private readonly JsonElement _data;
-    internal ResourceInfo(JsonElement data) { _data = data; }
-    /// <summary>Physical lookup source, including its original pointer.</summary>
-    public string Source => ProtocolRuntime.Source(_data.GetProperty("source"));
-    /// <summary>Physical resource-boundary source.</summary>
-    public string ResourceSource => ProtocolRuntime.Source(_data.GetProperty("resource"));
-    /// <summary>Canonical logical resource identifier, exactly as indexed.</summary>
-    public string CanonicalUri => _data.GetProperty("canonical_uri").GetString()!;
-    /// <summary>Logical reference base; this does not relocate an API server.</summary>
-    public string BaseUri => _data.GetProperty("base_uri").GetString()!;
-    /// <summary>The nearest indexed resource-relative address; no child address is invented.</summary>
-    public string ScopeAddress => _data.GetProperty("scope_address").GetString()!;
-    /// <summary>Physical source of the logical base declaration, when present.</summary>
-    public string? BaseSource => _data.GetProperty("base_source").ValueKind == JsonValueKind.Null ? null : ProtocolRuntime.Source(_data.GetProperty("base_source"));
-    /// <summary>Supplied aliases, including requested retrieval aliases; no URI is fetched.</summary>
-    public IReadOnlyList<string> Aliases => Array.AsReadOnly(_data.GetProperty("aliases").EnumerateArray().Select(v => v.GetString()!).ToArray());
-}
-
 /// <summary>The explicit absence of a body forbidden by HTTP, distinct from JSON null or empty bytes.</summary>
 public readonly record struct HttpNoContent;
 /// <summary>Caller-supplied Basic credentials. This adapter's Basic encoding is ASCII; no charset negotiation is inferred.</summary>
@@ -76,8 +55,6 @@ public sealed class CredentialContext
     public string ServerUrl { get; }
     /// <summary>Relative OAuth/OIDC endpoints use ServerUrl, not a logical resource URI.</summary>
     public ApiUrlBase UrlBase => ApiUrlBase.EffectiveServer;
-    /// <summary>Logical scheme context, separate from physical SchemeSource and ServerUrl.</summary>
-    public ResourceInfo? SchemeResource => ProtocolRuntime.Resource(_requirement.GetProperty("scheme"),"terminal_resource");
     /// <summary>Original operation document and pointer.</summary>
     public string OperationSource { get; }
     /// <summary>Declared security scheme name.</summary>
@@ -126,8 +103,6 @@ public sealed class ServerInfo
     public string DocumentSource => ProtocolRuntime.Source(_data.GetProperty("document_base"));
     /// <summary>The API URL's base category.</summary>
     public ApiUrlBase UrlBase => ApiUrlBase.ServerDocument;
-    /// <summary>Logical resource context for an explicit declaration, separate from DocumentUrl.</summary>
-    public ResourceInfo? Resource => _data.GetProperty("source").ValueKind == JsonValueKind.Null ? null : ProtocolRuntime.Resource(_data.GetProperty("source"),"terminal_resource");
     /// <summary>Resolve the source template using its physical document or an explicit HTTP(S) document override. No request or acquisition occurs.</summary>
     public string ResolveUrl(IReadOnlyDictionary<string,string>? variables = null, string? documentUrl = null) => ServerRuntime.Resolve(_data, variables, documentUrl);
     /// <summary>Original URL template.</summary>
@@ -160,8 +135,9 @@ public sealed class ResponseLinkInfo
 /// <summary>Source-backed discoverability metadata for an allocated client operation.</summary>
 public sealed class OperationInfo
 {
-    private readonly JsonElement _data;
-    internal OperationInfo(JsonElement data) { _data=data; }
+    private readonly int _index;
+    private JsonElement _data => ProtocolData.Operation(_index);
+    internal OperationInfo(int index) { _index=index; }
     /// <summary>Exact HTTP method token.</summary>
     public string Method => _data.GetProperty("method").GetString()!;
     /// <summary>Original path template.</summary>
@@ -170,38 +146,35 @@ public sealed class OperationInfo
     public string Source => ProtocolRuntime.Source(_data.GetProperty("source").GetProperty("use_site"));
     /// <summary>Physical terminal operation definition, including its pointer.</summary>
     public string TerminalSource => ProtocolRuntime.Source(_data.GetProperty("source").GetProperty("terminal"));
-    /// <summary>Logical use-site context, independent of physical Source.</summary>
-    public ResourceInfo? UseSiteResource => ProtocolRuntime.Resource(_data.GetProperty("source"),"use_site_resource");
-    /// <summary>Logical terminal context, independent of physical TerminalSource.</summary>
-    public ResourceInfo? TerminalResource => ProtocolRuntime.Resource(_data.GetProperty("source"),"terminal_resource");
-    /// <summary>Physical reference hops in their original order.</summary>
-    public IReadOnlyList<string> References => Array.AsReadOnly(_data.GetProperty("source").GetProperty("references").EnumerateArray().Select(ProtocolRuntime.Source).ToArray());
-    /// <summary>Logical contexts aligned one-for-one with References.</summary>
-    public IReadOnlyList<ResourceInfo?> ReferenceResources => Array.AsReadOnly(_data.GetProperty("source").GetProperty("reference_resources").EnumerateArray().Select(v => v.ValueKind == JsonValueKind.Null ? null : new ResourceInfo(v)).ToArray());
     /// <summary>Ordered effective server choices.</summary>
     public IReadOnlyList<ServerInfo> Servers => Array.AsReadOnly(_data.GetProperty("servers").GetProperty("candidates").EnumerateArray().Select(v=>new ServerInfo(v)).ToArray());
 }
 
 internal static class ProtocolRuntime
 {
-    internal static ResourceInfo? Resource(JsonElement provenance,string name) => provenance.TryGetProperty(name,out var value) && value.ValueKind == JsonValueKind.Object ? new ResourceInfo(value) : null;
     internal static string Source(JsonElement location)
     {
         var source=location.TryGetProperty("source",out var nested)?nested:location;
         return source.GetProperty("document").GetString()+"#"+source.GetProperty("pointer").GetString();
     }
     internal static string? LocatedString(JsonElement value,string name) => value.TryGetProperty(name,out var field)&&field.ValueKind==JsonValueKind.Object?field.GetProperty("value").GetString():null;
+    private static readonly Lazy<Dictionary<(string,string),int>> Roots=new(()=>
+    {
+        var roots=new Dictionary<(string,string),int>();
+        foreach(var root in ValidationProgram.Data.GetProperty("roots").EnumerateArray())
+        {var at=root.GetProperty("source");roots.TryAdd((at.GetProperty("document").GetString()!,at.GetProperty("pointer").GetString()!),root.GetProperty("target").GetInt32());}
+        return roots;
+    });
     internal static int Root(JsonElement codec)
     {
         var id=codec.GetProperty("schema").GetProperty("id");
-        foreach(var root in ValidationProgram.Data.GetProperty("roots").EnumerateArray())
-            if(root.GetProperty("source").GetProperty("document").GetString()==id.GetProperty("document").GetString()&&root.GetProperty("source").GetProperty("pointer").GetString()==id.GetProperty("pointer").GetString()) return root.GetProperty("target").GetInt32();
+        if(Roots.Value.TryGetValue((id.GetProperty("document").GetString()!,id.GetProperty("pointer").GetString()!),out var root))return root;
         throw new CodecException(CodecErrorKind.EvaluationFailure,"Protocol codec root was not compiled");
     }
     internal static string ScalarFor(JsonElement codec)
     {
         var seen=new HashSet<int>();var pending=new Stack<int>();pending.Push(Root(codec));
-        while(pending.Count!=0){var i=pending.Pop();if(!seen.Add(i))continue;foreach(var check in ValidationProgram.Data.GetProperty("nodes")[i].GetProperty("checks").EnumerateArray()){
+        while(pending.Count!=0){var i=pending.Pop();if(!seen.Add(i))continue;foreach(var check in CheckedProgram.Shipped.Nodes[i].GetProperty("checks").EnumerateArray()){
             if(check.GetProperty("op").GetString()=="ref")pending.Push(check.GetProperty("target").GetInt32());
             if(check.GetProperty("op").GetString()=="type")foreach(var t in check.GetProperty("types").EnumerateArray())if(t.GetString() is "string" or "boolean" or "integer" or "number")return t.GetString()!;
         }}

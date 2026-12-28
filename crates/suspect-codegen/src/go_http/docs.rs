@@ -991,10 +991,7 @@ pub(super) fn artifacts(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile
                     "Native call: :ref:`{}`.\n\n",
                     labels[&format!("Client.{}", operation.method_name)]
                 ));
-                page.push_str(&literal(
-                    &serde_json::to_string_pretty(&operation_binding(plan, operation)).unwrap(),
-                    "json",
-                ));
+                page.push_str(&operation_reference(plan, operation, &labels));
             }
             operation_files.push(OutFile {
                 path: format!("go/docs/operations/{stem}.rst"),
@@ -1002,9 +999,10 @@ pub(super) fn artifacts(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile
             });
         }
     }
-    let mut operations = heading("HTTP source bindings", '=');
-    operations
-        .push_str("Every selected operation with its native binding, grouped one page per API tag.\n\n.. toctree::\n   :glob:\n\n   operations/*\n");
+    let mut operations = heading("Operations", '=');
+    operations.push_str(
+        "Every operation, one page per API tag.\n\n.. toctree::\n   :glob:\n\n   operations/*\n",
+    );
     let examples = validated_examples(plan, package);
     let mut bindings = json!({
         "format":"suspect-go-docs-v1", "module":package.module_path, "package":package.package_name, "version":package.version,
@@ -1088,7 +1086,7 @@ pub(super) fn artifacts(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile
         },
         OutFile {
             path: "go/docs/source-bindings.json".into(),
-            content: format!("{}\n", serde_json::to_string_pretty(&bindings).unwrap()),
+            content: format!("{}\n", crate::shared_json::evidence(&bindings)),
         },
         OutFile {
             path: "go/examples/validated/main.go".into(),
@@ -1103,6 +1101,86 @@ pub(super) fn artifacts(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile
 
 fn operation_binding(plan: &HttpPlan, op: &PlannedOperation) -> Value {
     super::emit::binding(plan, op)
+}
+
+/// What a caller has to know about one operation. The machine-readable binding
+/// with every source location is in `source-bindings.json`.
+fn operation_reference(
+    plan: &HttpPlan,
+    op: &PlannedOperation,
+    labels: &BTreeMap<String, String>,
+) -> String {
+    let link = |name: &str| {
+        labels
+            .get(name)
+            .map_or_else(|| format!("``{name}``"), |label| format!(":ref:`{label}`"))
+    };
+    let need = |required: bool| if required { "required" } else { "optional" };
+    let mut text = literal(
+        &format!(
+            "{} {}\n{}",
+            op.wire().method().as_str(),
+            op.wire().path(),
+            source_text(&op.source)
+        ),
+        "text",
+    );
+    let description = super::emit::description(op);
+    if !description.is_empty() {
+        text.push_str(&literal(description, "text"));
+    }
+    text.push_str(&heading("Input", '~'));
+    let body = op.body();
+    if op.parameters().is_empty() && body.is_none() {
+        text.push_str("No input.\n\n");
+    } else {
+        text.push_str(&format!("Fields of {}:\n\n", link(&op.input_type)));
+        for parameter in op.parameters() {
+            text.push_str(&format!(
+                "* ``{}`` — {}, {} ``{}`` in the {}\n",
+                parameter.field_name,
+                link(&plan.symbols()[parameter.schema()]),
+                need(parameter.wire.required()),
+                parameter.wire.name(),
+                json!(parameter.wire.location())
+                    .as_str()
+                    .unwrap_or("request"),
+            ));
+        }
+        if let Some(body) = body {
+            let media: Vec<_> = body
+                .media
+                .iter()
+                .map(|media| format!("``{}``", media.wire.media_type().declared()))
+                .collect();
+            text.push_str(&format!(
+                "* ``{}`` — ``{}``, {} body as {}\n",
+                body.field_name,
+                body.native_type,
+                need(body.wire.required()),
+                media.join(" or "),
+            ));
+        }
+        text.push('\n');
+    }
+    text.push_str(&heading("Responses", '~'));
+    for response in op.responses() {
+        text.push_str(&format!(
+            "* HTTP {} — {} with ``{}`` data{}\n",
+            response.wire.status_key(),
+            link(&response.type_name),
+            response.native_type,
+            response
+                .media
+                .as_ref()
+                .map_or_else(String::new, |media| format!(
+                    " from ``{}``",
+                    media.wire.media_type().declared()
+                )),
+        ));
+    }
+    text.push('\n');
+    text
 }
 
 /// One symbol's api-reference section.
@@ -1262,10 +1340,27 @@ class NativeGo(SphinxDirective):
         return [nodes.literal_block(documentation, documentation, language="text")]
 
 
+def _bindings():
+    """Read source-bindings.json, which states repeated parts once when it is large."""
+    document = json.loads((Path(__file__).parent / "source-bindings.json").read_text())
+    if "shared" not in document:
+        return document
+    key, shared = document["key"], []
+
+    def part(value):
+        if isinstance(value, dict):
+            return shared[value[key]] if key in value else {k: part(v) for k, v in value.items()}
+        return [part(v) for v in value] if isinstance(value, list) else value
+
+    for entry in document["shared"]:
+        shared.append(part(entry))
+    return part(document["value"])
+
+
 def _finished(app, exception):
     if exception is not None:
         return
-    bindings = json.loads((Path(__file__).parent / "source-bindings.json").read_text())
+    bindings = _bindings()
     seen = {}
     for entries in getattr(app.env, "suspect_go_symbols", {}).values():
         seen.update(entries)

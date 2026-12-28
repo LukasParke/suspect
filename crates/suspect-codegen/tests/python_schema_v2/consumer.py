@@ -17,6 +17,7 @@ from scoped_python_sdk import (
     AsyncClient, Client, CodecError, JsonNumber, JsonValue, SdkError, UNSET,
     codecs, models, operations,
 )
+from scoped_python_sdk._registry import restore
 from scoped_python_sdk.json_runtime import parse_json, stringify_json
 
 ROOT = Path(__file__).resolve().parent
@@ -183,7 +184,10 @@ for case in fixture['cases']:
     body = codec.decode_value(case['good'])
     def invalid_response(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, headers={'Content-Type': 'application/json'}, content=stringify_json(case['bad']))
-    method = next(operation['method'] for operation in json.loads((Path(sdk.__file__).parent / 'http-manifest.json').read_text())['operations'] if operation['operationId'] == case['operation'])
+    manifest = json.loads((Path(sdk.__file__).parent / 'http-manifest.json').read_text())
+    if 'shared' in manifest:
+        manifest = restore(manifest)
+    method = next(operation['method'] for operation in manifest['operations'] if operation['operationId'] == case['operation'])
     with httpx.MockTransport(invalid_response) as transport:
         with Client(transport=transport) as client:
             try:

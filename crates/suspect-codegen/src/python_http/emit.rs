@@ -191,10 +191,11 @@ pub(super) fn package(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile> 
     ] {
         files.insert(format!("{prefix}{name}"), content.into());
     }
-    files.insert(
-        format!("{prefix}protocol-plan.json"),
-        serde_json::to_string(&protocol_binding(plan, package)).unwrap(),
-    );
+    files.insert(format!("{prefix}protocol-plan.json"), {
+        let mut binding = protocol_binding(plan, package);
+        binding["protocol"] = plan.protocol.runtime_data();
+        crate::shared_json::data(&binding)
+    });
     files.insert(format!("{prefix}_client.py"), client(plan));
     if let Some(policy) = plan.credential_env() {
         files.insert(
@@ -232,7 +233,7 @@ pub(super) fn package(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile> 
             super::incoming::emit(&plan.incoming_receipts),
         );
     }
-    files.insert("python/pyproject.toml".into(),format!("[build-system]\nrequires=[\"hatchling==1.29.0\"]\nbuild-backend=\"hatchling.build\"\n[project]\nname={}\nversion={}\nrequires-python=\">=3.11\"\ndependencies=[\"httpx==0.28.1\"]\nreadme=\"README.md\"\n[tool.hatch.build.targets.wheel]\npackages=[{}]\n",q(&package.name),q(&package.version),q(&format!("src/{}",package.import_name))));
+    files.insert("python/pyproject.toml".into(),format!("[build-system]\nrequires=[\"hatchling==1.29.0\"]\nbuild-backend=\"hatchling.build\"\n[project]\nname={}\nversion={}\nrequires-python=\">=3.11\"\ndependencies=[\"httpx>=0.28.1,<0.29\"]\nreadme=\"README.md\"\n[tool.hatch.build.targets.wheel]\npackages=[{}]\n",q(&package.name),q(&package.version),q(&format!("src/{}",package.import_name))));
     files.insert(
         format!("{prefix}http-manifest.json"),
         http_manifest(plan, package),
@@ -255,7 +256,7 @@ fn http_manifest(plan: &HttpPlan, package: &PackageConfig) -> String {
     metadata["format"] = json!("suspect-python-http-v2");
     metadata["releaseReady"] = json!(false);
     metadata["operations"] = metadata["bindings"].take();
-    serde_json::to_string_pretty(&metadata).unwrap()
+    crate::shared_json::evidence(&metadata)
 }
 
 fn source(id: &SourceId) -> Value {

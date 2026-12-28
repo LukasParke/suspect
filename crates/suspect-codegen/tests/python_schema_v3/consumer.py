@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 import resource_python_sdk as sdk
 from resource_python_sdk import Client, AsyncClient, CodecError, JsonNumber, SdkError, codecs, models, operations
+from resource_python_sdk._registry import restore
 from resource_python_sdk.json_runtime import parse_json, stringify_json
 
 ROOT = Path(__file__).resolve().parent
@@ -103,6 +104,7 @@ assert sdk.ValidationError.__module__ == 'resource_python_sdk.validation'
 
 fixture=json.loads((ROOT/'fixture.json').read_text(),parse_int=JsonNumber,parse_float=JsonNumber)
 manifest=json.loads((Path(sdk.__file__).parent/'http-manifest.json').read_text())
+if 'shared' in manifest: manifest=restore(manifest)
 assert manifest['validation']['version'] == 'suspect.validation.experimental.v3'
 bad_responses=0
 for case in fixture['cases']:

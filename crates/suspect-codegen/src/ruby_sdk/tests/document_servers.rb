@@ -10,7 +10,6 @@ provider = lambda do |context|
   assert(context.url_base == 'effective-server')
   assert(context.server_url == origins['parts'] + '/nested/defs/service/')
   assert(context.source.start_with?(origins['parts'] + '/nested/defs/parts.json#'))
-  assert(context.scheme['terminal_resource']['base_uri'] == 'https://logical.example.test/catalog/parts.json')
   if context.name == 'flow'
     flow = context.flows.first
     assert(flow.url_base == 'effective-server' && flow.server_url == context.server_url)

@@ -59,11 +59,22 @@ internal data class ProtocolResponse(val responseIndex: Int, val mediaIndex: Int
 
 internal object ProtocolData {
     val operations: List<JsonObject> by lazy {
-        val bytes = ProtocolData::class.java.getResourceAsStream("protocol.json")?.use { it.readNBytes(Json.MAX_BYTES + 1) }
-            ?: error("generated protocol metadata is missing")
-        val value = Json.parse(bytes) as JsonObject
+        val value = restore(Json.metadata("protocol.json")) as JsonObject
         check(value.number("version") == 1) { "unsupported protocol descriptor version" }
         value.array("operations").map { it as JsonObject }
+    }
+
+    /** Puts back the parts that the resource states once. An entry only refers to earlier entries. */
+    private fun restore(document: JsonObject): JsonValue {
+        val key = document.text("key")
+        val shared = mutableListOf<JsonValue>()
+        fun part(value: JsonValue): JsonValue = when (value) {
+            is JsonArray -> JsonArray(value.values.map(::part))
+            is JsonObject -> if (key in value.values) shared[value.number(key)] else JsonObject(value.values.mapValues { part(it.value) })
+            else -> value
+        }
+        document.array("shared").forEach { shared.add(part(it)) }
+        return part(document.obj("value"))
     }
 }
 internal fun JsonObject.optional(key: String): JsonValue? = values[key]?.takeUnless { it === JsonNull }

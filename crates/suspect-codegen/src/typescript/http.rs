@@ -854,6 +854,7 @@ pub fn plan_http(
         "Digit",
         "Models",
         "Codecs",
+        "Protocol",
         "JsonNumber",
         "executeOperation",
         "createRuntimeClient",
@@ -880,7 +881,6 @@ pub fn plan_http(
             "OAuthFlow",
             "Located",
             "Provenance",
-            "ResourceContext",
             "SourceLocation",
             "Location",
         ]
@@ -1099,6 +1099,10 @@ pub fn plan_http(
         });
     }
     files.push(OutFile {
+        path: "typescript/http/protocol-data.ts".into(),
+        content: protocol_emit::wires(&operations),
+    });
+    files.push(OutFile {
         path: "typescript/operations.ts".into(),
         content: protocol_emit::emit(
             &operations,
@@ -1150,15 +1154,14 @@ pub fn plan_http(
     });
     files.push(OutFile {
         path: "typescript/http-manifest.json".into(),
-        content: serde_json::to_string_pretty(&protocol_emit::manifest(
+        content: crate::shared_json::evidence(&protocol_emit::manifest(
             &operations,
             &symbols,
             &config,
             &wire,
             directional,
             credential_env.as_ref(),
-        ))
-        .expect("HTTP manifest is serializable"),
+        )),
     });
     for file in &mut files {
         match file.path.as_str() {

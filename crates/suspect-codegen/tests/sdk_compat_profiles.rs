@@ -669,7 +669,7 @@ fn the_emitted_typescript_sdk_normalizes_colon_paths_and_surfaces_null() {
     let files = generated(document, &generation_options());
     let operations = files
         .iter()
-        .find(|file| file.path == "typescript/operations.ts")
+        .find(|file| file.path == "typescript/http/protocol-data.ts")
         .unwrap();
     // The colon segment renders as the OAS brace expression with its parameter.
     assert!(

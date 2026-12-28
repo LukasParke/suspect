@@ -18,6 +18,9 @@ use suspect_source::Uri;
 
 use crate::swift_validation_v2_support as support;
 
+#[path = "support/frozen.rs"]
+mod frozen;
+
 const ENTRY: &str = "https://swift-credential.test/openapi.json";
 
 fn document() -> Value {
@@ -116,7 +119,7 @@ fn configured(contract: Arc<Contract>, policy: CredentialEnv) -> SdkPlan {
 }
 
 #[test]
-fn no_policy_artifacts_are_frozen() {
+fn frozen_output_without_a_credential_policy() {
     let contract = contract(&document());
     let plan = plan_sdk(
         contract.clone(),
@@ -125,10 +128,12 @@ fn no_policy_artifacts_are_frozen() {
     )
     .unwrap();
     let files = emit_sdk(&plan, &package()).unwrap();
-    // Pin (HTTPProtocol/HTTPTransport/GettingStarted) updated for the ADR 0035 server URL policy.
-    let expected: BTreeMap<String, String> =
-        serde_json::from_str(include_str!("fixtures/swift-credential-env-no-policy.json")).unwrap();
-    assert_eq!(hashes(&files), expected);
+    frozen::assert_frozen(
+        "swift",
+        files
+            .iter()
+            .map(|file| (file.path.as_str(), file.content.as_bytes())),
+    );
     assert!(plan.credential_env().is_none());
 }
 

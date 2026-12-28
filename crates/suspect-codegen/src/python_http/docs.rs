@@ -657,7 +657,7 @@ pub(super) fn artifacts(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile
         },
         OutFile {
             path: "python/docs/source-bindings.json".into(),
-            content: format!("{}\n", serde_json::to_string_pretty(&bindings).unwrap()),
+            content: format!("{}\n", crate::shared_json::evidence(&bindings)),
         },
         OutFile {
             path: "python/examples/validated.py".into(),
@@ -686,9 +686,13 @@ pub(super) fn artifacts(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile
             });
         }
         if recipe.slug == "authentication" {
-            let security = serde_json::to_string_pretty(&guides.records["authentication"]).unwrap();
-            page.push_str(&literal(&security, "json"));
-            readme.push_str(&format!("```json\n{security}\n```\n\n"));
+            use crate::access_guide::{Style, render};
+            let records = guides.records["authentication"]
+                .as_array()
+                .expect("one record per operation");
+            page.push_str(&render(records, Style("``")));
+            readme.push_str(&render(records, Style("`")));
+            readme.push('\n');
         }
         if recipe.slug == "environment-credentials" {
             let policy =
@@ -1693,7 +1697,7 @@ fn guides(
         recipes.push(Recipe { slug: "getting-started", title: "Make your first request", prose: "Install the generated package with ``python -m pip install .`` (Python 3.11+). A complete native first-request example is unavailable for this selection. See the example inventory for located missing values or unsupported native constructions and the operation reference for the actual required inputs.".into(), example: None, code: String::new() });
     }
     let auth = String::from(
-        "Credentials are explicit constructor arguments keyed by the source security-scheme names. A bearer scheme accepts a token string; an API-key scheme attaches its string at the declared header, query or cookie location. BasicAuth supplies username/password and an explicit UTF-8 (default) or Latin-1 charset. OAuth/OIDC uses Authorization with a complete header, including its scheme, or a caller callback receiving CredentialRequest. The callback sees operation/scheme sources, scopes versus roles, flow URLs and discovery metadata. Async callbacks stay on the caller task. Token acquisition, refresh and discovery are application responsibilities.\n\nSecurity alternatives are OR; requirements within one alternative are AND. The first fully available alternative is selected, including an explicitly anonymous alternative. ``auth_alternative`` chooses an index explicitly. Disabled or undeclared security attaches no credentials. Conflicting attachments are rejected.\n\n``server`` selects a source server by index or declared name; ``server_variables`` overrides declared variables with enum/unknown-name checks. ``server_url`` is an explicit absolute override: HTTPS, or plain HTTP to a loopback host unless ``allow_insecure_http=True`` (ADR 0035); source-declared servers keep their scheme. Relative servers use the URL serving their source document; local files require an explicit ``document_url`` or ``server_url``. Source descriptions preserve business credential guidance; the SDK does not validate management-key permissions locally.\n\nSelected scheme and server bindings:",
+        "Credentials are explicit constructor arguments keyed by the source security-scheme names. A bearer scheme accepts a token string; an API-key scheme attaches its string at the declared header, query or cookie location. BasicAuth supplies username/password and an explicit UTF-8 (default) or Latin-1 charset. OAuth/OIDC uses Authorization with a complete header, including its scheme, or a caller callback receiving CredentialRequest. The callback sees operation/scheme sources, scopes versus roles, flow URLs and discovery metadata. Async callbacks stay on the caller task. Token acquisition, refresh and discovery are application responsibilities.\n\nSecurity alternatives are OR; requirements within one alternative are AND. The first fully available alternative is selected, including an explicitly anonymous alternative. ``auth_alternative`` chooses an index explicitly. Disabled or undeclared security attaches no credentials. Conflicting attachments are rejected.\n\n``server`` selects a source server by index or declared name; ``server_variables`` overrides declared variables with enum/unknown-name checks. ``server_url`` is an explicit absolute override: HTTPS, or plain HTTP to a loopback host unless ``allow_insecure_http=True`` (ADR 0035); source-declared servers keep their scheme. Relative servers use the URL serving their source document; local files require an explicit ``document_url`` or ``server_url``. Source descriptions preserve business credential guidance; the SDK does not validate management-key permissions locally. ",
     );
     let authentication: Vec<_> = plan.operations().iter().map(|op|json!({"method":op.snake_name,"security":op.wire().security(),"servers":op.wire().servers()})).collect();
     recipes.insert(
@@ -2057,10 +2061,27 @@ class NativePython(SphinxDirective):
         return result
 
 
+def _bindings():
+    """Read source-bindings.json, which states repeated parts once when it is large."""
+    document = json.loads((Path(__file__).parent / "source-bindings.json").read_text())
+    if "shared" not in document:
+        return document
+    key, shared = document["key"], []
+
+    def part(value):
+        if isinstance(value, dict):
+            return shared[value[key]] if key in value else {k: part(v) for k, v in value.items()}
+        return [part(v) for v in value] if isinstance(value, list) else value
+
+    for entry in document["shared"]:
+        shared.append(part(entry))
+    return part(document["value"])
+
+
 def _finished(app, exception):
     if exception is not None:
         return
-    bindings = json.loads((Path(__file__).parent / "source-bindings.json").read_text())
+    bindings = _bindings()
     seen = {}
     for entries in getattr(app.env, "suspect_python_symbols", {}).values():
         seen.update(entries)

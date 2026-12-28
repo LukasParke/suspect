@@ -160,7 +160,7 @@ fn selected_source_controls_admission_without_extensions_or_business_inference()
     let mut document = schema_api(json!({"type":"number"}));
     document["paths"]["/value"]["get"]["operationId"] = json!("streamRetryPaginateAuthenticate");
     let plan = plan_document(&document, DartConfig::default());
-    let manifest: Value = serde_json::from_str(
+    let manifest: Value = suspect_codegen::shared_json::read(
         &plan
             .render()
             .into_iter()
@@ -469,7 +469,10 @@ fn native_m2_installed_consumer() {
         // listWidgets, with its four example query values.
         assert_eq!(records.len(), 14);
         assert_eq!(request.method, "GET");
-        assert_eq!(request.target, "/api/v1/widgets?tag=x&limit=1");
+        assert_eq!(
+            request.target,
+            "/api/v1/widgets?tag=x&tags=x&labels=x&limit=1"
+        );
         assert!(request.body.is_empty());
     }
     native_negative_types(&root);

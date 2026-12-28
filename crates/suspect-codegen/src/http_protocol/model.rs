@@ -44,10 +44,12 @@ pub(super) fn serialize_roots<S: Serializer>(
 }
 
 /// An actual source value and its byte span in the canonical retrieval document.
+/// The span is for diagnostics; generated packages carry only file and pointer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SourceLocation {
     #[serde(serialize_with = "serialize_source_id")]
     pub(super) source: SourceId,
+    #[serde(skip)]
     pub(super) span: Range<usize>,
 }
 impl SourceLocation {
@@ -64,13 +66,21 @@ impl SourceLocation {
 
 /// Declaration/use-site and terminal definition are distinct, even when they
 /// refer to byte-identical data. Reference hops are original source objects.
+///
+/// Reference hops and resource contexts serve planning and diagnostics. They
+/// are never serialized: repeated for every use site, they made up most of a
+/// large package (ADR 0042).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Provenance {
     pub(super) use_site: SourceLocation,
     pub(super) terminal: SourceLocation,
+    #[serde(skip)]
     pub(super) references: Vec<SourceLocation>,
+    #[serde(skip)]
     pub(super) use_site_resource: Option<ResourceContext>,
+    #[serde(skip)]
     pub(super) terminal_resource: Option<ResourceContext>,
+    #[serde(skip)]
     pub(super) reference_resources: Vec<Option<ResourceContext>>,
 }
 impl Provenance {
@@ -103,8 +113,7 @@ impl Provenance {
 }
 
 /// What kind of logical resource a [`ResourceContext`] names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResourceKind {
     /// A non-OpenAPI document resource.
     Document,
@@ -117,7 +126,7 @@ pub enum ResourceKind {
 /// Logical resource names and reference bases are separate from every physical
 /// SourceId. `scope_address` belongs to the nearest registered source scope; it
 /// is not a fabricated address for an unregistered keyword/annotation child.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResourceContext {
     pub(super) source: SourceLocation,
     pub(super) resource: SourceLocation,
@@ -305,6 +314,7 @@ pub struct Diagnostic {
     pub(super) message: String,
     pub(super) capability: Option<Capability>,
     pub(super) related: Vec<SourceLocation>,
+    #[serde(skip)]
     pub(super) resource_context: Option<ResourceContext>,
 }
 impl Diagnostic {
@@ -393,6 +403,17 @@ impl ProtocolPlan {
     #[must_use]
     pub fn diagnostics(&self) -> &[Diagnostic] {
         &self.diagnostics
+    }
+    /// What a client needs from the plan while it runs; see
+    /// [`OperationPlan::runtime_data`].
+    #[must_use]
+    pub(crate) fn runtime_data(&self) -> Value {
+        let operations: Vec<_> = self
+            .operations
+            .iter()
+            .map(OperationPlan::runtime_data)
+            .collect();
+        serde_json::json!({"version": self.version, "operations": operations})
     }
     /// Whether planning produced no error diagnostics.
     #[must_use]
@@ -497,6 +518,39 @@ pub struct OperationPlan {
     pub(super) annotations: Vec<Located<Value>>,
 }
 impl OperationPlan {
+    /// The descriptor that a client needs while it runs. Descriptions and
+    /// examples are documentation: emitters write them into the package's docs,
+    /// and loading them again with every client would double the data.
+    /// Credentials and links keep their descriptions, because the runtimes hand
+    /// those to the caller.
+    #[must_use]
+    pub(crate) fn runtime_data(&self) -> Value {
+        fn strip(value: &mut Value) {
+            match value {
+                Value::Array(items) => items.iter_mut().for_each(strip),
+                Value::Object(fields) => {
+                    // A located value holds data from the contract, such as a
+                    // default; its members are not descriptor fields.
+                    if fields.len() == 2
+                        && fields.contains_key("source")
+                        && fields.contains_key("value")
+                    {
+                        return;
+                    }
+                    fields.remove("examples");
+                    if !fields.contains_key("credential") && !fields.contains_key("server") {
+                        fields.remove("description");
+                        fields.remove("summary");
+                    }
+                    fields.values_mut().for_each(strip);
+                }
+                _ => {}
+            }
+        }
+        let mut value = serde_json::to_value(self).expect("protocol descriptors are JSON");
+        strip(&mut value);
+        value
+    }
     getters!(
         /// Operation Object use site and terminal definition.
         source: Provenance,

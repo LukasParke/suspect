@@ -9,6 +9,7 @@
 #[cfg(test)]
 extern crate self as suspect_codegen;
 
+mod access_guide;
 pub mod admission;
 pub mod api_cli;
 pub mod application;
@@ -65,6 +66,7 @@ pub mod rust_http;
 pub mod rust_models;
 pub mod rust_validation;
 pub mod schema_view;
+pub mod shared_json;
 pub mod swift_sdk;
 pub mod terraform;
 pub mod typescript;

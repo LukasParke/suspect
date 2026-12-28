@@ -2,11 +2,7 @@
 // when the checked program declares the scoped v2 profile.
 
 internal object ValidationProgram {
-    val compiled: ScopedProgram = run {
-        val bytes = ValidationProgram::class.java.getResourceAsStream("validation.json")?.use { it.readNBytes(Json.MAX_BYTES + 1) }
-            ?: error("generated validation program is missing")
-        ScopedProgram(Json.parse(bytes) as JsonObject)
-    }
+    val compiled: ScopedProgram = ScopedProgram(Json.metadata("validation.json"))
     val nodes: List<JsonObject> get() = compiled.nodes
     val roots: Map<SourceLocation, Int> get() = compiled.roots
     val limits: JsonObject get() = compiled.limits

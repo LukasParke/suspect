@@ -3,7 +3,6 @@
 #![cfg(feature = "http-protocol")]
 
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -21,6 +20,9 @@ use suspect_codegen::{
 use suspect_ir::contract::Contract;
 use suspect_ref::{DocumentProvider, ProvidedDocument, WorkspaceBuilder};
 use suspect_source::Uri;
+
+#[path = "support/frozen.rs"]
+mod frozen;
 
 const ENTRY: &str = "https://source.example.test/credential-client/openapi.json";
 const PACKAGE: &str = "@example/credential-client";
@@ -89,27 +91,15 @@ fn package(plan: &HttpPlan) -> Vec<OutFile> {
     .unwrap()
 }
 
-fn hashes(files: &[OutFile]) -> BTreeMap<String, String> {
-    files
-        .iter()
-        .map(|file| {
-            (
-                file.path.clone(),
-                format!("{:x}", Sha256::digest(file.content.as_bytes())),
-            )
-        })
-        .collect()
-}
-
-#[ignore = "requires npm/tsc and node on the test host"]
 #[test]
-fn no_policy_http_package_keeps_its_baseline_bytes() {
+fn frozen_output_without_a_credential_policy() {
     let files = package(&plan(load_at(fixture(), ENTRY), HttpConfig::expanded()));
-    let expected: BTreeMap<String, String> = serde_json::from_str(include_str!(
-        "fixtures/typescript-credential-env-no-policy-v1.json"
-    ))
-    .unwrap();
-    assert_eq!(hashes(&files), expected, "no-policy artifact bytes changed");
+    frozen::assert_frozen(
+        "typescript",
+        files
+            .iter()
+            .map(|file| (file.path.as_str(), file.content.as_bytes())),
+    );
 }
 
 fn environment_policy() -> CredentialEnv {
@@ -181,7 +171,7 @@ fn environment_plan_retains_source_binding_and_semantic_metadata() {
             .iter()
             .any(|file| file.path == "typescript/http/credential-env.ts")
     );
-    let manifest: Value = serde_json::from_str(
+    let manifest: Value = suspect_codegen::shared_json::read(
         &files
             .iter()
             .find(|file| file.path == "typescript/http-manifest.json")

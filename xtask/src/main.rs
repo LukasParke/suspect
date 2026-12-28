@@ -16,7 +16,7 @@ use anyhow::{Context, Result, bail};
 const USAGE: &str = "\
 tasks:
   ci [JOB...] [flags]             Run the CI jobs locally (`cargo xtask ci --help`).
-  bless                           Regenerate the checked-in generated docs (bless tests).
+  bless                           Regenerate the checked-in docs and frozen output hashes.
   adr <slug>                      Scaffold the next numbered ADR under docs/adr/.
   verify-sdk [options]            Verify the maintained twelve-language SDK plan.
   verify-sdk-demo [options]       Verify the frozen five-backend M3/M6 demo scope.
@@ -100,6 +100,17 @@ fn bless(args: &[String]) -> Result<()> {
         if !status.success() {
             bail!("bless: cargo test -p {package} --test {test} exited with {status}");
         }
+    }
+    // Hashes of generated packages; the tests carry this prefix in many targets.
+    println!("$ SUSPECT_BLESS=1 cargo test -p suspect-codegen frozen_");
+    let status = std::process::Command::new(&cargo)
+        .args(["test", "-p", "suspect-codegen", "frozen_"])
+        .current_dir(&root)
+        .env("SUSPECT_BLESS", "1")
+        .status()
+        .context("spawn cargo test")?;
+    if !status.success() {
+        bail!("bless: cargo test -p suspect-codegen frozen_ exited with {status}");
     }
     Ok(())
 }

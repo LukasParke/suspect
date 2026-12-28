@@ -15,22 +15,10 @@ export type Credential<T> = T | CredentialProvider<T>;
 /** Runtime credential vocabulary; generated Credentials types narrow each source scheme. */
 export type CredentialValue = Credential<string | BasicCredential | AuthorizationCredential>;
 
-/** Original source location including its byte span. */
-export interface SourceLocation { readonly source: ValidationSource; readonly span: { readonly start: number; readonly end: number } }
-/** Separate source declaration, terminal definition and reference hops. */
-export interface Provenance {
-    readonly use_site: SourceLocation; readonly terminal: SourceLocation; readonly references: readonly SourceLocation[];
-    readonly use_site_resource?: ResourceContext | null; readonly terminal_resource?: ResourceContext | null;
-    readonly reference_resources?: readonly (ResourceContext | null)[];
-}
-/** Logical addresses are metadata beside physical source ownership and spans. */
-export interface ResourceContext {
-    readonly source: SourceLocation; readonly resource: SourceLocation;
-    readonly kind: 'document' | 'open-api-document' | 'schema';
-    readonly canonical_uri: string; readonly base_uri: string; readonly scope_address: string;
-    readonly base_source: SourceLocation | null; readonly schema_root: SourceLocation | null;
-    readonly aliases: readonly string[];
-}
+/** Original source location. */
+export interface SourceLocation { readonly source: ValidationSource }
+/** Separate source declaration and terminal definition. */
+export interface Provenance { readonly use_site: SourceLocation; readonly terminal: SourceLocation }
 /** Source-located metadata value. */
 export interface Located<T> { readonly source: SourceLocation; readonly value: T }
 /** Metadata passed to caller credential hooks, including scopes versus roles. */
@@ -150,9 +138,13 @@ export interface LinkMetadata {
 // of the shared Rust descriptors, never schemas reconstructed from generated code.
 /** Source-defined HTTP parameter or credential attachment location. */
 export type Location = 'path' | 'query' | 'querystring' | 'header' | 'cookie';
+/** Scalar kinds that can appear in a path, query, header or cookie. */
 export type Scalar = 'string' | 'boolean' | 'integer' | 'number';
+/** OpenAPI parameter serialization styles. */
 export type Style = 'simple' | 'label' | 'matrix' | 'form' | 'spaceDelimited' | 'pipeDelimited' | 'deepObject' | 'cookie';
+/** How reserved characters are escaped on the wire. */
 export type PercentEncoding = 'uri-component' | 'reserved-expansion' | 'none' | 'form-url-encoded';
+/** Shape of a value that is serialized outside JSON. */
 export type WireShape =
     | { readonly kind: 'scalar'; readonly scalar: Scalar }
     | { readonly kind: 'array'; readonly items: Scalar }
@@ -164,6 +156,7 @@ export interface MediaType {
     readonly range: { readonly kind: 'any' } | { readonly kind: 'type'; readonly type_name: string } | { readonly kind: 'concrete'; readonly type_name: string; readonly subtype: string };
     readonly parameters: Readonly<Record<string, string>>;
 }
+/** How a parameter or header value is written. */
 export type Serialization =
     | { readonly kind: 'style'; readonly style: Style; readonly explode: boolean; readonly shape: WireShape; readonly percent_encoding: PercentEncoding }
     | { readonly kind: 'content'; readonly media_type: MediaType; readonly percent_encoding: PercentEncoding };
@@ -198,6 +191,7 @@ export interface CredentialRequirement {
         | { readonly kind: 'o-auth2'; readonly flows: readonly OAuthFlow[]; readonly metadata_url: Located<string> | null }
         | { readonly kind: 'open-id-connect'; readonly discovery_url: Located<string> };
 }
+/** Declared security: none, or alternatives of which one is used. */
 export type SecurityPlan =
     | { readonly kind: 'undeclared' | 'no-auth'; readonly source: SourceLocation }
     | { readonly kind: 'alternatives'; readonly source: SourceLocation; readonly alternatives: readonly { readonly source: SourceLocation; readonly requirements: readonly CredentialRequirement[] }[] };
@@ -209,17 +203,21 @@ export interface PartPlan {
     readonly encoding_source: Provenance | null; readonly content_types: readonly MediaType[];
     readonly representation: PartRepresentation; readonly headers: readonly HeaderPlan[];
 }
+/** How one form field or multipart part is encoded. */
 export type PartRepresentation =
     | { readonly kind: 'json'; readonly codec: CodecRef; readonly outer_encoding: PercentEncoding }
     | { readonly kind: 'text'; readonly codec: CodecRef; readonly scalar: Scalar; readonly outer_encoding: PercentEncoding }
     | { readonly kind: 'binary'; readonly bytes: BytePolicy }
     | { readonly kind: 'style'; readonly codec: CodecRef; readonly serialization: Serialization };
+/** Whether undeclared parts are accepted. */
 export type AdditionalParts = { readonly kind: 'forbidden' } | { readonly kind: 'allowed'; readonly part: PartPlan };
 export interface FormPlan { readonly rules: ObjectRules; readonly fields: readonly PartPlan[]; readonly additional: AdditionalParts }
+/** Named or positional multipart body. */
 export type MultipartPlan =
     | { readonly kind: 'named'; readonly rules: ObjectRules; readonly parts: readonly PartPlan[]; readonly additional: AdditionalParts }
     | { readonly kind: 'positional'; readonly schema: SchemaUse; readonly prefix: readonly PartPlan[]; readonly items: AdditionalParts; readonly min_items: Located<number | JsonNumber> | null; readonly max_items: Located<number | JsonNumber> | null };
 export interface StreamPlan { readonly source: SourceLocation; readonly framing: 'server-sent-events' | 'json-lines'; readonly item_codec: CodecRef; readonly max_item_bytes: number }
+/** How a body of one media type is encoded. */
 export type Representation =
     | { readonly kind: 'json'; readonly codec: CodecRef | null }
     | { readonly kind: 'text'; readonly codec: CodecRef | null; readonly scalar: Scalar; readonly encoding: 'utf8' }
@@ -234,6 +232,7 @@ export interface ResponsePlan {
     readonly status: { readonly kind: 'exact' | 'range'; readonly value: number } | { readonly kind: 'default' };
     readonly media: readonly MediaPlan[]; readonly headers: readonly HeaderPlan[]; readonly links: readonly LinkMetadata[]; readonly max_body_bytes: number;
 }
+/** Everything a call puts on the wire or accepts from it, as `operationMetadata` exposes it per operation. */
 export interface ProtocolOperation {
     readonly source: Provenance; readonly method: string;
     readonly path: string; readonly servers: { readonly source: SourceLocation; readonly candidates: readonly ServerPlan[] };

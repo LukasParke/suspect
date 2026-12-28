@@ -10,35 +10,9 @@ pub(super) fn source(id: &SourceId) -> String {
 }
 fn provenance(p: &Provenance) -> String {
     format!(
-        "crate::http::Provenance {{ use_site:{},terminal:{},references:&[{}],use_site_resource:{},terminal_resource:{},reference_resources:&[{}] }}",
+        "crate::http::Provenance {{ use_site:{},terminal:{} }}",
         source(p.use_site().source()),
-        source(p.terminal().source()),
-        p.references()
-            .iter()
-            .map(|s| source(s.source()))
-            .collect::<Vec<_>>()
-            .join(","),
-        option(p.use_site_resource(), resource_context),
-        option(p.terminal_resource(), resource_context),
-        p.reference_resources()
-            .iter()
-            .map(|context| option(context.as_ref(), resource_context))
-            .collect::<Vec<_>>()
-            .join(",")
-    )
-}
-fn resource_context(context: &ResourceContext) -> String {
-    format!(
-        "crate::http::ResourceContext {{ source:{},resource:{},kind:crate::http::ResourceKind::{:?},canonical_uri:{:?},base_uri:{:?},base_source:{},scope_address:{:?},schema_root:{},aliases:&{:?} }}",
-        source(context.source().source()),
-        source(context.resource().source()),
-        context.kind(),
-        context.canonical_uri(),
-        context.base_uri(),
-        option(context.base_source(), |value| source(value.source())),
-        context.scope_address(),
-        option(context.schema_root(), |value| source(value.source())),
-        context.aliases()
+        source(p.terminal().source())
     )
 }
 fn text(v: &Located<String>) -> String {

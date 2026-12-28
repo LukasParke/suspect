@@ -36,8 +36,8 @@ try{
     check(!Object.hasOwn(codecs.StrictCodec.decode('{"value":1}'),'children'),'absence survives decode');
     const abort=new AbortController();abort.abort();await reject(()=>client.strict({body:{value:1n}},{signal:abort.signal}),'cancelled');
     await reject(()=>client.strict({body:{value:0n}}),'response-decoding');
-    const resource=operations.operationMetadata.strict.body.media[0].source.terminal_resource;
-    check(resource.canonical_uri==='https://logical.test/catalog/api.json#revision'&&resource.source.source.document==='https://physical.test/api.json'&&Object.isFrozen(resource),'logical and physical metadata stay distinct');
+    const resource=operations.operationMetadata.strict.body.media[0].source.terminal;
+    check(resource.source.document==='https://physical.test/api.json'&&Object.isFrozen(resource),'metadata names the physical source');
     const evidence=await(await fetch('/evidence')).json();check(evidence.calls===6&&evidence.exact&&evidence.relative,'native HTTP controls, physical-base override and exact request bytes');
     document.body.dataset.sdkStatus='passed';document.getElementById('result').textContent=JSON.stringify({agent:navigator.userAgent,vectors:cases.length,...evidence});
 }catch(error){document.body.dataset.sdkStatus='failed';document.getElementById('result').textContent=String(error.stack||error);}

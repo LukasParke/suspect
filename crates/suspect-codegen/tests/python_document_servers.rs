@@ -111,7 +111,7 @@ fn installed_python_physical_document_servers_preserve_redirects_overrides_and_e
         },
     )
     .unwrap();
-    let manifest: Value = serde_json::from_str(
+    let manifest: Value = suspect_codegen::shared_json::read(
         &files
             .iter()
             .find(|file| file.path == "python/src/document_python_sdk/http-manifest.json")
