@@ -784,7 +784,7 @@ fn dispatch(cli: Cli) -> anyhow::Result<i32> {
         Command::Release(cmd) => match cmd {
             ReleaseCmd::Plan(args) => commands::release::release_plan(&args),
             ReleaseCmd::Publish(args) => commands::publish::publish(&args),
-            ReleaseCmd::Workflow(args) => commands::publish::workflow(&args),
+            ReleaseCmd::Workflow(args) => commands::release_workflow::workflow(&args),
         },
         Command::Project { cmd } => commands::project::run(cmd),
         Command::Ci(args) => {

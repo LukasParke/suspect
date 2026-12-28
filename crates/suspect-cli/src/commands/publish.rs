@@ -13,7 +13,8 @@
 //!    caught before anything is uploaded. Go modules and Swift packages
 //!    carry no in-file version and are verified as tag-versioned.
 //! 3. **Emits an ordered plan** grouped by registry, and runs it only when
-//!    explicitly asked (`--execute`). Progress is recorded to a state file
+//!    explicitly asked (`--execute`). A target without its own `publish`
+//!    command gets the one its registry needs ([`super::registries`]). Progress is recorded to a state file
 //!    so an interrupted multi-registry release resumes instead of
 //!    re-publishing what already landed.
 //!
@@ -31,6 +32,7 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use serde::Serialize;
 
+use super::registries;
 use crate::ReportFormat;
 
 /// Arguments for the publish orchestration.
@@ -50,6 +52,10 @@ pub struct PublishArgs {
     /// Resume: skip targets already recorded as published in the state file.
     #[arg(long, requires = "execute")]
     pub resume: bool,
+    /// Refuse unless this is the tag of the release (CI passes the tag that
+    /// started it).
+    #[arg(long)]
+    pub tag: Option<String>,
     /// State file recording completed targets.
     #[arg(long, default_value = ".release-state.json")]
     pub state: PathBuf,
@@ -81,8 +87,13 @@ pub struct PublishTarget {
     pub package: String,
     /// Registry id (`npm`, `pypi`, `maven-central`, …).
     pub registry: String,
-    /// Exact publish command.
+    /// The command that builds and publishes the package.
     pub command: String,
+    /// Whether the manifest sets the command, instead of the registry's
+    /// default.
+    pub custom: bool,
+    /// GitHub secrets that the workflow passes to a custom command.
+    pub secrets: Vec<String>,
     /// Declared version; defaults to the release version.
     pub version: Option<String>,
     /// Why this target's version differs from the release version.
@@ -259,12 +270,47 @@ pub fn release_from_value(
                     anyhow::anyhow!("release manifest target #{index} is missing `{name}`")
                 })
         };
+        let text = |name: &str| entry.get(name).and_then(|v| v.as_str()).map(str::to_owned);
+        let list = |name: &str| -> Vec<String> {
+            entry
+                .get(name)
+                .and_then(|v| v.as_array())
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|v| v.as_str())
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        // `gen session` calls the same backend `typescript-http`.
+        let backend = field("backend")?;
+        let backend = backend.strip_suffix("-http").unwrap_or(&backend).to_owned();
+        let directory = field("directory")?;
+        let registry = match text("registry")
+            .or_else(|| registries::usual(&backend).map(str::to_owned))
+        {
+            Some(registry) => registry,
+            None => anyhow::bail!(
+                "release manifest target #{index} is missing `registry`: {backend} packages have no usual one"
+            ),
+        };
+        let custom = text("publish");
+        let command = match &custom {
+            Some(command) => command.clone(),
+            None => default_command(&registry, &directory)
+                .map_err(|e| anyhow::anyhow!("release manifest target #{index}: {e}"))?,
+        };
         targets.push(PublishTarget {
-            backend: field("backend")?,
-            directory: root.join(field("directory")?),
+            directory: root.join(directory),
             package: field("package")?,
-            registry: field("registry")?,
-            command: field("publish")?,
+            command,
+            custom: custom.is_some(),
+            secrets: list("secrets"),
+            depends_on: list("depends_on"),
+            registry,
+            backend,
             version: entry
                 .get("version")
                 .and_then(|v| v.as_str())
@@ -273,16 +319,6 @@ pub fn release_from_value(
                 .get("version_skew_reason")
                 .and_then(|v| v.as_str())
                 .map(str::to_owned),
-            depends_on: entry
-                .get("depends_on")
-                .and_then(|v| v.as_array())
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|v| v.as_str())
-                        .map(str::to_owned)
-                        .collect()
-                })
-                .unwrap_or_default(),
         });
     }
     Ok(ReleaseManifest {
@@ -291,6 +327,31 @@ pub fn release_from_value(
         targets,
         tag,
     })
+}
+
+/// Builds and publishes a package with the registry's own commands.
+fn default_command(registry: &str, directory: &str) -> Result<String, String> {
+    let publish = registries::publish_command(registry, directory)?;
+    Ok(match registries::registry(registry) {
+        Some(known) => format!("{} && {publish}", known.build),
+        None => publish.to_owned(),
+    })
+}
+
+/// A path as the repository sees it: relative to the current directory, with
+/// `/`, and `.` for the directory itself.
+pub(crate) fn repository_path(path: &Path) -> String {
+    let here = std::env::current_dir().unwrap_or_default();
+    let path = path.strip_prefix(&here).unwrap_or(path);
+    let parts = path
+        .components()
+        .filter(|part| !matches!(part, std::path::Component::CurDir))
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>();
+    match parts.join("/") {
+        path if path.is_empty() => ".".to_owned(),
+        path => path.replace("//", "/"),
+    }
 }
 
 /// The package descriptor a backend emits, and how its version is declared.
@@ -304,7 +365,7 @@ pub enum VersionSource {
         version: String,
     },
     /// No in-file version: the release tag *is* the version (Go modules,
-    /// Swift packages).
+    /// Swift and Composer packages, Terraform providers).
     Tag,
 }
 
@@ -416,10 +477,14 @@ pub fn descriptor_version(backend: &str, dir: &Path) -> anyhow::Result<VersionSo
                 version,
             }
         }
-        "php" => VersionSource::File {
-            path: dir.join("composer.json"),
-            version: json_version(&read("composer.json")?)
-                .ok_or_else(|| anyhow::anyhow!("composer.json has no `version`"))?,
+        // Packagist takes the version from the tag, so generated packages
+        // leave it out of composer.json.
+        "php" => match json_version(&read("composer.json")?) {
+            Some(version) => VersionSource::File {
+                path: dir.join("composer.json"),
+                version,
+            },
+            None => VersionSource::Tag,
         },
         "dart" => {
             let text = read("pubspec.yaml")?;
@@ -451,8 +516,8 @@ pub fn descriptor_version(backend: &str, dir: &Path) -> anyhow::Result<VersionSo
                 version,
             }
         }
-        // Go modules and Swift packages are versioned by their release tag.
-        "go" | "swift" => VersionSource::Tag,
+        // These are versioned by their release tag.
+        "go" | "swift" | "terraform" => VersionSource::Tag,
         other => {
             return Err(anyhow::anyhow!(
                 "unknown backend `{other}`: no descriptor mapping"
@@ -491,9 +556,10 @@ fn find_extension(dir: &Path, extension: &str) -> anyhow::Result<PathBuf> {
 /// # Errors
 /// Manifest IO and descriptor read failures are captured per target.
 pub fn build_plan(manifest: &ReleaseManifest, published: &BTreeMap<String, String>) -> PublishPlan {
+    let order = publish_order(manifest);
     let mut reports = Vec::new();
     for target in &manifest.targets {
-        let mut errors = Vec::new();
+        let mut errors = order_problems(manifest, target, &order);
         let mut notes = Vec::new();
 
         // Cross-backend version consistency.
@@ -539,15 +605,6 @@ pub fn build_plan(manifest: &ReleaseManifest, published: &BTreeMap<String, Strin
             Err(e) => errors.push(e.to_string()),
         }
 
-        // Dependency sanity: every depends_on target must exist.
-        for dependency in &target.depends_on {
-            if !manifest.targets.iter().any(|t| &t.backend == dependency) {
-                errors.push(format!(
-                    "depends_on `{dependency}` is not a declared target"
-                ));
-            }
-        }
-
         let already_published = published.get(&target.backend).cloned() == Some(declared.clone());
 
         reports.push(TargetReport {
@@ -564,9 +621,6 @@ pub fn build_plan(manifest: &ReleaseManifest, published: &BTreeMap<String, Strin
         });
     }
 
-    // Publish order: registry groups in first-appearance order, with
-    // depends_on satisfied inside each registry.
-    let order = publish_order(manifest);
     let ready = reports.iter().filter(|r| r.errors.is_empty()).count();
     let total = reports.len();
     PublishPlan {
@@ -579,47 +633,60 @@ pub fn build_plan(manifest: &ReleaseManifest, published: &BTreeMap<String, Strin
     }
 }
 
-/// Orders targets: registry groups in first-appearance order, with each
-/// group sorted so `depends_on` comes first and cycles are broken by
-/// manifest order.
-#[must_use]
-pub fn publish_order(manifest: &ReleaseManifest) -> Vec<String> {
-    let mut registries: Vec<String> = Vec::new();
-    for target in &manifest.targets {
-        if !registries.contains(&target.registry) {
-            registries.push(target.registry.clone());
+/// What makes it impossible to publish a target in a valid order.
+pub(crate) fn order_problems(
+    manifest: &ReleaseManifest,
+    target: &PublishTarget,
+    order: &[String],
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let same = |other: &&PublishTarget| other.backend == target.backend;
+    if manifest.targets.iter().filter(same).count() > 1 {
+        problems.push(format!(
+            "two targets have the backend `{}`: give the second one its own manifest",
+            target.backend
+        ));
+    }
+    let place = |backend: &str| order.iter().position(|placed| placed == backend);
+    for dependency in &target.depends_on {
+        match place(dependency) {
+            None => problems.push(format!(
+                "depends_on `{dependency}` is not a declared target"
+            )),
+            Some(other) if Some(other) >= place(&target.backend) => {
+                problems.push(format!("depends_on `{dependency}` is part of a cycle"))
+            }
+            Some(_) => {}
         }
     }
-    let mut order = Vec::new();
-    for registry in registries {
-        let group: Vec<&PublishTarget> = manifest
+    problems
+}
+
+/// Orders targets: registry groups in first-appearance order, except that
+/// `depends_on` always comes first. A cycle is broken by manifest order, and
+/// preflight reports it.
+#[must_use]
+pub fn publish_order(manifest: &ReleaseManifest) -> Vec<String> {
+    let first_of = |registry: &str| {
+        manifest
             .targets
             .iter()
-            .filter(|t| t.registry == registry)
-            .collect();
-        let mut placed: Vec<String> = Vec::new();
-        let mut remaining: Vec<&PublishTarget> = group;
-        while !remaining.is_empty() {
-            let next = remaining.iter().position(|t| {
-                t.depends_on
+            .position(|target| target.registry == registry)
+    };
+    let mut remaining = manifest.targets.iter().collect::<Vec<_>>();
+    remaining.sort_by_key(|target| first_of(&target.registry));
+    let mut order: Vec<String> = Vec::new();
+    while !remaining.is_empty() {
+        let next = remaining
+            .iter()
+            .position(|target| {
+                target
+                    .depends_on
                     .iter()
-                    .all(|dep| placed.contains(dep) || !remaining.iter().any(|o| &o.backend == dep))
-            });
-            match next {
-                Some(index) => {
-                    order.push(remaining[index].backend.clone());
-                    placed.push(remaining[index].backend.clone());
-                    remaining.remove(index);
-                }
-                // Dependency cycle: publish in manifest order rather than
-                // looping forever; preflight reports the cycle.
-                None => {
-                    order.push(remaining[0].backend.clone());
-                    placed.push(remaining[0].backend.clone());
-                    remaining.remove(0);
-                }
-            }
-        }
+                    .all(|dependency| !remaining.iter().any(|other| &other.backend == dependency))
+            })
+            .unwrap_or(0);
+        order.push(remaining.remove(next).backend.clone());
     }
     order
 }
@@ -657,6 +724,12 @@ pub fn save_state(path: &Path, published: &BTreeMap<String, String>) -> anyhow::
 /// Manifest, descriptor, or command failures.
 pub fn publish(args: &PublishArgs) -> anyhow::Result<i32> {
     let manifest = load(&locate(args.manifest.as_deref())?)?;
+    if let (Some(given), Some(tag)) = (&args.tag, &manifest.tag) {
+        anyhow::ensure!(
+            given == tag,
+            "the tag is `{given}`, but the release section describes `{tag}`"
+        );
+    }
     let published = if args.resume {
         load_state(&args.state)?
     } else {
@@ -706,10 +779,24 @@ pub fn publish(args: &PublishArgs) -> anyhow::Result<i32> {
             "publishing {} {} to {}",
             target.backend, target.package, target.registry
         );
-        let status = host_shell(&target.command)
-            .current_dir(&target.directory)
-            .status()
-            .map_err(|e| anyhow::anyhow!("{}: {e}", target.command))?;
+        let files = target.directory.join(registries::FILES);
+        if !target.custom && registries::registry(&target.registry).is_some_and(|r| r.files) {
+            // Only what this run builds may be uploaded.
+            if files.exists() {
+                std::fs::remove_dir_all(&files)?;
+            }
+            std::fs::create_dir_all(&files)?;
+        }
+        // The defaults are written for a POSIX shell.
+        let status = if target.custom {
+            host_shell(&target.command)
+        } else {
+            shell("sh", "-c", &target.command)
+        }
+        .current_dir(&target.directory)
+        .env("VERSION", &declared)
+        .status()
+        .map_err(|e| anyhow::anyhow!("{}: {e}", target.command))?;
         if !status.success() {
             eprintln!(
                 "publish failed for {} — stopping; rerun with --resume",
@@ -733,6 +820,10 @@ fn host_shell(command: &str) -> std::process::Command {
     } else {
         ("sh", "-c")
     };
+    self::shell(shell, flag, command)
+}
+
+fn shell(shell: &str, flag: &str, command: &str) -> std::process::Command {
     let mut process = std::process::Command::new(shell);
     process.arg(flag).arg(command);
     process
@@ -765,137 +856,6 @@ fn render_text(plan: &PublishPlan) {
     }
     println!();
     println!("{}/{} target(s) ready", plan.ready, plan.total);
-}
-
-/// Renders the release manifest as a tag-triggered GitHub Actions
-/// workflow: verify each generated artifact, then publish per registry.
-///
-/// # Errors
-/// Manifest IO failures.
-pub fn workflow(args: &WorkflowArgs) -> anyhow::Result<i32> {
-    let manifest_path = locate(args.manifest.as_deref())?;
-    let manifest = load(&manifest_path)?;
-    let mut jobs = String::new();
-    for target in &manifest.targets {
-        let id = target.backend.replace(['_', '.'], "-");
-        let version = target
-            .version
-            .clone()
-            .unwrap_or_else(|| manifest.version.clone());
-        let relative = target
-            .directory
-            .strip_prefix(&manifest.root)
-            .unwrap_or(&target.directory)
-            .display()
-            .to_string();
-        jobs.push_str(&format!(
-            r#"  verify-{id}:
-    name: verify {backend} {package}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build suspect
-        run: cargo build --release -p suspect-cli
-      - name: Check the generated {backend} artifact carries {version}
-        run: |
-          suspect release publish --manifest {manifest} --dry-run
-      - name: Upload {backend} artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: {id}-package
-          path: {relative}
-
-"#,
-            id = id,
-            backend = target.backend,
-            package = target.package,
-            version = version,
-            manifest = manifest_path.display(),
-            relative = relative,
-        ));
-    }
-    for target in &manifest.targets {
-        let id = target.backend.replace(['_', '.'], "-");
-        let relative = target
-            .directory
-            .strip_prefix(&manifest.root)
-            .unwrap_or(&target.directory)
-            .display()
-            .to_string();
-        jobs.push_str(&format!(
-            r#"  publish-{id}:
-    name: publish {backend} to {registry}
-    needs: verify-{id}
-    runs-on: ubuntu-latest
-    environment: release-{id}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: {id}-package
-          path: {relative}
-      - name: Publish {backend} {package} {version}
-        env:
-          REGISTRY_TOKEN: ${{{{ secrets.{registry_token} }}}}
-        run: {command}
-
-"#,
-            id = id,
-            backend = target.backend,
-            registry = target.registry,
-            package = target.package,
-            version = target
-                .version
-                .clone()
-                .unwrap_or_else(|| manifest.version.clone()),
-            registry_token = registry_secret(&target.registry),
-            command = target.command,
-            relative = relative,
-        ));
-    }
-    let tag = manifest.tag.clone().unwrap_or_default();
-    let text = format!(
-        r#"# Generated by `suspect release workflow` — publish on tag.
-name: release
-
-on:
-  push:
-    tags: ['{tag}']
-  workflow_dispatch:
-
-jobs:
-{jobs}"#
-    );
-    match &args.output {
-        Some(path) => {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            std::fs::write(path, &text)?;
-            eprintln!("wrote {}", path.display());
-        }
-        None => print!("{text}"),
-    }
-    Ok(0)
-}
-
-/// The repository secret name a registry's token is read from.
-#[must_use]
-pub fn registry_secret(registry: &str) -> String {
-    match registry {
-        "npm" => "NPM_TOKEN".to_owned(),
-        "pypi" => "PYPI_TOKEN".to_owned(),
-        "maven-central" | "maven" => "MAVEN_TOKEN".to_owned(),
-        "nuget" => "NUGET_TOKEN".to_owned(),
-        "rubygems" => "RUBYGEMS_TOKEN".to_owned(),
-        "packagist" => "PACKAGIST_TOKEN".to_owned(),
-        "pub" => "PUB_TOKEN".to_owned(),
-        "crates-io" | "crates" => "CRATES_TOKEN".to_owned(),
-        "conan" | "git" | "internal" => {
-            format!("{}_TOKEN", registry.to_uppercase().replace('-', "_"))
-        }
-        other => format!("{}_TOKEN", other.to_uppercase().replace(['-', ' '], "_")),
-    }
 }
 
 #[cfg(test)]
@@ -938,6 +898,8 @@ mod tests {
                 package: "acme/sdk".to_owned(),
                 registry: "packagist".to_owned(),
                 command: "composer publish".to_owned(),
+                custom: true,
+                secrets: Vec::new(),
                 version: Some("1.2.0".to_owned()),
                 version_skew_reason: None,
                 depends_on: Vec::new(),
@@ -977,6 +939,8 @@ mod tests {
                 package: "@acme/sdk".to_owned(),
                 registry: "npm".to_owned(),
                 command: "npm publish".to_owned(),
+                custom: true,
+                secrets: Vec::new(),
                 version: None,
                 version_skew_reason: None,
                 depends_on: Vec::new(),
@@ -1009,6 +973,8 @@ mod tests {
                     package: "acme".to_owned(),
                     registry: "internal".to_owned(),
                     command: "git tag".to_owned(),
+                    custom: true,
+                    secrets: Vec::new(),
                     version: None,
                     version_skew_reason: None,
                     depends_on: Vec::new(),
@@ -1035,6 +1001,90 @@ mod tests {
             order,
             vec!["python".to_owned(), "typescript".to_owned()],
             "dependency publishes first"
+        );
+    }
+
+    #[test]
+    fn a_dependency_in_another_registry_publishes_first_and_a_cycle_is_an_error() {
+        let manifest = manifest_with(
+            r#"
+        {"backend": "terraform", "directory": "a", "package": "p", "publish": "goreleaser release", "depends_on": ["go"]},
+        {"backend": "go", "directory": "b", "package": "p"}
+        "#,
+        );
+        assert_eq!(publish_order(&manifest), ["go", "terraform"]);
+        let manifest = manifest_with(
+            r#"
+        {"backend": "python", "directory": "a", "package": "p", "depends_on": ["ruby"]},
+        {"backend": "ruby", "directory": "b", "package": "p", "depends_on": ["python"]}
+        "#,
+        );
+        let plan = build_plan(&manifest, &BTreeMap::new());
+        assert!(
+            plan.targets
+                .iter()
+                .any(|t| t.errors.iter().any(|e| e.contains("cycle"))),
+            "{plan:?}"
+        );
+    }
+
+    #[test]
+    fn known_registries_need_no_command_and_others_say_so() {
+        let manifest = manifest_with(
+            r#"
+        {"backend": "typescript-http", "directory": "sdk/ts", "package": "@acme/sdk"},
+        {"backend": "go", "directory": "sdk/go", "package": "example.com/sdk"}
+        "#,
+        );
+        assert_eq!(manifest.targets[0].backend, "typescript");
+        assert_eq!(manifest.targets[0].registry, "npm");
+        assert!(
+            manifest.targets[0]
+                .command
+                .ends_with("npm publish ./release-files/*.tgz --access public")
+        );
+        assert!(
+            manifest.targets[1]
+                .command
+                .contains("git push origin \"$tag\""),
+            "{}",
+            manifest.targets[1].command
+        );
+        for (target, message) in [
+            (
+                r#"{"backend": "php", "directory": "sdk/php", "package": "a/b"}"#,
+                "only from the root of a repository",
+            ),
+            (
+                r#"{"backend": "typescript", "directory": "a", "package": "p", "registry": "internal"}"#,
+                "no publish command for the registry `internal`",
+            ),
+            (
+                r#"{"backend": "cpp", "directory": "a", "package": "p"}"#,
+                "missing `registry`",
+            ),
+        ] {
+            let value: serde_json::Value =
+                serde_json::from_str(&format!(r#"{{"version": "1.0.0", "targets": [{target}]}}"#))
+                    .unwrap();
+            let error = release_from_value(&value, PathBuf::from("."))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(message), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_composer_package_without_a_version_takes_it_from_the_tag() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("composer.json"), r#"{"name": "a/b"}"#).unwrap();
+        assert_eq!(
+            descriptor_version("php", dir.path()).unwrap(),
+            VersionSource::Tag
+        );
+        assert_eq!(
+            descriptor_version("terraform", dir.path()).unwrap(),
+            VersionSource::Tag
         );
     }
 
@@ -1071,6 +1121,8 @@ mod tests {
                 package: "p".to_owned(),
                 registry: "npm".to_owned(),
                 command: "npm publish".to_owned(),
+                custom: true,
+                secrets: Vec::new(),
                 version: None,
                 version_skew_reason: None,
                 depends_on: Vec::new(),
@@ -1080,33 +1132,6 @@ mod tests {
         let plan = build_plan(&manifest, &published);
         assert!(plan.targets[0].already_published);
         assert!(plan.targets[0].errors.is_empty());
-    }
-
-    #[test]
-    fn workflow_is_tag_triggered_and_covers_every_target() {
-        let dir = tempfile::tempdir().unwrap();
-        let manifest_path = dir.path().join("suspect.project.json");
-        std::fs::write(
-            &manifest_path,
-            r#"{"release": {"version": "1.4.0", "targets": [
-        {"backend": "typescript", "directory": "sdk/ts", "package": "@acme/sdk", "registry": "npm", "publish": "npm publish --access public"},
-        {"backend": "python", "directory": "sdk/py", "package": "acme-sdk", "registry": "pypi", "publish": "twine upload dist/*"}
-    ]}}"#,
-        )
-        .unwrap();
-        let out = dir.path().join("release.yml");
-        workflow(&WorkflowArgs {
-            manifest: Some(manifest_path),
-            output: Some(out.clone()),
-        })
-        .unwrap();
-        let text = std::fs::read_to_string(&out).unwrap();
-        assert!(text.contains("tags: ['v1.4.0']"), "{text}");
-        assert!(text.contains("verify-typescript:"));
-        assert!(text.contains("verify-python:"));
-        assert!(text.contains("secrets.NPM_TOKEN"), "{text}");
-        assert!(text.contains("secrets.PYPI_TOKEN"), "{text}");
-        assert!(text.contains("needs: verify-typescript"), "{text}");
     }
 
     const TARGET: &str = r#"{"backend": "typescript", "directory": "sdk/ts", "package": "@acme/sdk", "registry": "npm", "publish": "npm publish"}"#;

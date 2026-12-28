@@ -1081,6 +1081,7 @@ Options:
       --dry-run              Print the plan only (the default)
       --execute              Actually run the publish commands. Publishing is destructive on the registry, so it never happens without this flag
       --resume               Resume: skip targets already recorded as published in the state file
+      --tag <TAG>            Refuse unless this is the tag of the release (CI passes the tag that started it)
       --state <STATE>        State file recording completed targets [default: .release-state.json]
       --format <FORMAT>      Output format for the report [default: text] [possible values: text, json]
   -h, --help                 Print help (see more with '--help')
