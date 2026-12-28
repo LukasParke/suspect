@@ -12,5 +12,5 @@
   {"name": "cpp", "toolchain": "c++/cmake/doxygen", "test_filter": "cpp", "setup": "cpp"},
   {"name": "swift", "toolchain": "Xcode Swift 6", "test_filter": "swift", "setup": "swift", "os": "macos-15"},
   {"name": "terraform", "toolchain": "1.15.8+go1.23", "test_filter": "terraform", "setup": "terraform"},
-  {"name": "shared", "toolchain": "go+node+python+swift", "test_filter": "shared", "setup": "typescript python rust"}
+  {"name": "shared", "toolchain": "go1.24+node+python+swift", "test_filter": "shared", "setup": "typescript python rust"}
 ]
