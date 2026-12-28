@@ -21,6 +21,12 @@ Supported arguments: `typescript`, `python`, `go`, `ruby`, `php`, `cpp`,
 `rust`, or `all`. Host language toolchains themselves are located by
 `crates/suspect-codegen/src/toolchain.rs` (overridable via `SUSPECT_*_BIN`).
 
+## `native-verdict.sh`
+
+Decides whether a native run is good, from the output of `cargo test`. Tests
+that need the private OpenRouter checkout and didn't get it are listed as not
+run. Any other failure fails the run.
+
 ## `sdk-native-costs/`
 
 Collects and verifies native SDK compile, bundle, and runtime cost metrics

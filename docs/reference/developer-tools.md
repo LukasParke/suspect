@@ -89,5 +89,5 @@ See [`tools/README.md`](../../tools/README.md) for usage details:
 | `package-editors.yml` | `workflow_call` | Verifies versions against the release tag, builds/tests/packages the VS Code `.vsix`, and smoke-tests release archives. |
 | `publish-editors.yml` | `workflow_call` | Publishes `.vsix` to VS Code Marketplace / Open VSX and opens the Zed registry submodule PR (in the `release` environment). |
 | `action-smoke.yml` | dispatch / action edits | Exercises `.github/actions/suspect` across runner OSes with both release downloads and `version: source`. |
-| `native-evidence.yml` | daily schedule (`04:17 UTC`) | Installs native language toolchains via `tools/native-setup.sh`, runs opt-in `#[ignore]` SDK acceptance suites, and publishes `suspect dev evidence` alongside run results. |
+| `native-evidence.yml` | daily schedule (`04:17 UTC`), dispatch (all backends or one) | Installs native language toolchains via `tools/native-setup.sh`, runs opt-in `#[ignore]` SDK acceptance suites, and publishes `suspect dev evidence` alongside run results. A red run means that a backend is broken. |
 | `sdk-session-performance.yml` | dispatch (`smoke`/`calibrate`/`compare`) | Collects and compares attributable SDK session latency benchmarks via `tools/sdk-session-perf/`. |

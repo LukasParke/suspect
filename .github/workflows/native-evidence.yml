@@ -9,8 +9,9 @@ name: native-evidence
 # and publishes the declared coverage matrix (`suspect dev evidence`) beside
 # the run results as an artifact.
 #
-# It is deliberately non-blocking for PRs. The blocking correctness gate is
-# ci.yml; this is the dated evidence record.
+# It doesn't run on pull requests, so it never blocks one. The blocking
+# correctness gate is ci.yml. A red run here means that a backend is broken,
+# and GitHub tells whoever last changed the schedule.
 
 on:
   schedule:
@@ -19,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       backend:
-        description: Run a single backend (empty runs all)
+        description: Run a single backend, such as `php` (empty runs all)
         required: false
         default: ""
 
@@ -30,35 +31,55 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  matrix:
+  plan:
+    name: Choose the backends
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      # `test_filter` is the grouped test binary
+      # (crates/suspect-codegen/tests/groups/<name>.rs); `setup` is the
+      # backend name tools/native-setup.sh provisions. The generated Swift SDK
+      # targets Apple platforms (docs/sdk/swift). `shared` has the suites that
+      # cross backends: Go, Node, Python, Swift and a headless Chrome.
+      - id: matrix
+        env:
+          BACKEND: ${{ inputs.backend }}
+        run: |
+          matrix=$(jq --compact-output --arg backend "$BACKEND" \
+            'map(select($backend == "" or .name == $backend))' <<'JSON'
+          [
+            {"name": "rust", "toolchain": "stable", "test_filter": "rust", "setup": "rust"},
+            {"name": "go", "toolchain": "go1.23", "test_filter": "go", "setup": "go"},
+            {"name": "node", "toolchain": "node22.23.1+node24", "test_filter": "typescript", "setup": "typescript"},
+            {"name": "python", "toolchain": "python3.11+3.14", "test_filter": "python", "setup": "python"},
+            {"name": "dotnet", "toolchain": "8.0+10.0", "test_filter": "csharp", "setup": "csharp"},
+            {"name": "jdk", "toolchain": "21+25", "test_filter": "java", "setup": "java"},
+            {"name": "kotlin", "toolchain": "jdk21+25", "test_filter": "kotlin", "setup": "kotlin"},
+            {"name": "ruby", "toolchain": "3.3", "test_filter": "ruby", "setup": "ruby"},
+            {"name": "php", "toolchain": "8.3", "test_filter": "php", "setup": "php"},
+            {"name": "dart", "toolchain": "3.9.4", "test_filter": "dart", "setup": "dart"},
+            {"name": "cpp", "toolchain": "c++/cmake/doxygen", "test_filter": "cpp", "setup": "cpp"},
+            {"name": "swift", "toolchain": "Xcode Swift 6", "test_filter": "swift", "setup": "swift", "os": "macos-15"},
+            {"name": "terraform", "toolchain": "1.15.8+go1.23", "test_filter": "terraform", "setup": "terraform"},
+            {"name": "shared", "toolchain": "go+node+python+swift", "test_filter": "shared", "setup": "typescript python rust"}
+          ]
+          JSON
+          )
+          if [ "$matrix" = "[]" ]; then
+            echo "There is no backend called $BACKEND." >&2
+            exit 1
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  native:
     name: ${{ matrix.name }} native evidence
+    needs: plan
     runs-on: ${{ matrix.os || 'ubuntu-latest' }}
-    # Never block a push or pull request on a scheduled evidence run.
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
-        # `test_filter` is the grouped test binary
-        # (crates/suspect-codegen/tests/groups/<name>.rs); `setup` is the
-        # backend name tools/native-setup.sh provisions.
-        include:
-          - {name: rust, toolchain: "stable", test_filter: rust, setup: rust}
-          - {name: go, toolchain: "go1.23", test_filter: go, setup: go}
-          - {name: node, toolchain: "node22.23.1+node24", test_filter: typescript, setup: typescript}
-          - {name: python, toolchain: "python3.11+3.14", test_filter: python, setup: python}
-          - {name: dotnet, toolchain: "8.0+10.0", test_filter: csharp, setup: csharp}
-          - {name: jdk, toolchain: "21+25", test_filter: java, setup: java}
-          - {name: kotlin, toolchain: "jdk21+25", test_filter: kotlin, setup: kotlin}
-          - {name: ruby, toolchain: "3.3", test_filter: ruby, setup: ruby}
-          - {name: php, toolchain: "8.3", test_filter: php, setup: php}
-          - {name: dart, toolchain: "3.9.4", test_filter: dart, setup: dart}
-          - {name: cpp, toolchain: "c++/cmake/doxygen", test_filter: cpp, setup: cpp}
-          # The generated Swift SDK targets Apple platforms (docs/sdk/swift).
-          - {name: swift, toolchain: "Xcode Swift 6", test_filter: swift, setup: swift, os: macos-15}
-          - {name: terraform, toolchain: "1.15.8+go1.23", test_filter: terraform, setup: terraform}
-          # Cross-backend suites: Go, Node, Python, Swift and a headless
-          # Chrome (preinstalled on the image).
-          - {name: shared, toolchain: "go+node+python+swift", test_filter: shared, setup: "typescript python rust"}
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       OPENROUTER_WEB_TOKEN: ${{ secrets.OPENROUTER_WEB_TOKEN }}
     steps:
@@ -66,7 +87,7 @@ jobs:
       # The OpenRouter gates read OPENROUTER_WEB_ROOT, a private
       # openrouter-web checkout at toolchain::OPENROUTER_SPEC_COMMIT (a
       # codegen test keeps the two in sync). Needs the OPENROUTER_WEB_TOKEN
-      # secret; without it those gates fail this (non-blocking) entry.
+      # secret; without it the summary lists those gates as not run.
       - if: env.OPENROUTER_WEB_TOKEN != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -202,14 +223,22 @@ jobs:
         run: |
           # `--ignored` runs the opt-in native suites. Each backend's suites
           # are one grouped test binary
-          # (`crates/suspect-codegen/tests/groups/<name>.rs`). A failure fails
-          # this matrix entry; the job's `continue-on-error` keeps it from
-          # blocking anything else.
+          # (`crates/suspect-codegen/tests/groups/<name>.rs`).
+          set +e
           cargo test -p suspect-codegen --release \
             --test "${{ matrix.test_filter }}" \
-            -- --ignored --nocapture
+            -- --ignored 2>&1 | tee native.log
+          {
+            echo "## ${{ matrix.name }}"
+            echo
+            tools/native-verdict.sh native.log
+          } > verdict.md
+          verdict=$?
+          tee -a "$GITHUB_STEP_SUMMARY" < verdict.md
+          exit "$verdict"
 
       - name: Publish the declared coverage matrix
+        if: always()
         run: |
           ./target/release/suspect dev evidence --format json > evidence.json
           {
@@ -217,10 +246,13 @@ jobs:
             echo
             cat toolchain.txt
             echo
+            cat verdict.md
+            echo
             ./target/release/suspect dev evidence
           } > evidence.md
 
       - name: Upload evidence
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sdk-evidence-${{ matrix.name }}
@@ -228,3 +260,4 @@ jobs:
             evidence.json
             evidence.md
             toolchain.txt
+            native.log
