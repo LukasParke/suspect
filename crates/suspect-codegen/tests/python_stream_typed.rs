@@ -164,8 +164,8 @@ fn discriminated_sse_operations_emit_typed_event_generators() {
         "'keep_final_usage': True,",
         "'sentinel': '',",
         "'keep_final_usage': False,",
-        "stream['item_codec'] = {'schema': {'id': _EVENTS_RAW_SOURCE}}",
-        "def _events_register_raw_codec() -> None:",
+        "stream['item_codec'] = {'codec': _EVENTS_RAW_CODEC}",
+        "_EVENTS_RAW_CODEC = _RawStreamEvents()",
         "class _RawStreamEvents:",
     ] {
         assert!(client.contains(expected), "_client.py lacks {expected}");
@@ -236,7 +236,7 @@ fn control_operations_without_discrimination_keep_the_untyped_package() {
     let operations = operations_file(&files).content.clone();
     assert!(!client.contains("iter_stream_logs_events"));
     assert!(!client.contains("iter_stream_rows_events"));
-    assert!(!client.contains("_events_register_raw_codec"));
+    assert!(!client.contains("_EVENTS_RAW_CODEC"));
     assert!(!client.contains("MappingProxyType"));
     assert!(!client.contains("import copy"));
     assert!(!operations.contains("StreamLogsEvent"));

@@ -75,10 +75,13 @@ const RUST: Assets = assets!(
 const PYTHON: Assets = assets!(
     // Python's allocated model/operation names use these shared naming helpers.
     "rust_models.rs",
+    "json_rows.rs",
     "python_models.rs",
+    "python_models/lazy_dataclass.py",
     "python_json.rs",
     "python_json/runtime.py",
     "python_validation.rs",
+    "python_validation/rows.py",
     "python_validation/runtime.py",
     "python_validation/runtime_v2.py",
     "python_validation/guard.py",

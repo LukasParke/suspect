@@ -1,12 +1,12 @@
 """Conversion from checked native model descriptors with shared per-call budgets."""
 from __future__ import annotations
 import functools
-import json
 import pathlib
 from typing import Any, Generic, TypeVar, cast, TYPE_CHECKING, NoReturn
 if TYPE_CHECKING or __package__:
-    from . import json_runtime as J, models as M, validation as V
+    from . import json_rows, json_runtime as J, models as M, validation as V
 else:
+    import json_rows
     import json_runtime as J
     import models as M
     import validation as V
@@ -20,7 +20,7 @@ class CodecError(Exception):
 
 @functools.lru_cache(maxsize=1)
 def _plan() -> dict[str, Any]:
-    return cast(dict[str, Any], json.loads(pathlib.Path(__file__).with_name('codec-plan.json').read_text(encoding='utf-8')))
+    return json_rows.read(pathlib.Path(__file__).with_name('codec-plan.json'))
 
 class _Context:
     def __init__(self, name: str) -> None:

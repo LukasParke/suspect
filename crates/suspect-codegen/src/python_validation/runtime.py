@@ -7,9 +7,10 @@ from collections.abc import Generator
 from typing import Any, NoReturn, TYPE_CHECKING, cast
 
 if TYPE_CHECKING or __package__:
-    from . import json_runtime as _json
+    from . import json_rows, json_runtime as _json
     from .validation_number import Exact, divisible
 else:
+    import json_rows
     import json_runtime as _json
     from validation_number import Exact, divisible
 
@@ -28,8 +29,10 @@ def _child(path: str, key: str) -> str:
 def _load() -> dict[str, Any]:
     # JSON metadata stays int; arbitrary literal integers/decimals both use
     # exact token wrappers until a structural metadata field is accessed.
-    text = pathlib.Path(__file__).with_name('validation_program.json').read_text(encoding='utf-8')
-    return cast(dict[str, Any], json.loads(text, parse_int=_json.JsonNumber, parse_float=_json.JsonNumber))
+    return json_rows.read(
+        pathlib.Path(__file__).with_name('validation_program.json'),
+        json.JSONDecoder(parse_int=_json.JsonNumber, parse_float=_json.JsonNumber).decode,
+    )
 
 def _int(value: Any) -> int:
     if type(value) is int:
@@ -49,15 +52,30 @@ def _kind(value: Any) -> str:
 
 _Admitted = tuple[dict[str, Any], frozenset[int], dict[str, int]]
 
+_V1 = ('suspect.validation.experimental.v1', 'oas31-jsonschema202012-static-subset')
+
+def _parts(program: dict[str, Any], roots: list[dict[str, Any]]) -> _Admitted:
+    return program, frozenset(_int(root['target']) for root in roots), {key: _int(value) for key, value in program['limits'].items()}
+
 def _admit(program: dict[str, Any]) -> _Admitted:
-    if program['version'] != 'suspect.validation.experimental.v1' or program['profile'] != 'oas31-jsonschema202012-static-subset':
+    if (program['version'], program['profile']) != _V1:
         raise ValueError('unsupported program profile')
-    roots = frozenset(_int(root['target']) for root in program['roots'])
-    return program, roots, {key: _int(value) for key, value in program['limits'].items()}
+    return _parts(program, program['roots'])
+
+def _own(profile: tuple[str, str]) -> _Admitted | None:
+    """The program in this package, or None if it has another version or profile.
+    The generator checked it, so only a program from a caller is checked here."""
+    program = _load()
+    if (program['version'], program['profile']) != profile:
+        return None
+    return _parts(program, program['roots'].every())
 
 @functools.lru_cache(maxsize=1)
 def _shipped() -> _Admitted:
-    return _admit(_load())
+    own = _own(_V1)
+    if own is None:
+        raise ValueError('unsupported program profile')
+    return own
 
 class ValidationSession:
     """One work/equality/numeric budget shared by every root and branch trial."""

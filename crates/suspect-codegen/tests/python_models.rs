@@ -93,6 +93,15 @@ fn newly_represented_python_shapes_keep_model_only_obligations() {
     }
 }
 
+/// A class is completed when it is first used, and no first use may show that.
+#[test]
+#[ignore = "requires native Python 3.11 or newer"]
+fn a_late_dataclass_behaves_like_an_ordinary_one() {
+    let contract = fixture(json!({"Movie":{"type":"object","properties":{}}}));
+    let plan = plan_models(&contract, contract.schema_roots());
+    native(&plan, include_str!("fixtures/lazy_dataclass_probe.py"));
+}
+
 #[test]
 #[ignore = "requires native Python 3.11 or newer"]
 fn native_dataclasses_keep_presence_refs_names_and_inert_documentation() {

@@ -80,7 +80,7 @@ pub(crate) fn package(
         },
         OutFile {
             path: "python/codec-plan.json".into(),
-            content: serde_json::to_string(&metadata).unwrap(),
+            content: crate::json_rows::write(&metadata, &["models"]),
         },
     ]
 }

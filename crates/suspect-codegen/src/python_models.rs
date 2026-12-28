@@ -497,7 +497,8 @@ impl PyDecl {
             ),
             Self::Alias(ty) => format!("{name} = {}\n", ty.render(names)),
             Self::Dataclass { fields, extras } => {
-                let mut code = format!("@dataclasses.dataclass(kw_only=True)\nclass {name}:\n");
+                let mut code =
+                    format!("@_lazy.dataclass(kw_only=True)\nclass {name}(_lazy.Record):\n");
                 let description = raw
                     .get("description")
                     .and_then(Value::as_str)
@@ -1209,9 +1210,10 @@ fn render(plan: &ModelPlan, codecs: bool) -> Vec<OutFile> {
           import types\n\
           \n\
           if typing.TYPE_CHECKING or __package__:\n\
-          \x20   from . import json_runtime as _json\n\
+          \x20   from . import json_runtime as _json, lazy_dataclass as _lazy\n\
           else:\n\
           \x20   import json_runtime as _json\n\
+          \x20   import lazy_dataclass as _lazy\n\
          \n\
          \n\
          class Unset:\n\
@@ -1299,6 +1301,7 @@ fn render(plan: &ModelPlan, codecs: bool) -> Vec<OutFile> {
          `release_ready` records complete SDK acceptance and remains false.\n\n\
          ## Layout\n\n\
          - `models.py`: source-addressed `@dataclasses.dataclass(kw_only=True)` views.\n\
+         - `lazy_dataclass.py`: completes such a class when it is first used.\n\
          - `json_runtime.py`: audited exact-JSON runtime (single template source).\n\
          - `manifest.json`: every declaration and field mapped to its source address.\n\n\
          ## Semantics\n\n\
@@ -1329,6 +1332,10 @@ fn render(plan: &ModelPlan, codecs: bool) -> Vec<OutFile> {
         OutFile {
             path: "python/json_runtime.py".into(),
             content: python_json::runtime_source().into(),
+        },
+        OutFile {
+            path: "python/lazy_dataclass.py".into(),
+            content: include_str!("python_models/lazy_dataclass.py").into(),
         },
         OutFile {
             path: "python/__init__.py".into(),

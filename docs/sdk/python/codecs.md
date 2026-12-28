@@ -25,9 +25,23 @@ wire: str = codecs.UserCodec.encode(user)
 `encode_value`. HTTP wheel packages expose that module as `codecs`.
 
 The package includes `models.py`, `model_codecs.py`, `codec_runtime.py`,
-`codec-plan.json`, `json_runtime.py`, `validation.py`, `validation_number.py` and
-`validation_program.json`. The descriptor includes every field's native/wire
+`codec-plan.json`, `json_rows.py`, `json_runtime.py`, `lazy_dataclass.py`,
+`validation.py`, `validation_number.py` and `validation_program.json`. The descriptor includes every field's native/wire
 names, requiredness, native representation, source address and validation root.
+
+## Start-up
+
+A program that makes one call shouldn't wait for hundreds of operations, so a
+package does its work when it is needed:
+
+- `codec-plan.json`, `protocol-plan.json` and `validation_program.json` have a line
+  for each entry. `json_rows.py` parses an entry when it is first used. The files
+  are ordinary JSON.
+- `lazy_dataclass.py` completes a model or result class when it is first used.
+  Type checkers see `dataclasses.dataclass`, and `fields`, `replace`, `asdict`,
+  `inspect.signature`, pickling and subclasses work as they do for any dataclass.
+- The generator checks the validation program, so the package doesn't check it
+  again. A program that a caller passes to `ValidationSession` is still checked.
 
 ## Behavior
 
