@@ -67,19 +67,23 @@ fn native_calls_carry_the_client_parameters() {
     ]);
     checked(&mut build, &root);
     let libraries = std::fs::read_to_string(root.join("target/classpath")).unwrap();
+    let run = |class: &str, server: &str| {
+        checked(
+            Command::new("java")
+                .arg("-cp")
+                .arg(format!(
+                    "target/classes:target/test-classes:{}",
+                    libraries.trim()
+                ))
+                .arg(class)
+                .env("THINGS_SERVER", server),
+            &root,
+        );
+    };
     let server = Server::start();
-    checked(
-        Command::new("java")
-            .arg("-cp")
-            .arg(format!(
-                "target/classes:target/test-classes:{}",
-                libraries.trim()
-            ))
-            .arg("test.things.ConsumerKt")
-            .env("THINGS_SERVER", &server.url),
-        &root,
-    );
+    run("test.things.ConsumerKt", &server.url);
     server.assert_requests();
+    run("test.things.GeneratedExamples", "");
 }
 
 #[test]

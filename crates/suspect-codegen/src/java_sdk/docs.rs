@@ -640,33 +640,28 @@ pub(crate) fn quickstart(plan: &SdkPlan) -> Option<(&wire::OperationPlan, String
             super::client_parameters::literal(&needed)
         ));
     }
-    let server = needs_server(&op.wire).then(|| {
-        format!(".serverUrl(java.net.URI.create(System.getenv({})))", q(SERVER))
-    });
-    // `fromEnv` reads the credentials itself; the server is then a choice of the call.
+    if needs_server(&op.wire) {
+        options.push_str(&format!(
+            "\n                .serverUrl(java.net.URI.create(System.getenv({})))",
+            q(SERVER)
+        ));
+    }
+    // `fromEnv` reads the credentials itself.
     let environment = plan.credential_env().is_some() && credentials.is_empty();
-    let (setup, client, input) = match (environment, server) {
-        (true, None) => (String::new(), format!("{api}.fromEnv()"), input),
-        (true, Some(server)) => (
-            String::new(),
-            format!("{api}.fromEnv()"),
+    let (setup, client) = if !environment {
+        (
             format!(
-                "{input}{}RequestOptions.builder(){server}.build()",
-                if input.is_empty() { "" } else { ", " }
+                "        var options = HttpRuntime.Options.builder(){options}\n                .build();\n"
             ),
-        ),
-        (false, server) => {
-            if let Some(server) = server {
-                options.push_str(&format!("\n                {server}"));
-            }
-            (
-                format!(
-                    "        var options = HttpRuntime.Options.builder(){options}\n                .build();\n"
-                ),
-                format!("new {api}(options)"),
-                input,
-            )
-        }
+            format!("new {api}(options)"),
+        )
+    } else if options.is_empty() {
+        (String::new(), format!("{api}.fromEnv()"))
+    } else {
+        (
+            String::new(),
+            format!("{api}.fromEnv(options -> options{options})"),
+        )
     };
     let answer = crate::first_request::answer(&op.wire)
         .and_then(|schema| {

@@ -59,6 +59,26 @@ fn native_calls_carry_the_client_parameters() {
         );
         server.assert_requests();
     }
+    let server = Server::start();
+    for arguments in [
+        vec!["transport.py"],
+        vec!["validated.py", "--server-url", &server.url, "--token", "t"],
+        vec![
+            "validated.py",
+            "--server-url",
+            &server.url,
+            "--token",
+            "t",
+            "--async-client",
+        ],
+    ] {
+        checked(
+            Command::new(&python)
+                .args(arguments)
+                .env("PYTHONPATH", directory.path().join("python/src")),
+            &directory.path().join("python/examples"),
+        );
+    }
 }
 
 #[test]
@@ -69,6 +89,13 @@ fn the_readme_shows_the_option_and_calls_lose_the_headers() {
         file("python/README.md")
             .contains("client = Client(parameters=ClientParameters(client_id=\"abc123\"))")
     );
+    for recipe in ["async_client", "errors", "quickstart", "transport"] {
+        let recipe = file(&format!("python/examples/{recipe}.py"));
+        assert!(
+            recipe.contains("parameters=ClientParameters(client_id=\"abc123\")"),
+            "{recipe}"
+        );
+    }
     let client = file("python/src/things_sdk/_client.py");
     assert!(
         client.contains("def list_things(\n        self,\n        *,\n        page: "),

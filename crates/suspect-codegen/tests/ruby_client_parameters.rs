@@ -61,6 +61,14 @@ fn native_calls_carry_the_client_parameters() {
         root,
     );
     server.assert_requests();
+    checked(
+        Command::new(suspect_codegen::toolchain::require("ruby")).args([
+            "-I",
+            "ruby/lib",
+            "ruby/examples/contract_examples.rb",
+        ]),
+        root,
+    );
 }
 
 #[test]

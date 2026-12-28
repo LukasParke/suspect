@@ -215,7 +215,18 @@ fn credential_env(plan: &SdkPlan) -> String {
      * Missing/empty/unusable values stay missing; protected calls fail before HTTP.
      * @return client owning its default transport
      */
-    public static {api} fromEnv() {{ return new {api}(_credentialEnvOptions(null, System::getenv)); }}
+    public static {api} fromEnv() {{ return new {api}(_credentialEnvOptions(null, System::getenv).build()); }}
+    /** Snapshot configured runtime environment variables and choose the other options.
+     * For example {{@code fromEnv(options -> options.maxRetries(5))}}. A credential set here
+     * replaces the one from the environment.
+     * @param configure receives the builder that already holds the credentials
+     * @return client
+     */
+    public static {api} fromEnv(java.util.function.Consumer<HttpRuntime.Options.Builder> configure) {{
+        var options=_credentialEnvOptions(null, System::getenv);
+        configure.accept(options);
+        return new {api}(options.build());
+    }}
     /** Snapshot runtime variables with an explicitly supplied, caller-owned transport.
      * @param transport non-null JDK HTTP transport
      * @return client
@@ -232,7 +243,7 @@ fn credential_env(plan: &SdkPlan) -> String {
      */
     public static {api} fromEnv(java.net.http.HttpClient transport, java.util.function.Function<String,String> environment) {{
         java.util.Objects.requireNonNull(transport, "transport");
-        return new {api}(_credentialEnvOptions(transport, environment));
+        return new {api}(_credentialEnvOptions(transport, environment).build());
     }}
     private static String _readCredentialEnv(java.util.function.Function<String,String> environment, java.util.Map<String,String> snapshot, String variable) {{
         if(snapshot.containsKey(variable))return snapshot.get(variable);
@@ -241,7 +252,7 @@ fn credential_env(plan: &SdkPlan) -> String {
         if(value!=null&&(value.isEmpty()||value.length()>16384))value=null;
         snapshot.put(variable,value);return value;
     }}
-    private static HttpRuntime.Options _credentialEnvOptions(java.net.http.HttpClient transport, java.util.function.Function<String,String> environment) {{
+    private static HttpRuntime.Options.Builder _credentialEnvOptions(java.net.http.HttpClient transport, java.util.function.Function<String,String> environment) {{
         var options=HttpRuntime.Options.builder();
         if(transport!=null)options.httpClient(transport);
         var snapshot=new java.util.HashMap<String,String>();
@@ -274,7 +285,7 @@ fn credential_env(plan: &SdkPlan) -> String {
         };
         out.push_str(&format!("        {{ String value=_readCredentialEnv(environment,snapshot,{});\n          if(value!=null)try{{ {check} options.{method}({},value); }}catch(RuntimeException unusable){{ }}\n        }}\n",q(binding.variable()),q(binding.name())));
     }
-    out.push_str("        return options.build();\n    }\n");
+    out.push_str("        return options;\n    }\n");
     out
 }
 

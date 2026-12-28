@@ -1385,7 +1385,16 @@ fn examples(plan: &SdkPlan, p: &PackageConfig) -> String {
         .map(|n| format!("{} => 'example-token'", q(n)))
         .collect::<Vec<_>>()
         .join(", ");
-    writeln!(out,"transport = ContractExampleTransport.new\n{ns}::Client.open(auth: {{{auth}}}, transport: transport, server_url: 'http://127.0.0.1') do |client|\n{}\nend\nraise 'missing example exchanges' unless transport.calls.length == {}\nputs 'Source-bound Ruby examples passed ({} offline exchanges)'",calls.join("\n"),calls.len(),calls.len()).unwrap();
+    let parameters = plan.protocol().client_parameters();
+    let parameters = if parameters.is_empty() {
+        String::new()
+    } else {
+        format!(
+            ", parameters: {}",
+            super::client_parameters::literal(ns, &parameters.iter().collect::<Vec<_>>())
+        )
+    };
+    writeln!(out,"transport = ContractExampleTransport.new\n{ns}::Client.open(auth: {{{auth}}}, transport: transport, server_url: 'http://127.0.0.1'{parameters}) do |client|\n{}\nend\nraise 'missing example exchanges' unless transport.calls.length == {}\nputs 'Source-bound Ruby examples passed ({} offline exchanges)'",calls.join("\n"),calls.len(),calls.len()).unwrap();
     out
 }
 /// The operation of the first request and a complete program that calls it:
@@ -1601,7 +1610,16 @@ fn guide(plan: &SdkPlan, p: &PackageConfig) -> String {
                 })
             })
         {
-            writeln!(out, "\n```ruby\nrequire {}\n{}::Client.open do |client|\n  response = client.{}\n  puts response.status\nend\n```\n\nThe call uses the source-declared server when no override is supplied. Binding names and physical provenance are recorded in `lib/{}/credential-env.json`; credential values are never packaged.", q(&p.require_name), p.namespace, operation.method_name, p.require_name).unwrap();
+            let needed = wire::client_parameters::needed(plan.protocol(), &operation.wire);
+            let parameters = if needed.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "(parameters: {})",
+                    super::client_parameters::literal(&p.namespace, &needed)
+                )
+            };
+            writeln!(out, "\n```ruby\nrequire {}\n{}::Client.open{} do |client|\n  response = client.{}\n  puts response.status\nend\n```\n\nThe call uses the source-declared server when no override is supplied. Binding names and physical provenance are recorded in `lib/{}/credential-env.json`; credential values are never packaged.", q(&p.require_name), p.namespace, parameters, operation.method_name, p.require_name).unwrap();
         }
     }
     out
