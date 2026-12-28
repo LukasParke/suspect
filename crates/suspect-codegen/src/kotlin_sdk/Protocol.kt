@@ -58,23 +58,19 @@ internal data class ProtocolPartValue(val value: ProtocolValue, val headers: Map
 internal data class ProtocolResponse(val responseIndex: Int, val mediaIndex: Int?, val forbidden: Boolean, val value: ProtocolValue, val headers: Map<String, JsonValue>, val info: ResponseInfo)
 
 internal object ProtocolData {
-    val operations: List<JsonObject> by lazy {
-        val value = restore(Json.metadata("protocol.json")) as JsonObject
-        check(value.number("version") == 1) { "unsupported protocol descriptor version" }
-        value.array("operations").map { it as JsonObject }
+    private val plan = PlanRows("protocol.json").also {
+        check(it.members.number("version") == 1) { "unsupported protocol descriptor version" }
     }
+    private val key = plan.members.text("key")
+    /** The parts that the resource states once. An entry only refers to earlier entries. */
+    private val shared: List<JsonValue> = plan.list("shared", ::restore)
+    /** The operations. Each is read on first use. */
+    val operations: List<JsonObject> = plan.list("operations") { restore(it) as JsonObject }
 
-    /** Puts back the parts that the resource states once. An entry only refers to earlier entries. */
-    private fun restore(document: JsonObject): JsonValue {
-        val key = document.text("key")
-        val shared = mutableListOf<JsonValue>()
-        fun part(value: JsonValue): JsonValue = when (value) {
-            is JsonArray -> JsonArray(value.values.map(::part))
-            is JsonObject -> if (key in value.values) shared[value.number(key)] else JsonObject(value.values.mapValues { part(it.value) })
-            else -> value
-        }
-        document.array("shared").forEach { shared.add(part(it)) }
-        return part(document.obj("value"))
+    private fun restore(value: JsonValue): JsonValue = when (value) {
+        is JsonArray -> JsonArray(value.values.map(::restore))
+        is JsonObject -> if (key in value.values) shared[value.number(key)] else JsonObject(value.values.mapValues { restore(it.value) })
+        else -> value
     }
 }
 internal fun JsonObject.optional(key: String): JsonValue? = values[key]?.takeUnless { it === JsonNull }

@@ -261,7 +261,7 @@ fn v2_emission_is_additive_and_v1_program_bytes_are_identical() {
     );
     let legacy_files = python_validation::emit(&legacy).unwrap();
     assert_eq!(legacy_files, python_validation::emit(&modern).unwrap());
-    assert_eq!(legacy_files.len(), 3);
+    assert_eq!(legacy_files.len(), 4);
     let (_, _, modern) = compile(
         &root,
         "scoped",

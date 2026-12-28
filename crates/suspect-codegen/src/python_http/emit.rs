@@ -258,8 +258,10 @@ pub(super) fn package(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile> 
     }
     files.insert(format!("{prefix}protocol-plan.json"), {
         let mut binding = protocol_binding(plan, package);
-        binding["protocol"] = plan.protocol.runtime_data();
-        crate::shared_json::data(&binding)
+        // The clients read the operations, so they are a member of their own.
+        binding["protocol"] = Value::Null;
+        binding["operations"] = plan.protocol.runtime_data()["operations"].take();
+        crate::json_rows::write_shared(&binding, &["bindings", "groups", "models", "operations"])
     });
     files.insert(format!("{prefix}_client.py"), client(plan));
     if let Some(module) = super::client_parameters::module(plan) {
@@ -399,7 +401,7 @@ fn group_binding(plan: &HttpPlan, group: &PlannedGroup) -> Value {
 fn protocol_binding(plan: &HttpPlan, package: &PackageConfig) -> Value {
     let mut metadata = json!({"format":"suspect-python-protocol-v1","package":package.name,"import":package.import_name,"operationsModule":format!("{}.operations",package.import_name),
         "protocol":plan.protocol,"bindings":plan.operations.iter().map(|op|operation_binding(plan,package,op)).collect::<Vec<_>>(),
-        "models":plan.symbols.iter().map(|(id,name)|json!({"source":source(id),"name":name})).collect::<Vec<_>>(),
+        "models":plan.symbols.iter().map(|(id,name)|(format!("{}#{}",id.document(),id.pointer()),name)).collect::<BTreeMap<_,_>>(),
         "groups":plan.groups.iter().map(|group|(group.name.clone(),group_binding(plan,group))).collect::<BTreeMap<_,_>>(),
         "limits":{"request":plan.config.max_request_bytes,"response":plan.config.max_response_bytes,"part":plan.config.max_part_bytes,"parts":plan.config.max_parts},
         "publicExports":{"root":root_exports(plan).map(|(_,name,_)|name).chain(["models","codecs","operations"]).collect::<Vec<_>>(),"operations":operation_exports(plan)},
@@ -436,13 +438,13 @@ fn group_code(plan: &HttpPlan, group: &PlannedGroup) -> String {
             }
         );
     }
+    let (options, base) = if group.kind == "headers" {
+        ("frozen=True, kw_only=True", "FrozenRecord")
+    } else {
+        ("kw_only=True", "Record")
+    };
     let mut code = format!(
-        "@dataclasses.dataclass(kw_only=True{})\nclass {name}:\n    {}\n",
-        if group.kind == "headers" {
-            ", frozen=True"
-        } else {
-            ""
-        },
+        "@_lazy.dataclass({options})\nclass {name}(_lazy.{base}):\n    {}\n",
         q(&format!(
             "Source-bound {} values. {}#{}",
             group.kind,
@@ -472,7 +474,7 @@ fn group_code(plan: &HttpPlan, group: &PlannedGroup) -> String {
 
 fn operations(plan: &HttpPlan) -> String {
     let mut code = String::from(
-        "\"\"\"Public operation results, declared API errors, headers and finite part bodies.\"\"\"\nfrom __future__ import annotations\nimport dataclasses\nimport types\nfrom collections.abc import Mapping, Iterable, AsyncIterable\nfrom typing import Literal, TypeAlias, Never\nfrom . import models\nfrom .models import UNSET, Unset\nfrom .json_runtime import JsonNumber, JsonValue\nfrom ._types import ApiError, Source, Part, Link\nfrom ._streams import SyncStream, AsyncStream\n\n",
+        "\"\"\"Public operation results, declared API errors, headers and finite part bodies.\"\"\"\nfrom __future__ import annotations\nimport dataclasses\nimport types\nfrom collections.abc import Mapping, Iterable, AsyncIterable\nfrom typing import Literal, TypeAlias, Never\nfrom . import lazy_dataclass as _lazy, models\nfrom .models import UNSET, Unset\nfrom .json_runtime import JsonNumber, JsonValue\nfrom ._types import ApiError, Source, Part, Link\nfrom ._streams import SyncStream, AsyncStream\n\n",
     );
     for group in &plan.groups {
         code.push_str(&group_code(plan, group));
@@ -492,7 +494,7 @@ fn operations(plan: &HttpPlan) -> String {
                     };
                     success.push(name.as_str());
                     if emitted.insert(name.clone()) {
-                        code.push_str(&format!("@dataclasses.dataclass(frozen=True, kw_only=True)\nclass {name}:\n    data: {ty}\n    headers: tuple[tuple[str, str], ...]\n"));
+                        code.push_str(&format!("@_lazy.dataclass(frozen=True, kw_only=True)\nclass {name}(_lazy.FrozenRecord):\n    {}\n    data: {ty}\n    headers: tuple[tuple[str, str], ...]\n", q(&format!("Declared HTTP {} response.", response.wire.status_key()))));
                         if let Some(status) = response.exact_status() {
                             code.push_str(&format!("    status: Literal[{status}] = dataclasses.field(default={status}, init=False)\n"));
                         } else {

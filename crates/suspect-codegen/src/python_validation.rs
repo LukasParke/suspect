@@ -1,5 +1,5 @@
 //! Exact Python execution of checked portable validation instructions.
-use crate::OutFile;
+use crate::{OutFile, json_rows as rows};
 use suspect_schema::{OwnedProgram, ProgramSource};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,7 +61,14 @@ pub fn emit(program: &OwnedProgram) -> Result<Vec<OutFile>, ValidationEmissionEr
         },
         OutFile {
             path: "python/validation_program.json".into(),
-            content: serde_json::to_string(program).expect("checked program JSON"),
+            content: rows::write(
+                &serde_json::to_value(program).expect("checked program JSON"),
+                &["nodes", "roots"],
+            ),
+        },
+        OutFile {
+            path: "python/json_rows.py".into(),
+            content: include_str!("python_validation/rows.py").into(),
         },
     ];
     if scoped {

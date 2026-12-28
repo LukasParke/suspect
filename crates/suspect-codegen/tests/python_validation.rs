@@ -74,3 +74,39 @@ for expected in ('valid','invalid'):
     }
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+#[ignore = "requires native Python"]
+fn a_plan_is_read_one_entry_at_a_time() {
+    let Some(interpreter) = python_support::python() else {
+        return;
+    };
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("input.json");
+    std::fs::write(&input, json!({"openapi":"3.1.0","info":{"title":"Rows","version":"1"},"paths":{},"components":{"schemas":{"Root":{"type":"string"}}}}).to_string()).unwrap();
+    let workspace = Arc::new(WorkspaceBuilder::new().build().unwrap());
+    let contract =
+        Arc::new(Contract::from_workspace(&workspace, &Uri::from_path(&input).unwrap()).unwrap());
+    let roots = contract.schema_roots().to_vec();
+    let program = OwnedCompiler::new(Config::default())
+        .compile(contract, &roots)
+        .unwrap()
+        .program();
+    let files = suspect_codegen::python_validation::emit(&program).unwrap();
+    suspect_codegen::write_files(&files, directory.path()).unwrap();
+    std::fs::write(
+        directory.path().join("probe.py"),
+        include_str!("fixtures/json_rows_probe.py"),
+    )
+    .unwrap();
+    let output = Command::new(interpreter)
+        .arg("probe.py")
+        .current_dir(directory.path())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

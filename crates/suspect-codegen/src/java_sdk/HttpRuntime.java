@@ -138,15 +138,17 @@ public final class HttpRuntime implements AutoCloseable {
         }
     }
 
-    record Operation(JsonObject wire) {
-        String source(){return Protocol.source(wire);}
-        String method(){return text(wire,"method");}
+    /** One operation of the client. Its instructions are read on first use. */
+    record Operation(int index) {
+        JsonObject wire(){return Protocol.operation(index);}
+        String source(){return Protocol.source(wire());}
+        String method(){return text(wire(),"method");}
         /** Repetitions after the first attempt. A call that isn't safe to send twice has none. */
-        int retries(RequestOptions call,RequestOptions client){JsonValue value=get(wire,"retries");return value==JsonNull.INSTANCE?0:call.maxRetries!=null?call.maxRetries:client.maxRetries!=null?client.maxRetries:(int)number(value);}
+        int retries(RequestOptions call,RequestOptions client){JsonValue value=get(wire(),"retries");return value==JsonNull.INSTANCE?0:call.maxRetries!=null?call.maxRetries:client.maxRetries!=null?client.maxRetries:(int)number(value);}
     }
     record Parameter(int index,JsonValue value) {}
     record Prepared(List<Parameter> parameters,WireValue body) {}
-    static Operation operation(int index){return new Operation(Protocol.object("/operations/"+index));}
+    static Operation operation(int index){return new Operation(index);}
     private interface Received { byte[] capture(int limit); int size(); boolean complete(); void stop(SdkException error); }
     private record Buffered(byte[] value) implements Received {
         public byte[] capture(int limit){return Arrays.copyOf(value,Math.min(limit,value.length));}

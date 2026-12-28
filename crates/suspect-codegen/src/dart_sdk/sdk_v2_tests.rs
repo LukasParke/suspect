@@ -200,7 +200,11 @@ fn native_v2_sdk_operations() {
         .find(|f| f.path == "dart/example/quickstart.dart")
         .unwrap();
     assert_eq!(snippet, quickstart.content.trim_end());
-    std::fs::write(consumer.join("bin/readme.dart"), snippet).unwrap();
+    std::fs::write(
+        consumer.join("bin/readme.dart"),
+        support::at_api_server(snippet),
+    )
+    .unwrap();
     std::fs::copy(
         root.join("dart/example/source_examples.dart"),
         consumer.join("bin/source_examples.dart"),
@@ -290,7 +294,8 @@ fn native_v2_sdk_operations() {
         assert_eq!(records[4].body, WIRE);
         assert_eq!(records[5].method, "GET");
         assert_eq!(records[5].path, "/v2/rows");
-        assert_eq!(records[6].body, WIRE);
+        assert_eq!(records[6].path, "/v2/patch");
+        assert!(records[6].body.is_empty());
         std::fs::write(
             root.join("wire-records.json"),
             serde_json::to_vec_pretty(&*records).unwrap(),

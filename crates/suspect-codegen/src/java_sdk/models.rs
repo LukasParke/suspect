@@ -1293,6 +1293,7 @@ pub(crate) fn reserved_types() -> BTreeSet<String> {
             "HttpWire",
             "WireValue",
             "WireCodec",
+            "PlanRows",
             "Protocol",
             "Attribution",
             "Pagination",

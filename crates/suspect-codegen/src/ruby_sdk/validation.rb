@@ -40,14 +40,15 @@ module __NAMESPACE__
       attr_reader :program
 
       def initialize(program = PROGRAM)
-        # The shipped immutable program was checked once at package load. An
-        # explicitly supplied program is independently checked without mutating
-        # or freezing the caller's containers.
-        program = Internal.load_program(Json.dump(program, max_bytes: 16 * 1024 * 1024, max_work: 128 * 1024 * 1024)) unless program.equal?(PROGRAM)
+        # The generator checked the program of this package. An explicitly
+        # supplied program is checked here, without mutating or freezing the
+        # caller's containers.
+        shipped = program.equal?(PROGRAM)
+        program = Internal.load_program(Json.dump(program, max_bytes: 16 * 1024 * 1024, max_work: 128 * 1024 * 1024)) unless shipped
         @v2 = program['version'] != V1_VERSION
         @v3 = program['version'] == V3_VERSION
         @program, @nodes, @limits = program, program.fetch('nodes'), program.fetch('limits')
-        @roots = program.fetch('roots').to_h { |root| [root.fetch('target'), true] }
+        @roots = shipped ? ROOTS : program.fetch('roots').to_h { |root| [root.fetch('target'), true] }
         @steps, @equalities, @numeric = @limits.fetch('maxEvaluationSteps'), @limits.fetch('maxEqualitySteps'), @limits.fetch('maxEvaluationSteps')
         @findings, @active, @depth = [], {}, 0
         @numbers = {}

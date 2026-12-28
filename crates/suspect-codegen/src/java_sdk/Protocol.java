@@ -1,42 +1,50 @@
 package {package};
 
-import java.io.IOException;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.stream.IntStream;
 import static {package}.JsonRuntime.*;
 
 /** Immutable compiler-produced HTTP instructions; never an OpenAPI interpreter. */
 final class Protocol {
     private Protocol() {}
-    private static final JsonObject DATA = load();
-    private static JsonObject load() {
-        try (var stream = Protocol.class.getResourceAsStream("protocol-program.json")) {
-            if (stream == null) throw new IllegalStateException("missing HTTP protocol program");
-            JsonObject value = object(restore(object(JsonRuntime.parseProgram(stream.readNBytes(MAX_PROGRAM_BYTES + 1)))));
-            if (number(get(value,"version")) != 1) throw new IllegalStateException("unsupported HTTP protocol program");
-            return value;
-        } catch (IOException error) { throw new IllegalStateException("cannot load HTTP protocol program"); }
+    private static final PlanRows PLAN = new PlanRows("protocol-program.json");
+    private static final String KEY = text(PLAN.members(),"key");
+    private static final Entries SHARED = new Entries("shared"), OPERATIONS = new Entries("operations");
+    static { if (number(get(PLAN.members(),"version")) != 1) throw new IllegalStateException("unsupported HTTP protocol program"); }
+
+    /** Entries that are read on first use and then stay the same objects. */
+    private static final class Entries {
+        private final List<JsonValue> rows;
+        private final AtomicReferenceArray<JsonValue> read;
+        Entries(String name) { rows = PLAN.list(name); read = new AtomicReferenceArray<>(rows.size()); }
+        JsonValue get(int index) {
+            JsonValue value = read.get(index);
+            if (value != null) return value;
+            read.compareAndSet(index,null,restore(rows.get(index)));
+            return read.get(index);
+        }
+        JsonArray all() { return new JsonArray(IntStream.range(0,rows.size()).mapToObj(this::get).toList()); }
     }
     /** Put back the parts that the program states once. An entry only refers to earlier entries. */
-    private static JsonValue restore(JsonObject document) {
-        String key = text(document,"key");
-        List<JsonValue> shared = new ArrayList<>();
-        for (JsonValue entry : array(get(document,"shared"))) shared.add(restore(entry,key,shared));
-        return restore(get(document,"value"),key,shared);
-    }
-    private static JsonValue restore(JsonValue value,String key,List<JsonValue> shared) {
-        if (value instanceof JsonArray array) return new JsonArray(array.values().stream().map(item -> restore(item,key,shared)).toList());
+    private static JsonValue restore(JsonValue value) {
+        if (value instanceof JsonArray array) return new JsonArray(array.values().stream().map(Protocol::restore).toList());
         if (!(value instanceof JsonObject object)) return value;
-        JsonValue place = object.values().get(key);
-        if (place != null) return shared.get((int)number(place));
+        JsonValue place = object.values().get(KEY);
+        if (place != null) return SHARED.get((int)number(place));
         Map<String,JsonValue> members = new LinkedHashMap<>();
-        object.values().forEach((name,member) -> members.put(name,restore(member,key,shared)));
+        object.values().forEach((name,member) -> members.put(name,restore(member)));
         return new JsonObject(members);
     }
+    static JsonArray operations() { return OPERATIONS.all(); }
+    static JsonObject operation(int index) { return object(OPERATIONS.get(index)); }
+    /** A part of an operation: {@code /operations/<index>/...}. */
     static JsonValue at(String pointer) {
-        JsonValue value = DATA;
-        if (pointer.isEmpty()) return value;
-        for (String token : pointer.substring(1).split("/",-1)) {
-            token = token.replace("~1","/").replace("~0","~");
+        String[] tokens = pointer.split("/",-1);
+        if (tokens.length < 3 || !tokens[1].equals("operations")) throw new IllegalArgumentException("not a part of an operation");
+        JsonValue value = operation(Integer.parseInt(tokens[2]));
+        for (int i = 3; i < tokens.length; i++) {
+            String token = tokens[i].replace("~1","/").replace("~0","~");
             value = value instanceof JsonArray array ? array.values().get(Integer.parseInt(token)) : get(object(value),token);
         }
         return value;

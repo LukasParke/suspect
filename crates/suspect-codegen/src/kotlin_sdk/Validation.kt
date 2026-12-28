@@ -216,23 +216,15 @@ internal class ModelBudget(private val limits: CodecLimits, val checkpoint: () -
         throw EvaluationException(ValidationFinding(source, path, "native traversal byte/visit/depth limit exceeded"))
 }
 
+/** The program of this package. The generator checked it, so its parts are only read, each on first use. */
 internal object ValidationProgram {
-    val nodes: List<JsonObject>
-    val roots: Map<SourceLocation, Int>
-    val limits: JsonObject
+    private val plan = PlanRows("validation.json")
+    val nodes: List<JsonObject> = plan.list("nodes") { it as JsonObject }
+    val roots: Map<SourceLocation, Int> by lazy { plan.list("roots") { it as JsonObject }.associate { it.source() to it.number("target") } }
+    val limits: JsonObject = plan.members.obj("limits")
     init {
-        val program = Json.metadata("validation.json")
-        check(program.text("version") == "suspect.validation.experimental.v1") { "unknown validation program version" }
-        check(program.text("profile") == "oas31-jsonschema202012-static-subset") { "unknown validation profile" }
-        nodes = program.array("nodes").map { it as JsonObject }
-        roots = program.array("roots").associate { entry -> (entry as JsonObject).source() to entry.number("target") }
-        limits = program.obj("limits")
-        val supported = setOf("always", "type", "ref", "properties", "additionalProperties", "required", "items", "prefixItems", "allOf", "anyOf", "oneOf", "not", "bound", "multipleOf", "count", "enum", "const", "uniqueItems", "pattern")
-        for (node in nodes) for (instruction in node.array("checks")) {
-            val item = instruction as JsonObject
-            check(item.text("op") in supported) { "unsupported validation instruction" }
-            if (item.text("op") == "pattern") check(item.obj("program").text("version") == "suspect.pattern.experimental.v1") { "unknown pattern program version" }
-        }
+        check(plan.members.text("version") == "suspect.validation.experimental.v1") { "unknown validation program version" }
+        check(plan.members.text("profile") == "oas31-jsonschema202012-static-subset") { "unknown validation profile" }
     }
 }
 

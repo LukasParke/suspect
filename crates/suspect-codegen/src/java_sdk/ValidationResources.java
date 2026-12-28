@@ -70,6 +70,17 @@ final class ValidationResources {
         }
         this.resources = List.copyOf(resources);
     }
+    /** Read the metadata of a program that the generator checked. */
+    ValidationResources(JsonObject checked) {
+        resources = arr(get(checked, "resources")).stream().map(value -> {
+            JsonObject entry = obj(value);
+            return new Resource(sourceValue(get(entry, "source")), str(entry, "kind"), str(entry, "baseUri"), arr(get(entry, "dynamicAnchors")).stream().map(binding -> {
+                List<JsonValue> triple = arr(binding);
+                return new Binding(str(triple.get(0)), sourceValue(triple.get(1)), integer(triple.get(2)));
+            }).toList());
+        }).toList();
+        nodeResources = arr(get(checked, "nodeScopes")).stream().mapToInt(scope -> integer(arr(scope).get(0))).toArray();
+    }
     void checkDynamic(JsonObject check) {
         String at = Validation.source(check); int target = index(get(check, "target"), nodeResources.length, at), initial = index(get(check, "initialResource"), resources.size(), at);
         if (nodeResources[target] != initial) throw bad(at, "dynamic fallback resource disagrees with target scope");

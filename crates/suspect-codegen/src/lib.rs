@@ -58,6 +58,7 @@ pub mod guard;
 pub(crate) mod http_contract;
 mod http_examples;
 pub mod http_protocol;
+mod json_rows;
 pub mod mcp;
 mod model_naming;
 mod param_docs;

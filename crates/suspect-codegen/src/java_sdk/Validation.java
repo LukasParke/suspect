@@ -1,8 +1,8 @@
 package {package};
 
-import java.io.IOException;
 import java.net.URI;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.LongConsumer;
 import static {package}.JsonRuntime.*;
 
@@ -11,13 +11,15 @@ import static {package}.JsonRuntime.*;
  */
 public final class Validation {
     private Validation() {}
+    /** The program of this package. The generator checked it, so its nodes are only read, each on first use. */
     private static final class Bundled {
         private static final Program PROGRAM = load();
         private static Program load() {
-            try (var stream = Validation.class.getResourceAsStream("validation-program.json")) {
-                if (stream == null) throw malformed("", "missing checked validation program");
-                return Program.fromJson(stream.readNBytes(MAX_BYTES + 1));
-            } catch (IOException error) { throw malformed("", "cannot load checked validation program"); }
+            var plan = new PlanRows("validation-program.json");
+            var selected = new BitSet();
+            for (JsonValue range : new PlanRows("validation-roots.json").list("ranges"))
+                selected.set(integer(arr(range).get(0)), integer(arr(range).get(1)) + 1);
+            return new Program(plan.members(), plan.list("nodes"), plan.list("roots"), selected);
         }
     }
     /** The immutable source-bound program installed with this jar. @return checked program */
@@ -29,28 +31,26 @@ public final class Validation {
      */
     public static final class Program {
         private static final Set<String> SCOPED_OPS = Set.of("if", "dependentRequired", "dependentSchemas", "contains", "patternProperties", "additionalPropertiesWithPatterns", "propertyNames", "unevaluatedProperties", "unevaluatedItems");
-        private final List<JsonValue> nodes;
-        private final Map<String, Integer> roots;
-        private final Set<Integer> rootIndices;
+        private final List<JsonValue> nodes, selected;
+        private final AtomicReferenceArray<Node> read;
+        private final BitSet rootIndices;
+        private volatile Map<String, Integer> roots;
         private final int maxDepth, maxNumberBytes;
         private final long maxSteps, maxEqualities;
-        private final IdentityHashMap<JsonObject, JsonNumber> operands = new IdentityHashMap<>();
-        private final IdentityHashMap<JsonObject, Pattern> patterns = new IdentityHashMap<>();
-        private final IdentityHashMap<JsonObject, Set<String>> declaredNames = new IdentityHashMap<>();
-        private final IdentityHashMap<JsonObject, List<PatternRule>> patternGroups = new IdentityHashMap<>();
-        private final IdentityHashMap<JsonObject, ContainsBounds> containsBounds = new IdentityHashMap<>();
         private final boolean scoped, dynamic;
         private final ValidationResources resources;
-        private Program(JsonObject raw) {
+        /** @param checked the selected root indices of a program that the generator checked, or null to check the program here */
+        private Program(JsonObject raw, List<JsonValue> nodes, List<JsonValue> selected, BitSet checked) {
+            this.nodes = nodes; this.selected = selected;
             String version = str(raw, "version"), profile = str(raw, "profile");
             dynamic = version.equals("suspect.validation.experimental.v3") && profile.equals("oas31-jsonschema202012-resources-dynamic");
             scoped = dynamic || version.equals("suspect.validation.experimental.v2") && profile.equals("oas31-jsonschema202012-static-applicators");
             if (!scoped && !(version.equals("suspect.validation.experimental.v1") && profile.equals("oas31-jsonschema202012-static-subset")))
                 throw malformed("", "unsupported validation version or profile");
             if (!dynamic && raw.values().containsKey("resourceContext")) throw malformed("", "resource metadata requires v3");
-            if (scoped && !raw.values().keySet().equals(dynamic ? Set.of("version", "profile", "nodes", "roots", "limits", "resourceContext") : Set.of("version", "profile", "nodes", "roots", "limits"))) throw malformed("", "unknown scoped validation envelope members");
-            nodes = arr(get(raw, "nodes"));
+            if (checked == null && scoped && !raw.values().keySet().equals(dynamic ? Set.of("version", "profile", "nodes", "roots", "limits", "resourceContext") : Set.of("version", "profile", "nodes", "roots", "limits"))) throw malformed("", "unknown scoped validation envelope members");
             if (nodes.size() > 100_000) throw malformed("", "validation graph allocation ceiling");
+            read = new AtomicReferenceArray<>(nodes.size());
             JsonObject limits = obj(get(raw, "limits"));
             maxDepth = integer(limits, "maxDepth"); maxNumberBytes = integer(limits, "maxNumberBytes");
             maxSteps = integer(limits, "maxEvaluationSteps"); maxEqualities = integer(limits, "maxEqualitySteps");
@@ -58,19 +58,30 @@ public final class Validation {
             if (maxDepth < 0 || maxDepth > MAX_DEPTH || maxNumberBytes < 0 || maxNumberBytes > MAX_NUMBER_BYTES
                     || maxSteps < 0 || maxSteps > Integer.MAX_VALUE || maxEqualities < 0 || maxEqualities > Integer.MAX_VALUE || maxErrors < 0)
                 throw malformed("", "unsupported validation resource limits");
+            if (checked != null) {
+                rootIndices = checked;
+                resources = dynamic ? new ValidationResources(obj(get(raw, "resourceContext"))) : null;
+                return;
+            }
             var identities = new HashSet<String>();
             for (JsonValue node : nodes) if (!identities.add(checkedSource(obj(node)))) throw malformed("", "duplicate schema identity");
             resources = dynamic ? new ValidationResources(obj(get(raw, "resourceContext")), nodes) : null;
             for (JsonValue node : nodes) checkNode(obj(node));
-            var selected = new LinkedHashMap<String, Integer>();
-            var indices = new HashSet<Integer>();
-            for (JsonValue value : arr(get(raw, "roots"))) {
+            rootIndices = new BitSet();
+            for (JsonValue value : selected) {
                 JsonObject root = obj(value); String at = checkedSource(root); int target = target(root, "target", at);
-                if (!source(obj(nodes.get(target))).equals(at) || selected.putIfAbsent(at, target) != null)
-                    throw malformed(at, "inconsistent or duplicate selected root");
-                indices.add(target);
+                if (!source(obj(nodes.get(target))).equals(at)) throw malformed(at, "inconsistent or duplicate selected root");
+                rootIndices.set(target);
             }
-            roots = Collections.unmodifiableMap(selected); rootIndices = Set.copyOf(indices);
+            roots = named(selected);
+        }
+        private static Map<String, Integer> named(List<JsonValue> selected) {
+            var roots = new LinkedHashMap<String, Integer>();
+            for (JsonValue value : selected) {
+                JsonObject root = obj(value); String at = source(root);
+                if (roots.putIfAbsent(at, integer(root, "target")) != null) throw malformed(at, "inconsistent or duplicate selected root");
+            }
+            return Collections.unmodifiableMap(roots);
         }
         /** Load a portable program without weakening unknown instructions.
          * @param bytes complete OwnedProgram JSON bytes
@@ -78,17 +89,24 @@ public final class Validation {
          * @throws CodecException if the program is malformed or unsupported
          */
         public static Program fromJson(byte[] bytes) {
-            try { return new Program(obj(JsonRuntime.parse(bytes))); }
+            try {
+                JsonObject raw = obj(JsonRuntime.parse(bytes));
+                return new Program(raw, arr(get(raw, "nodes")), arr(get(raw, "roots")), null);
+            }
             catch (CodecException error) { throw error; }
             catch (IllegalArgumentException | ClassCastException | NullPointerException | ArithmeticException error) { throw malformed("", "malformed checked validation program"); }
         }
         /** Original document-plus-pointer identities and selected node indices.
          * @return immutable selected roots
          */
-        public Map<String, Integer> roots() { return roots; }
+        public Map<String, Integer> roots() {
+            Map<String, Integer> known = roots;
+            if (known == null) roots = known = named(selected);
+            return known;
+        }
         /** Look up one selected source. @param source absolute document plus escaped pointer @return root index */
         public int root(String source) {
-            Integer result = roots.get(source);
+            Integer result = roots().get(source);
             if (result == null) throw malformed(source, "source is not a selected root");
             return result;
         }
@@ -104,7 +122,14 @@ public final class Validation {
                 bytes[0] -= amount;
             }).check(root, value, "");
         }
-        String sourceAt(int root) { return root >= 0 && root < nodes.size() ? source(obj(nodes.get(root))) : ""; }
+        boolean isRoot(int index) { return index >= 0 && rootIndices.get(index); }
+        String sourceAt(int root) { return root >= 0 && root < nodes.size() ? node(root).source : ""; }
+        private Node node(int index) {
+            Node node = read.get(index);
+            if (node != null) return node;
+            read.compareAndSet(index, null, new Node(obj(nodes.get(index)), maxNumberBytes));
+            return read.get(index);
+        }
         Session session(long steps, long equality, LongConsumer bytes) {
             return new Session(this, Math.min(steps, maxSteps), Math.min(equality, maxEqualities), bytes);
         }
@@ -119,14 +144,6 @@ public final class Validation {
             if (!source(obj(nodes.get(index))).equals(expected)) throw malformed(at, "applicator target has an inconsistent source");
         }
         private int optionalTarget(JsonObject check, String key, String at) { return get(check, key) == JsonNull.INSTANCE ? -1 : target(check, key, at); }
-        private JsonNumber countOperand(JsonObject check, String key, String at) {
-            if (get(check, key) == JsonNull.INSTANCE) return null;
-            String value = str(check, key);
-            if (value.length() > maxNumberBytes) throw malformed(at, "contains operand byte ceiling");
-            JsonNumber number = JsonNumber.parse(value);
-            if (!number.isInteger() || number.signum() < 0) throw malformed(at, "contains count must be a nonnegative mathematical integer");
-            return number;
-        }
         private void checkNode(JsonObject node) {
             String at = source(node);
             Set<String> locations = new HashSet<>(), properties = new HashSet<>(), declared = null;
@@ -176,7 +193,7 @@ public final class Validation {
                             located(target(property, "target", location), child(location, name), location);
                         }
                     }
-                    case "additionalProperties", "additionalPropertiesWithPatterns" -> { declared = names(get(check, "declared"), location); declaredNames.put(check, Set.copyOf(declared)); located(target(check, "target", location), location, location); additionalPatterns = op.equals("additionalPropertiesWithPatterns"); additionalAt = location; }
+                    case "additionalProperties", "additionalPropertiesWithPatterns" -> { declared = names(get(check, "declared"), location); located(target(check, "target", location), location, location); additionalPatterns = op.equals("additionalPropertiesWithPatterns"); additionalAt = location; }
                     case "required" -> names(get(check, "names"), location);
                     case "items" -> { hasItems = true; start = integer(check, "start"); located(target(check, "target", location), location, location); }
                     case "not" -> located(target(check, "target", location), location, location);
@@ -204,19 +221,18 @@ public final class Validation {
                     }
                     case "contains" -> {
                         located(target(check, "target", location), location, location);
-                        containsBounds.put(check, new ContainsBounds(countOperand(check, "minimum", child(at, "minContains")), countOperand(check, "maximum", child(at, "maxContains"))));
+                        containsBounds(check, at, maxNumberBytes);
                     }
                     case "patternProperties" -> {
-                        var found = new ArrayList<PatternRule>(); var names = new HashSet<String>();
+                        var names = new HashSet<String>();
                         for (JsonValue entry : arr(get(check, "patterns"))) {
                             List<JsonValue> triple = arr(entry);
                             if (triple.size() != 3 || !names.add(str(triple.get(0)))) throw malformed(location, "invalid property pattern tuple");
-                            String name = str(triple.get(0)); int index = integer(triple.get(2));
+                            int index = integer(triple.get(2));
                             if (index < 0 || index >= nodes.size()) throw malformed(location, "pattern target outside graph");
-                            located(index, child(location, name), location);
-                            found.add(new PatternRule(new Pattern(obj(triple.get(1)), child(location, name)), index));
+                            located(index, child(location, str(triple.get(0))), location);
                         }
-                        rules = List.copyOf(found);
+                        rules = patternRules(check, location);
                     }
                     case "propertyNames", "unevaluatedProperties", "unevaluatedItems" -> located(target(check, "target", location), location, location);
                     case "allOf", "anyOf", "oneOf", "prefixItems" -> {
@@ -230,23 +246,80 @@ public final class Validation {
                         }
                     }
                     case "bound", "multipleOf", "count" -> {
-                        String token = str(check, "value");
-                        if (token.length() > maxNumberBytes) throw malformed(location, "numeric operand byte ceiling");
-                        JsonNumber operand = JsonNumber.parse(token);
+                        JsonNumber operand = operand(check, location, maxNumberBytes);
                         if (op.equals("multipleOf") && operand.signum() <= 0 || op.equals("count") && (!operand.isInteger() || operand.signum() < 0)) throw malformed(location, "invalid numeric operand");
-                        operands.put(check, operand);
                     }
                     case "const" -> get(check, "value");
                     case "enum" -> arr(get(check, "values"));
-                    case "pattern" -> patterns.put(check, new Pattern(obj(get(check, "program")), location));
+                    case "pattern" -> new Pattern(obj(get(check, "program")), location);
                     case "uniqueItems" -> { }
                     default -> throw malformed(location, "unknown checked opcode");
                 }
             }
             if (declared != null && !declared.equals(properties) || hasItems && start != prefix) throw malformed(at, "inconsistent adjacent applicator operands");
             if (declared != null && additionalPatterns != !rules.isEmpty()) throw malformed(additionalAt, "additional-properties pattern exclusions disagree with adjacent patterns");
-            patternGroups.put(node, rules);
         }
+    }
+
+    /** One schema of the graph, ready to evaluate. */
+    private static final class Node {
+        final String source;
+        final List<Check> checks;
+        final List<PatternRule> rules;
+        Node(JsonObject raw, int maxNumberBytes) {
+            source = Validation.source(raw);
+            checks = arr(get(raw, "checks")).stream().map(check -> new Check(obj(check), source, maxNumberBytes)).toList();
+            rules = checks.stream().flatMap(check -> check.op.equals("patternProperties") ? patternRules(check.raw, check.source).stream() : null).toList();
+        }
+    }
+    /** One instruction. The operands that every evaluation needs are read once. */
+    private static final class Check {
+        private static final int[] NONE = {};
+        final JsonObject raw;
+        final String op, source;
+        int target = -1;
+        int[] targets = NONE;
+        List<Property> properties = List.of();
+        Set<String> declared = Set.of();
+        JsonNumber operand;
+        ContainsBounds bounds;
+        Pattern pattern;
+        Check(JsonObject raw, String at, int maxNumberBytes) {
+            this.raw = raw; op = str(raw, "op"); source = Validation.source(raw);
+            switch (op) {
+                case "ref", "not", "items", "propertyNames", "unevaluatedProperties", "unevaluatedItems" -> target = integer(raw, "target");
+                case "additionalProperties", "additionalPropertiesWithPatterns" -> { target = integer(raw, "target"); declared = names(get(raw, "declared"), source); }
+                case "contains" -> { target = integer(raw, "target"); bounds = containsBounds(raw, at, maxNumberBytes); }
+                case "allOf", "anyOf", "oneOf", "prefixItems" -> targets = arr(get(raw, "targets")).stream().mapToInt(Validation::integer).toArray();
+                case "properties" -> properties = arr(get(raw, "properties")).stream().map(property -> new Property(str(obj(property), "name"), integer(obj(property), "target"))).toList();
+                case "bound", "multipleOf", "count" -> operand = operand(raw, source, maxNumberBytes);
+                case "pattern" -> pattern = new Pattern(obj(get(raw, "program")), source);
+                default -> { }
+            }
+        }
+    }
+    private record Property(String name, int target) {}
+    private static JsonNumber operand(JsonObject check, String at, int maxNumberBytes) {
+        String token = str(check, "value");
+        if (token.length() > maxNumberBytes) throw malformed(at, "numeric operand byte ceiling");
+        return JsonNumber.parse(token);
+    }
+    private static ContainsBounds containsBounds(JsonObject check, String at, int maxNumberBytes) {
+        return new ContainsBounds(countOperand(check, "minimum", child(at, "minContains"), maxNumberBytes), countOperand(check, "maximum", child(at, "maxContains"), maxNumberBytes));
+    }
+    private static JsonNumber countOperand(JsonObject check, String key, String at, int maxNumberBytes) {
+        if (get(check, key) == JsonNull.INSTANCE) return null;
+        String value = str(check, key);
+        if (value.length() > maxNumberBytes) throw malformed(at, "contains operand byte ceiling");
+        JsonNumber number = JsonNumber.parse(value);
+        if (!number.isInteger() || number.signum() < 0) throw malformed(at, "contains count must be a nonnegative mathematical integer");
+        return number;
+    }
+    private static List<PatternRule> patternRules(JsonObject check, String at) {
+        return arr(get(check, "patterns")).stream().map(entry -> {
+            List<JsonValue> triple = arr(entry);
+            return new PatternRule(new Pattern(obj(triple.get(1)), child(at, str(triple.get(0)))), integer(triple.get(2)));
+        }).toList();
     }
 
     private record ContainsBounds(JsonNumber minimum, JsonNumber maximum) {}
@@ -323,11 +396,11 @@ public final class Validation {
         boolean mismatch(String source, String path, String message) { if (first == null) first = new CodecException("invalid", source, path, message); return false; }
         void check(int root, JsonValue value, String path) {
             first = null;
-            if (!program.rootIndices.contains(root)) fail("", path, "root was not selected");
+            if (!program.isRoot(root)) fail("", path, "root was not selected");
             if (!eval(root, Objects.requireNonNull(value), path, 0)) throw first == null ? new CodecException("invalid", program.sourceAt(root), path, "source schema rejected value") : first;
         }
         boolean matches(int root, JsonValue value, String path) {
-            if (!program.rootIndices.contains(root)) fail("", path, "branch root was not selected");
+            if (!program.isRoot(root)) fail("", path, "branch root was not selected");
             CodecException saved = first;
             try { return eval(root, value, path, 0); } finally { first = saved; }
         }
@@ -340,52 +413,51 @@ public final class Validation {
         int compare(JsonNumber left, JsonNumber right) { bytes.accept((long) left.token().length() + right.token().length()); return left.compareTo(right); }
         boolean eval(int index, JsonValue value, String path, int depth) {
             if (program.scoped) return evalScoped(index, value, path, depth).valid();
-            JsonObject node = obj(program.nodes.get(index)); String at = source(node);
+            Node node = program.node(index); String at = node.source;
             spend(1, at, path);
             if (depth >= program.maxDepth) fail(at, path, "validation depth ceiling");
             Set<Integer> indices = active.computeIfAbsent(value, ignored -> new HashSet<>());
             if (!indices.add(index)) fail(at, path, "nonproductive recursive evaluation");
             try {
                 boolean valid = true;
-                for (JsonValue raw : arr(get(node, "checks"))) {
-                    JsonObject check = obj(raw); at = source(check); spend(1, at, path);
-                    String op = str(check, "op"); boolean result = true;
+                for (Check check : node.checks) {
+                    at = check.source; spend(1, at, path);
+                    String op = check.op; boolean result = true;
                     switch (op) {
-                        case "ref" -> result = eval(integer(check, "target"), value, path, depth + 1);
+                        case "ref" -> result = eval(check.target, value, path, depth + 1);
                         case "allOf", "anyOf", "oneOf" -> {
-                            int count = 0; List<JsonValue> targets = arr(get(check, "targets"));
-                            for (JsonValue target : targets) {
+                            int count = 0;
+                            for (int target : check.targets) {
                                 spend(1, at, path); CodecException saved = first;
-                                boolean matched = eval(integer(target), value, path, depth + 1);
+                                boolean matched = eval(target, value, path, depth + 1);
                                 if (!op.equals("allOf")) first = saved;
                                 if (matched) count++;
                             }
-                            result = op.equals("allOf") ? count == targets.size() : op.equals("anyOf") ? count > 0 : count == 1;
+                            result = op.equals("allOf") ? count == check.targets.length : op.equals("anyOf") ? count > 0 : count == 1;
                         }
-                        case "not" -> { CodecException saved = first; result = !eval(integer(check, "target"), value, path, depth + 1); first = saved; }
+                        case "not" -> { CodecException saved = first; result = !eval(check.target, value, path, depth + 1); first = saved; }
                         case "properties" -> {
-                            if (value instanceof JsonObject object) for (JsonValue entry : arr(get(check, "properties"))) {
-                                spend(1, at, path); JsonObject p = obj(entry); String name = str(p, "name"); bytes.accept(name.length());
-                                if (object.values().containsKey(name)) result = eval(integer(p, "target"), object.values().get(name), child(path, name), depth + 1) & result;
+                            if (value instanceof JsonObject object) for (Property property : check.properties) {
+                                spend(1, at, path); String name = property.name(); bytes.accept(name.length());
+                                if (object.values().containsKey(name)) result = eval(property.target(), object.values().get(name), child(path, name), depth + 1) & result;
                             }
                         }
                         case "additionalProperties" -> {
                             if (value instanceof JsonObject object) {
-                                Set<String> declared = program.declaredNames.get(check);
+                                Set<String> declared = check.declared;
                                 for (var entry : object.values().entrySet()) {
                                     spend(1, at, path); bytes.accept(entry.getKey().length());
-                                    if (!declared.contains(entry.getKey())) result = eval(integer(check, "target"), entry.getValue(), child(path, entry.getKey()), depth + 1) & result;
+                                    if (!declared.contains(entry.getKey())) result = eval(check.target, entry.getValue(), child(path, entry.getKey()), depth + 1) & result;
                                 }
                             }
                         }
                         case "items", "prefixItems" -> {
                             if (value instanceof JsonArray array) {
-                                List<JsonValue> targets = op.equals("prefixItems") ? arr(get(check, "targets")) : List.of();
-                                int start = op.equals("items") ? integer(check, "start") : 0;
-                                int end = op.equals("items") ? array.values().size() : Math.min(targets.size(), array.values().size());
+                                int start = op.equals("items") ? integer(check.raw, "start") : 0;
+                                int end = op.equals("items") ? array.values().size() : Math.min(check.targets.length, array.values().size());
                                 for (int i = start; i < end; i++) {
                                     spend(1, at, path);
-                                    result = eval(op.equals("items") ? integer(check, "target") : integer(targets.get(i)), array.values().get(i), child(path, Integer.toString(i)), depth + 1) & result;
+                                    result = eval(op.equals("items") ? check.target : check.targets[i], array.values().get(i), child(path, Integer.toString(i)), depth + 1) & result;
                                 }
                             }
                         }
@@ -398,7 +470,7 @@ public final class Validation {
             } finally { indices.remove(index); if (indices.isEmpty()) active.remove(value); }
         }
         private Evaluation evalScoped(int index, JsonValue value, String path, int depth) {
-            JsonObject node = obj(program.nodes.get(index)); String at = source(node);
+            Node node = program.node(index); String at = node.source;
             spend(1, at, path);
             if (depth >= program.maxDepth) fail(at, path, "validation depth ceiling");
             int entered = resourceContext == null ? -1 : resourceContext.enter(index, this, at, path);
@@ -408,11 +480,11 @@ public final class Validation {
                 else { identities = resourceActive.computeIfAbsent(value, ignored -> new HashSet<>()); identity = new ResourceIdentity(index, resourceContext.identity()); added = identities.add(identity); }
                 if (!added) fail(at, path, "nonproductive recursive evaluation");
                 Scope local = new Scope(); boolean valid = true;
-                for (JsonValue raw : arr(get(node, "checks"))) {
-                    JsonObject check = obj(raw); at = source(check); spend(1, at, path);
+                for (Check check : node.checks) {
+                    at = check.source; spend(1, at, path);
                     Evaluation result = applyScoped(node, check, value, path, depth, local);
                     if (result.valid()) local.merge(result.scope(), this, at, path);
-                    else mismatch(at, path, str(check, "op") + " assertion rejected value");
+                    else mismatch(at, path, check.op + " assertion rejected value");
                     valid &= result.valid();
                 }
                 return new Evaluation(valid, valid ? local : new Scope());
@@ -429,13 +501,12 @@ public final class Validation {
             try { return evalScoped(index, value, path, depth); }
             finally { first = saved; }
         }
-        private Evaluation composeScoped(JsonObject check, JsonValue value, String path, int depth) {
-            String at = source(check), op = str(check, "op");
-            List<JsonValue> targets = arr(get(check, "targets")); var passing = new ArrayList<Scope>();
+        private Evaluation composeScoped(Check check, JsonValue value, String path, int depth) {
+            String at = check.source, op = check.op; var passing = new ArrayList<Scope>();
             boolean all = true;
-            for (JsonValue target : targets) {
+            for (int target : check.targets) {
                 spend(1, at, path);
-                Evaluation result = op.equals("allOf") ? evalScoped(integer(target), value, path, depth + 1) : trialScoped(integer(target), value, path, depth + 1);
+                Evaluation result = op.equals("allOf") ? evalScoped(target, value, path, depth + 1) : trialScoped(target, value, path, depth + 1);
                 all &= result.valid(); if (result.valid()) passing.add(result.scope());
             }
             boolean valid = op.equals("allOf") ? all : op.equals("anyOf") ? !passing.isEmpty() : passing.size() == 1;
@@ -443,43 +514,43 @@ public final class Validation {
             if (valid) for (Scope branch : passing) produced.merge(branch, this, at, path);
             return new Evaluation(valid, produced);
         }
-        private Evaluation applyScoped(JsonObject node, JsonObject check, JsonValue value, String path, int depth, Scope local) {
-            String op = str(check, "op"), at = source(check); Scope produced = new Scope(); boolean valid = true;
+        private Evaluation applyScoped(Node node, Check check, JsonValue value, String path, int depth, Scope local) {
+            String op = check.op, at = check.source; Scope produced = new Scope(); boolean valid = true;
             switch (op) {
-                case "ref" -> { return evalScoped(integer(check, "target"), value, path, depth + 1); }
-                case "dynamicRef" -> { return evalScoped(resourceContext.resolve(check, this, at, path), value, path, depth + 1); }
+                case "ref" -> { return evalScoped(check.target, value, path, depth + 1); }
+                case "dynamicRef" -> { return evalScoped(resourceContext.resolve(check.raw, this, at, path), value, path, depth + 1); }
                 case "allOf", "anyOf", "oneOf" -> { return composeScoped(check, value, path, depth); }
-                case "not" -> valid = !trialScoped(integer(check, "target"), value, path, depth + 1).valid();
+                case "not" -> valid = !trialScoped(check.target, value, path, depth + 1).valid();
                 case "if" -> {
-                    Evaluation condition = trialScoped(integer(check, "condition"), value, path, depth + 1);
+                    Evaluation condition = trialScoped(integer(check.raw, "condition"), value, path, depth + 1);
                     if (condition.valid()) local.merge(condition.scope(), this, at, path);
-                    JsonValue selected = get(check, condition.valid() ? "thenTarget" : "elseTarget");
+                    JsonValue selected = get(check.raw, condition.valid() ? "thenTarget" : "elseTarget");
                     // The branch receives no condition/caller/sibling annotations.
                     if (selected != JsonNull.INSTANCE) return evalScoped(integer(selected), value, path, depth + 1);
                 }
                 case "properties" -> {
-                    if (value instanceof JsonObject object) for (JsonValue raw : arr(get(check, "properties"))) {
-                        spend(1, at, path); JsonObject property = obj(raw); String name = str(property, "name");
+                    if (value instanceof JsonObject object) for (Property property : check.properties) {
+                        spend(1, at, path); String name = property.name();
                         if (object.values().containsKey(name)) {
-                            valid &= evalScoped(integer(property, "target"), object.values().get(name), child(path, name), depth + 1).valid();
+                            valid &= evalScoped(property.target(), object.values().get(name), child(path, name), depth + 1).valid();
                             produced.properties.add(name);
                         }
                     }
                 }
                 case "additionalProperties", "additionalPropertiesWithPatterns" -> {
                     if (value instanceof JsonObject object) {
-                        Set<String> declared = program.declaredNames.get(check);
+                        Set<String> declared = check.declared;
                         for (String name : orderedKeys(object)) {
                             spend(1, at, path); if (declared.contains(name)) continue;
                             boolean excluded = false;
                             if (op.equals("additionalPropertiesWithPatterns")) {
-                                for (PatternRule rule : program.patternGroups.get(node)) {
+                                for (PatternRule rule : node.rules) {
                                     spend(1, at, path);
                                     if (rule.pattern().matches(name, this, at, path)) { excluded = true; break; }
                                 }
                             }
                             if (!excluded) {
-                                valid &= evalScoped(integer(check, "target"), object.values().get(name), child(path, name), depth + 1).valid();
+                                valid &= evalScoped(check.target, object.values().get(name), child(path, name), depth + 1).valid();
                                 produced.properties.add(name);
                             }
                         }
@@ -487,18 +558,17 @@ public final class Validation {
                 }
                 case "items", "prefixItems" -> {
                     if (value instanceof JsonArray array) {
-                        List<JsonValue> targets = op.equals("prefixItems") ? arr(get(check, "targets")) : List.of();
-                        int start = op.equals("items") ? integer(check, "start") : 0;
-                        int end = op.equals("items") ? array.values().size() : Math.min(targets.size(), array.values().size());
+                        int start = op.equals("items") ? integer(check.raw, "start") : 0;
+                        int end = op.equals("items") ? array.values().size() : Math.min(check.targets.length, array.values().size());
                         for (int index = start; index < end; index++) {
                             spend(1, at, path);
-                            valid &= evalScoped(op.equals("items") ? integer(check, "target") : integer(targets.get(index)), array.values().get(index), child(path, Integer.toString(index)), depth + 1).valid();
+                            valid &= evalScoped(op.equals("items") ? check.target : check.targets[index], array.values().get(index), child(path, Integer.toString(index)), depth + 1).valid();
                             produced.items.add(index);
                         }
                     }
                 }
                 case "dependentRequired" -> {
-                    if (value instanceof JsonObject object) for (JsonValue entry : arr(get(check, "dependencies"))) {
+                    if (value instanceof JsonObject object) for (JsonValue entry : arr(get(check.raw, "dependencies"))) {
                         spend(1, at, path); List<JsonValue> dependency = arr(entry); String trigger = str(dependency.get(0));
                         if (object.values().containsKey(trigger)) for (JsonValue name : arr(dependency.get(1))) {
                             spend(1, at, path);
@@ -508,7 +578,7 @@ public final class Validation {
                 }
                 case "dependentSchemas" -> {
                     var passing = new ArrayList<Scope>();
-                    if (value instanceof JsonObject object) for (JsonValue entry : arr(get(check, "dependencies"))) {
+                    if (value instanceof JsonObject object) for (JsonValue entry : arr(get(check.raw, "dependencies"))) {
                         spend(1, at, path); JsonObject dependency = obj(entry); String trigger = str(dependency, "name");
                         if (object.values().containsKey(trigger)) {
                             Evaluation result = evalScoped(integer(dependency, "target"), value, path, depth + 1);
@@ -522,26 +592,26 @@ public final class Validation {
                         int matches = 0;
                         for (int index = 0; index < array.values().size(); index++) {
                             spend(1, at, path);
-                            if (trialScoped(integer(check, "target"), array.values().get(index), child(path, Integer.toString(index)), depth + 1).valid()) {
+                            if (trialScoped(check.target, array.values().get(index), child(path, Integer.toString(index)), depth + 1).valid()) {
                                 matches++; produced.items.add(index);
                             }
                         }
-                        ContainsBounds bounds = program.containsBounds.get(check);
+                        ContainsBounds bounds = check.bounds;
                         if (matches != 0 || bounds.minimum() != null && bounds.minimum().signum() == 0) local.merge(produced, this, at, path);
                         produced = new Scope();
                         // The implicit minimum 1 is semantic, never a fabricated
                         // numeric operand that could violate maxNumberBytes=0.
                         boolean lower = bounds.minimum() == null ? matches >= 1 : compare(JsonNumber.of(matches), bounds.minimum()) >= 0;
                         boolean upper = bounds.maximum() == null || compare(JsonNumber.of(matches), bounds.maximum()) <= 0;
-                        if (!lower) mismatch(bounds.minimum() == null ? at : child(source(node), "minContains"), path, "fewer contains matches than required");
-                        if (!upper) mismatch(child(source(node), "maxContains"), path, "more contains matches than allowed");
+                        if (!lower) mismatch(bounds.minimum() == null ? at : child(node.source, "minContains"), path, "fewer contains matches than required");
+                        if (!upper) mismatch(child(node.source, "maxContains"), path, "more contains matches than allowed");
                         valid = lower && upper;
                     }
                 }
                 case "patternProperties" -> {
                     if (value instanceof JsonObject object) for (String name : orderedKeys(object)) {
                         spend(1, at, path);
-                        for (PatternRule rule : program.patternGroups.get(node)) {
+                        for (PatternRule rule : node.rules) {
                             spend(1, at, path);
                             if (rule.pattern().matches(name, this, at, path)) {
                                 valid &= evalScoped(rule.target(), object.values().get(name), child(path, name), depth + 1).valid();
@@ -554,14 +624,14 @@ public final class Validation {
                     if (value instanceof JsonObject object) for (String name : orderedKeys(object)) {
                         spend(1, at, path);
                         JsonString key = new JsonString(name);
-                        valid &= evalScoped(integer(check, "target"), key, child(path, name), depth + 1).valid();
+                        valid &= evalScoped(check.target, key, child(path, name), depth + 1).valid();
                     }
                 }
                 case "unevaluatedProperties" -> {
                     if (value instanceof JsonObject object) for (String name : orderedKeys(object)) {
                         spend(1, at, path);
                         if (!local.properties.contains(name)) {
-                            valid &= evalScoped(integer(check, "target"), object.values().get(name), child(path, name), depth + 1).valid();
+                            valid &= evalScoped(check.target, object.values().get(name), child(path, name), depth + 1).valid();
                             produced.properties.add(name);
                         }
                     }
@@ -570,7 +640,7 @@ public final class Validation {
                     if (value instanceof JsonArray array) for (int index = 0; index < array.values().size(); index++) {
                         spend(1, at, path);
                         if (!local.items.contains(index)) {
-                            valid &= evalScoped(integer(check, "target"), array.values().get(index), child(path, Integer.toString(index)), depth + 1).valid();
+                            valid &= evalScoped(check.target, array.values().get(index), child(path, Integer.toString(index)), depth + 1).valid();
                             produced.items.add(index);
                         }
                     }
@@ -601,18 +671,18 @@ public final class Validation {
             if (left instanceof JsonString a && right instanceof JsonString b) bytes.accept((long) a.value().length() + b.value().length());
             return left.equals(right);
         }
-        boolean scalar(JsonObject check, JsonValue value, String path) {
-            String op = str(check, "op"), at = source(check), kind = kind(value);
+        boolean scalar(Check check, JsonValue value, String path) {
+            JsonObject raw = check.raw; String op = check.op, at = check.source, kind = kind(value);
             switch (op) {
-                case "always": return bool(check, "value");
+                case "always": return bool(raw, "value");
                 case "type": {
-                    for (JsonValue type : arr(get(check, "types"))) if (str(type).equals(kind)
+                    for (JsonValue type : arr(get(raw, "types"))) if (str(type).equals(kind)
                             || str(type).equals("integer") && value instanceof JsonNumber && number(value, at, path).isInteger()) return true;
                     return false;
                 }
                 case "required": {
                     boolean result = true;
-                    if (value instanceof JsonObject object) for (JsonValue name : arr(get(check, "names"))) {
+                    if (value instanceof JsonObject object) for (JsonValue name : arr(get(raw, "names"))) {
                         spend(1, at, path); bytes.accept(str(name).length());
                         if (!object.values().containsKey(str(name))) result = false;
                     }
@@ -620,23 +690,23 @@ public final class Validation {
                 }
                 case "bound": {
                     if (!(value instanceof JsonNumber)) return true;
-                    int order = compare(number(value, at, path), program.operands.get(check));
-                    return bool(check, "maximum") ? (bool(check, "exclusive") ? order < 0 : order <= 0) : (bool(check, "exclusive") ? order > 0 : order >= 0);
+                    int order = compare(number(value, at, path), check.operand);
+                    return bool(raw, "maximum") ? (bool(raw, "exclusive") ? order < 0 : order <= 0) : (bool(raw, "exclusive") ? order > 0 : order >= 0);
                 }
-                case "multipleOf": return !(value instanceof JsonNumber) || number(value, at, path).multipleOf(program.operands.get(check), bytes);
+                case "multipleOf": return !(value instanceof JsonNumber) || number(value, at, path).multipleOf(check.operand, bytes);
                 case "count": {
-                    if (!str(check, "target").equals(kind)) return true;
+                    if (!str(raw, "target").equals(kind)) return true;
                     int count = switch (value) {
                         case JsonString s -> { bytes.accept(s.value().length()); yield s.value().codePointCount(0, s.value().length()); }
                         case JsonArray a -> a.values().size(); case JsonObject o -> o.values().size();
                         default -> throw malformed(at, "invalid count target");
                     };
-                    int order = compare(JsonNumber.of(count), program.operands.get(check));
-                    return bool(check, "maximum") ? order <= 0 : order >= 0;
+                    int order = compare(JsonNumber.of(count), check.operand);
+                    return bool(raw, "maximum") ? order <= 0 : order >= 0;
                 }
-                case "const": return equal(value, get(check, "value"), at, path, 0);
+                case "const": return equal(value, get(raw, "value"), at, path, 0);
                 case "enum": {
-                    for (JsonValue candidate : arr(get(check, "values"))) { spend(1, at, path); if (equal(value, candidate, at, path, 0)) return true; }
+                    for (JsonValue candidate : arr(get(raw, "values"))) { spend(1, at, path); if (equal(value, candidate, at, path, 0)) return true; }
                     return false;
                 }
                 case "uniqueItems": {
@@ -646,7 +716,7 @@ public final class Validation {
                     }
                     return true;
                 }
-                case "pattern": return !(value instanceof JsonString s) || program.patterns.get(check).matches(s.value(), this, at, path);
+                case "pattern": return !(value instanceof JsonString s) || check.pattern.matches(s.value(), this, at, path);
                 default: throw malformed(at, "unknown checked instruction");
             }
         }

@@ -2,7 +2,7 @@
 
 `python_validation::emit(&OwnedProgram)` accepts a checked, versioned program
 compiled by `OwnedCompiler`. It dispatches the exact v1, v2 or v3 version/profile.
-Every profile emits `validation.py`, `validation_number.py` and
+Every profile emits `validation.py`, `validation_number.py`, `json_rows.py` and
 `validation_program.json`; the exact JSON runtime is supplied by `python_json`.
 The runtime executes compiled instructions with retained source addresses.
 
@@ -16,7 +16,8 @@ schemas, without changing Python's global recursion limit. Decimal arithmetic
 compares symbolic coefficients/exponents and exact divisibility with finite numeric
 work. The portable pattern executor preserves the compiler's strict-anchor profile.
 
-Program metadata is checked before emission. The Python profile caps schema depth
+Program metadata is checked before emission. A v2 or v3 program that a caller
+passes to a session is checked there too. The Python profile caps schema depth
 at 512 and numeric operand length at 65,536 bytes; JSON/model conversion have their
 own smaller configurable ceilings.
 
