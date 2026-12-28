@@ -263,6 +263,12 @@ pagination helpers are generated only under an `sdk_defaults` pagination policy.
 Malformed UTF-8, duplicate JSON keys, wrong media/charset/encoding, unexpected
 statuses, invalid headers and resource failures retain classified outcomes.
 
+## Start-up
+
+`validation.json` and `protocol.json` have a line for each entry, and `PlanRows` parses
+an entry when a call first needs it. The files are ordinary JSON. The generator checks
+the validation program, so the package doesn't check it again when it loads.
+
 ## Native package and documentation gates
 
 The generated module runs constructor/codec and coroutine examples during

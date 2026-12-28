@@ -209,6 +209,7 @@ pub fn emit_validation(program: &OwnedProgram, package: &str) -> Result<Vec<OutF
     let runtime = runtime(program);
     for (name, template) in [
         ("Json.kt", include_str!("Json.kt")),
+        ("PlanRows.kt", include_str!("PlanRows.kt")),
         ("Validation.kt", runtime.as_ref()),
     ] {
         files.push(OutFile {
@@ -218,12 +219,17 @@ pub fn emit_validation(program: &OwnedProgram, package: &str) -> Result<Vec<OutF
     }
     files.push(OutFile {
         path: format!("kotlin/src/main/resources/{path}/validation.json"),
-        content: format!(
-            "{}\n",
-            serde_json::to_string(program).expect("portable program")
-        ),
+        content: rows(program),
     });
     Ok(files)
+}
+
+/// The program with a line for each node and root, which `PlanRows` reads one by one.
+pub(super) fn rows(program: &OwnedProgram) -> String {
+    crate::json_rows::write(
+        &serde_json::to_value(program).expect("portable program"),
+        &["nodes", "roots"],
+    )
 }
 
 pub(super) fn runtime(program: &OwnedProgram) -> std::borrow::Cow<'static, str> {

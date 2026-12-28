@@ -21,6 +21,7 @@ pub(super) fn package(plan: &Plan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>> 
     let validation_runtime = validation::runtime(&plan.program);
     for (name, text) in [
         ("Json.kt", include_str!("Json.kt")),
+        ("PlanRows.kt", include_str!("PlanRows.kt")),
         ("Validation.kt", validation_runtime.as_ref()),
         ("Http.kt", include_str!("Http.kt")),
         ("Protocol.kt", include_str!("Protocol.kt")),
@@ -106,9 +107,12 @@ pub(super) fn package(plan: &Plan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>> 
     add(format!("src/main/kotlin/{prefix}/Client.kt"), client(plan));
     add(
         format!("src/main/resources/{prefix}/validation.json"),
-        serde_json::to_string(&plan.program).unwrap(),
+        validation::rows(&plan.program),
     );
-    let protocol = crate::shared_json::data(&plan.retries.program(plan.protocol()));
+    let protocol = crate::json_rows::write_shared(
+        &plan.retries.program(plan.protocol()),
+        &["operations"],
+    );
     if protocol.len() > 16 * 1024 * 1024 {
         return Err(vec![diagnostic(
             &plan.contract,

@@ -21,8 +21,8 @@ pub(super) fn runtime() -> String {
     );
     replace(
         &mut kernel,
-        "    val roots: Map<SourceLocation, Int>\n    init {",
-        "    val roots: Map<SourceLocation, Int>\n    val resources = IndexedResources(value.obj(\"resourceContext\"), nodes)\n    init {",
+        "    init {\n",
+        "    val resources = IndexedResources(value.obj(\"resourceContext\"), nodes, checked)\n    init {\n",
     );
     replace(
         &mut kernel,

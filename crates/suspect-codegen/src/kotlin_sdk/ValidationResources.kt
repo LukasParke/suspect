@@ -3,10 +3,11 @@
 // during evaluation; URI processing below is structural metadata admission.
 internal data class ResourceCycle(val node: Int, val context: Int)
 
-internal class IndexedResources(value: JsonObject, private val nodes: List<JsonObject>) {
+internal class IndexedResources(value: JsonObject, private val nodes: List<JsonObject>, checked: Boolean) {
     val records = value.array("resources").map { it as JsonObject }
     val scopes = value.array("nodeScopes").map { (it as JsonArray).values }
-    init {
+    init { if (!checked) admit() }
+    private fun admit() {
         require(scopes.size == nodes.size && records.size <= 4096)
         val sources = mutableSetOf<SourceLocation>()
         val aliases = mutableMapOf<String, Int>()
