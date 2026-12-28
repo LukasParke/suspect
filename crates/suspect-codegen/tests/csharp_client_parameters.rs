@@ -65,6 +65,12 @@ fn native_calls_carry_the_client_parameters() {
         root,
     );
     server.assert_requests();
+    checked(
+        Command::new("dotnet")
+            .args(["run", "--project", "examples/Examples.csproj", "-v", "q"])
+            .env("DOTNET_CLI_HOME", root.join("home")),
+        &root.join("csharp"),
+    );
 }
 
 #[test]

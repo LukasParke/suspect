@@ -979,7 +979,7 @@ fn examples(plan: &SdkPlan) -> (String, String) {
                 .collect::<Vec<_>>()
                 .join(", ")
         );
-        let options = document_options(op);
+        let options = example_options(plan, op);
         program.push_str(&format!("using (var transport{i} = new HttpClient(new ExampleHandler({status}, {}, {}, {header_expr})))\nusing (var client{i} = new Client({}, {options}, transport{i}))\n{{\n    await using var result{i} = await client{i}.{}({input});\n    if (result{i}.Status != {status}) throw new Exception(\"Example status differs\");\n}}\n",byte_expr(&bytes),media.as_deref().map(quote).unwrap_or("null".into()),credentials_expr(plan,op,"\"example-token\""),op.method_name));
         calls += 1;
     }
@@ -989,7 +989,7 @@ fn examples(plan: &SdkPlan) -> (String, String) {
     );
     if let Some((i, input, (status, bytes, media, headers))) = first {
         let op = &plan.operations[i];
-        quick.push_str(&format!("    public static async Task<{}> FirstRequestAsync(string token, CancellationToken cancellationToken = default, HttpClient? httpClient = null)\n    {{\n        using var client = new Client({}, {}, httpClient);\n        var input = {input};\n        try {{ return await client.{}(input, cancellationToken: cancellationToken); }}\n",op.result_type,credentials_expr(plan,op,"token"),document_options(op),op.method_name));
+        quick.push_str(&format!("    public static async Task<{}> FirstRequestAsync(string token, CancellationToken cancellationToken = default, HttpClient? httpClient = null)\n    {{\n        using var client = new Client({}, {}, httpClient);\n        var input = {input};\n        try {{ return await client.{}(input, cancellationToken: cancellationToken); }}\n",op.result_type,credentials_expr(plan,op,"token"),example_options(plan, op),op.method_name));
         if let Some(r) = op.responses.iter().find(|r| r.may_fail()) {
             quick.push_str(&format!("        catch ({} error) {{ _ = error.Data; Console.Error.WriteLine(error.Response?.Status); throw; }}\n",r.error_type_name));
         }
@@ -1008,7 +1008,9 @@ fn examples(plan: &SdkPlan) -> (String, String) {
     program.push_str(&format!("Console.WriteLine(\"Validated {count} source-bound values; executed {calls} typed protocol operations and available native quickstart. Byte recipes are explicit native fixtures.\");\nsealed class ExampleHandler(int status, byte[] body, string? media, Dictionary<string,string> headers) : HttpMessageHandler\n{{\n    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)\n    {{\n        cancellationToken.ThrowIfCancellationRequested();\n        var response = new HttpResponseMessage((HttpStatusCode)status) {{ Content = new ByteArrayContent(body) }};\n        if (media is not null) response.Content.Headers.TryAddWithoutValidation(\"Content-Type\", media);\n        foreach (var header in headers) response.Headers.TryAddWithoutValidation(header.Key, header.Value);\n        return Task.FromResult(response);\n    }}\n}}\n"));
     (program, quick)
 }
-fn document_options(op: &PlannedOperation) -> &'static str {
+/// The options with which an example calls `op`, or `null`.
+fn example_options(plan: &SdkPlan, op: &PlannedOperation) -> String {
+    let mut chosen = Vec::new();
     if op.wire.servers().candidates().iter().any(|s| {
         !s.template().starts_with("https://")
             && !s.template().starts_with("http://")
@@ -1025,8 +1027,18 @@ fn document_options(op: &PlannedOperation) -> &'static str {
                 .as_str()
                 .starts_with("http://")
     }) {
-        "new ClientOptions { DocumentUrl = \"https://example.test/spec/openapi.json\" }"
+        chosen.push("DocumentUrl = \"https://example.test/spec/openapi.json\"".to_owned());
+    }
+    let needed = p::client_parameters::needed(&plan.protocol, &op.wire);
+    if !needed.is_empty() {
+        chosen.push(format!(
+            "Parameters = {}",
+            super::client_parameters::literal(&needed)
+        ));
+    }
+    if chosen.is_empty() {
+        "null".into()
     } else {
-        "null"
+        format!("new ClientOptions {{ {} }}", chosen.join(", "))
     }
 }

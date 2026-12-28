@@ -29,7 +29,7 @@ fn contract() -> Arc<Contract> {
     let product = header("X-Product", false, "Demo");
     let limited = json!({"name": "X-Limited", "in": "header",
         "schema": {"type": "string", "maxLength": 3}});
-    let answer = json!({"200": {"description": "What arrived", "content": {"application/json": {"schema": {
+    let answer = json!({"200": {"description": "What arrived", "content": {"application/json": {"example": {"id": "abc", "product": "Demo"}, "schema": {
         "type": "object", "required": ["id", "product"],
         "properties": {"id": {"type": "string"}, "product": {"type": "string"}}}}}}});
     let operation = |id: &str, parameters: Value| json!({"get": {"operationId": id, "parameters": parameters, "responses": answer.clone()}});
