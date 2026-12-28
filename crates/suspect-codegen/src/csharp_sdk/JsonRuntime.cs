@@ -194,9 +194,10 @@ internal sealed class ExactNumber
 
 internal static class JsonRuntime
 {
-    internal const int MaxBytes = 8 * 1024 * 1024;
+    internal const int MaxBytes = 128 * 1024 * 1024;
+    internal const int DefaultBytes = 32 * 1024 * 1024;
     internal const int MaxDepth = 128;
-    internal const int MaxWork = 1_000_000;
+    internal const int MaxWork = 128 * 1024 * 1024;
     internal const int MaxNumberBytes = 4096;
     internal static readonly UTF8Encoding Utf8 = new(false, true);
     internal static string Child(string path, string key) => path + "/" + key.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal);

@@ -71,13 +71,13 @@ impl Default for PhpConfig {
             credential_env: None,
             sdk_defaults: None,
             attribution: None,
-            max_request_bytes: 8 * 1024 * 1024,
-            max_response_bytes: 8 * 1024 * 1024,
+            max_request_bytes: crate::limits::BODY_BYTES,
+            max_response_bytes: crate::limits::BODY_BYTES,
             max_capture_bytes: 16 * 1024,
             max_header_bytes: 64 * 1024,
             max_depth: 128,
-            max_nodes: 100_000,
-            max_conversion_bytes: 32 * 1024 * 1024,
+            max_nodes: crate::limits::WORK,
+            max_conversion_bytes: crate::limits::WORK,
             validation: suspect_schema::Config {
                 max_depth: 128,
                 ..Default::default()

@@ -56,7 +56,7 @@ public final class Validation {
             maxSteps = integer(limits, "maxEvaluationSteps"); maxEqualities = integer(limits, "maxEqualitySteps");
             int maxErrors = integer(limits, "maxErrors");
             if (maxDepth < 0 || maxDepth > MAX_DEPTH || maxNumberBytes < 0 || maxNumberBytes > MAX_NUMBER_BYTES
-                    || maxSteps < 0 || maxSteps > 100_000_000 || maxEqualities < 0 || maxEqualities > 100_000_000 || maxErrors < 0)
+                    || maxSteps < 0 || maxSteps > Integer.MAX_VALUE || maxEqualities < 0 || maxEqualities > Integer.MAX_VALUE || maxErrors < 0)
                 throw malformed("", "unsupported validation resource limits");
             var identities = new HashSet<String>();
             for (JsonValue node : nodes) if (!identities.add(checkedSource(obj(node)))) throw malformed("", "duplicate schema identity");
@@ -98,7 +98,7 @@ public final class Validation {
          * @throws CodecException on invalidity or incomplete evaluation
          */
         public void check(int root, JsonValue value) {
-            long[] bytes = {32L * 1024 * 1024};
+            long[] bytes = {128L * 1024 * 1024};
             session(maxSteps, maxEqualities, amount -> {
                 if (amount < 0 || bytes[0] < amount) throw new CodecException("evaluation_failure", sourceAt(root), "", "validation byte-work ceiling");
                 bytes[0] -= amount;

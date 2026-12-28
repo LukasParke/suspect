@@ -256,7 +256,11 @@ impl ByteLimits {
 
 impl Default for ByteLimits {
     fn default() -> Self {
-        Self::new(8 * 1024 * 1024, 8 * 1024 * 1024, 1024 * 1024)
+        Self::new(
+            crate::limits::BODY_BYTES as u64,
+            crate::limits::BODY_BYTES as u64,
+            crate::limits::STREAM_ITEM_BYTES as u64,
+        )
     }
 }
 

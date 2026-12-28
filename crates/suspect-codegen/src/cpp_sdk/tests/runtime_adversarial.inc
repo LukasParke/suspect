@@ -35,7 +35,7 @@
         const auto& program=detail::validation_program();
         auto found=std::find_if(program.nodes.begin(),program.nodes.end(),[](const auto& node){return std::any_of(node.checks.begin(),node.checks.end(),[](const auto& c){return c.op==detail::Op::UniqueItems;});});
         CHECK(found!=program.nodes.end());auto root=static_cast<std::size_t>(found-program.nodes.begin());
-        JsonValue::Array items;for(int i=0;i<2000;++i)items.emplace_back(JsonNumber(i));
+        JsonValue::Array items;for(int i=0;i<20000;++i)items.emplace_back(JsonNumber(i));
         bool failed=false;detail::Validation validation;
         try{(void)validation.matches(root,JsonValue(std::move(items)),"");}catch(const detail::Failure& error){failed=error.error.kind==CodecError::Kind::EvaluationFailure;}
         CHECK(failed);

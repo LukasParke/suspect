@@ -121,7 +121,7 @@ never enabled automatically.
 `HttpConfig` holds the codec policy plus `max_request_bytes`,
 `max_response_bytes`, `max_part_bytes`, `max_stream_item_bytes`,
 `max_chunk_bytes`, `max_header_bytes` and `compatibility_profiles`. Use
-`..Default::default()` when specifying individual overrides. Defaults are 8 MiB
+`..Default::default()` when specifying individual overrides. Defaults are 32 MiB
 request/response/part/chunk, 1 MiB stream item and 64 KiB headers. Generation
 limits must be positive and portable to 32-bit `usize`; caller limits can only
 lower them.

@@ -217,9 +217,9 @@ The SDK-owned HttpClient disables redirects, cookies, proxy discovery, decompres
 and response draining. Injected clients remain caller-owned and require empty
 DefaultRequestHeaders; their handler policies remain explicitly application-owned.
 
-Defaults: 8 MiB body/total stream, 1 MiB part/item, 64 KiB headers, 4096-byte capture,
+Defaults: 32 MiB body/total stream/part, 1 MiB item, 64 KiB headers, 4096-byte capture,
 30-second whole-call deadline, 128 JSON/conversion depth, 4096-byte numeric operands,
-100,000 validation/equality visits and 1,000,000 conversion work/copy units.
+128 Mi validation/equality visits and 128 Mi conversion work/copy units.
 
 ### Scoped v2 schema validation
 

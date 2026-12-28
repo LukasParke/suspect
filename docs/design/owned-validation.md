@@ -23,7 +23,8 @@ cap mismatch findings without turning incomplete evaluation into validity.
 Every finding preserves the original document URI and schema keyword pointer,
 including failures reached through references to external documents.
 
-`Config::max_evaluation_steps` defaults to 100,000 and counts schema entries,
+`Config::max_evaluation_steps` defaults to 128 Mi
+([ADR 0045](../adr/0045-limits-follow-the-body.md)) and counts schema entries,
 keyword checks, and collection/branch visits across the entire call. It bounds
 repeated evaluation of a finite reference graph independently of recursion
 depth and equality comparisons. It is a visit budget, not a bound on byte

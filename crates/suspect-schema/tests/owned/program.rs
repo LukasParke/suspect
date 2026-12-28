@@ -118,7 +118,10 @@ fn recursive_program_export_is_finite_deterministic_and_preserves_exact_operands
             .unwrap()
             .starts_with("file:")
     }));
-    assert_eq!(first["limits"]["maxEvaluationSteps"], 100_000);
+    assert_eq!(
+        first["limits"]["maxEvaluationSteps"],
+        suspect_schema::DEFAULT_WORK
+    );
 }
 
 fn node_at<'a>(program: &'a OwnedProgram, pointer: &str) -> &'a ProgramNode {

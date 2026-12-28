@@ -345,7 +345,7 @@ fn package_identity_and_resource_policies_are_admitted_explicitly() {
             ..Default::default()
         },
         DartConfig {
-            max_capture_bytes: 9 * 1024 * 1024,
+            max_capture_bytes: 33 * 1024 * 1024,
             ..Default::default()
         },
         DartConfig {

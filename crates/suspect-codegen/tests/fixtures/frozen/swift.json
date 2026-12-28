@@ -3,9 +3,9 @@
   "README.md": "c10f346e5fd354db60f6fbffa959185a74d584e4b746beb32d3c11a4e075b6b1",
   "Snippets/Quickstart.swift": "24fb07f4e69a77849a21771ef0e590f7b5b2661e24bb7e8e6fe2136f5e385b97",
   "Sources/SwiftEnvSDK/Attribution.swift": "bcc2152b5ed5b9627eca02720c61bd2883a401b3d7577d0f6608d8ac328d130a",
-  "Sources/SwiftEnvSDK/Client.swift": "af3c18c57956ceba740afe2944222d347706240d503f99a4d53ea997204fb06f",
+  "Sources/SwiftEnvSDK/Client.swift": "ca7ce20783201f8d627dc63e660b65bd2ca0dc545dc489841ad446a52b5d0f77",
   "Sources/SwiftEnvSDK/Codecs.swift": "2186544e299b81831ee87e309daf4a81f382725aa119fde74a67ae3eaed63a98",
-  "Sources/SwiftEnvSDK/ExactJson.swift": "453c7816e9b7c4b141756bc1f4515ee54870cea5bb2e528f9a9f28817cedd28f",
+  "Sources/SwiftEnvSDK/ExactJson.swift": "0ffa9cdd0594cd6fdbb2c041c654f96c7bb8ebee82909140cd359a109b6eda98",
   "Sources/SwiftEnvSDK/ExactNumber.swift": "cc2300bf5ac9047f07058521ccda663eca958578c71c6ce2eab027e803bbe415",
   "Sources/SwiftEnvSDK/Examples.swift": "483dbe7aea0ef47fd00e57b60f99bd33fb34cd457c3d817323a642da653fba86",
   "Sources/SwiftEnvSDK/HTTPExactMethods.swift": "566c33f33e81e4a75cdd80f47938b70350938e7a5a219ee4c78176ecf1dde0de",
@@ -31,9 +31,9 @@
   "Sources/SwiftEnvSDK/SwiftEnvSDK.docc/Operations-other.md": "db57111cb94dca21c579d31ff3e2f435f983eb7f8c28d393f0b360027389968e",
   "Sources/SwiftEnvSDK/SwiftEnvSDK.docc/SwiftEnvSDK.md": "cb5701d713fee7d43a90055c133fabe4f8b88993256c803113220d44b7c692ea",
   "Sources/SwiftEnvSDK/Validation.swift": "13fdbebce04f346d5d3f3826fd6a3d77835eee776cfbfcd28ef99dc512ec6e04",
-  "Sources/SwiftEnvSDK/ValidationData.swift": "d537ad776e766390714863680d90afe08c1bfb905ba1d937edac490bfc7fac9a",
+  "Sources/SwiftEnvSDK/ValidationData.swift": "5705c4f3c9141d55a4d7c4005741b24767b61844d1c4101a7b6ea11826e83e00",
   "Tests/SwiftEnvSDKTests/ExamplesTests.swift": "5f1316016cc1da9d3e8d36bc8840c34369d728912e6232b6898e096800f6b79e",
   "example-coverage.json": "b507327a7f9a66205eba49a6d7aadf0e39b4f59d05ac01083cceee9068d81eaa",
-  "sdk-manifest.json": "6d920a4506a78da1467053c92d52ec17d1bd3d88647f1ac8d9aa993306ad5275",
-  "validation-program.json": "8325778b13517770bb5a256a27170804cee06adba1d4ba270980fb0a80664e2c"
+  "sdk-manifest.json": "7f8293bd384bb570f5cf0ed46b66ef1cd02c21f4ffff22113b7f5ec1bd8f8a9b",
+  "validation-program.json": "70c2a38a52e8a4239c22d72bb86369e8602dd2802658b717049fd52eee59d61f"
 }

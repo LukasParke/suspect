@@ -39,7 +39,7 @@ internal static class ScopedValidationControls
         Reject("invalid-source-pointer", conditional, p => p["nodes"]![0]!["source"]!["pointer"] = "/bad~2");
         Reject("relative-source-uri", conditional, p => p["nodes"]![0]!["source"]!["document"] = "relative.json");
         Reject("negative-work-limit", conditional, p => p["limits"]!["maxEvaluationSteps"] = -1);
-        Reject("excessive-work-limit", conditional, p => p["limits"]!["maxEvaluationSteps"] = 1000001);
+        Reject("excessive-work-limit", conditional, p => p["limits"]!["maxEvaluationSteps"] = 134217729);
         Reject("fractional-work-limit", conditional, p => p["limits"]!["maxEvaluationSteps"] = 1.5);
         Reject("excessive-depth-limit", conditional, p => p["limits"]!["maxDepth"] = 129);
         Reject("dependent-required-tuple", "dependent-required-null-is-present", p => Find(p, "dependentRequired")["dependencies"]![0]!.AsArray().Add("extra"));

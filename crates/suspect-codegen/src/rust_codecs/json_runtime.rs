@@ -24,10 +24,10 @@ pub struct JsonLimits {
 impl Default for JsonLimits {
     fn default() -> Self {
         Self {
-            max_input_bytes: 8 * 1024 * 1024,
-            max_output_bytes: 8 * 1024 * 1024,
+            max_input_bytes: 32 * 1024 * 1024,
+            max_output_bytes: 32 * 1024 * 1024,
             max_depth: 128,
-            max_work: 32 * 1024 * 1024,
+            max_work: 128 * 1024 * 1024,
         }
     }
 }

@@ -247,10 +247,10 @@ including a response that arrives concurrently with cancellation.
 
 Default finite policies:
 
-- 4 MiB JSON/HTTP body and per-URL/request-body ceilings; JSON depth 128,
-  100000 values and 4096 bytes per numeric token.
-- 100000 native/schema/equality/numeric work units per respective budget;
-  16 MiB native-conversion and assertion-text budgets.
+- 32 MiB JSON/HTTP body and per-URL/request-body ceilings; JSON depth 128,
+  128 Mi values and 4096 bytes per numeric token.
+- 128 Mi native/schema/equality/numeric work units per respective budget;
+  128 MiB native-conversion and assertion-text budgets.
 - 8192 preview bytes, clamped to the response ceiling; 32 KiB / 128 header
   fields or values, counting empty header lists.
 - 1 MiB per stream item and 64 KiB per transport chunk, with lowerable options.

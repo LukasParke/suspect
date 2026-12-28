@@ -130,9 +130,9 @@ equality budgets across all nested values, generic JSON and union trials.
 Builder snapshots use one such session for write, validation and read.
 Exhaustion remains distinct from ordinary schema invalidity.
 
-Default JSON limits are 8 MiB input/output, nesting 128 and 32 MiB work. Native
-conversion/byte work has a separate 32 MiB allowance, with 100,000 schema visits
-and 100,000 equality pairs. Schema numeric operands have the compiled program's
+Default JSON limits are 32 MiB input/output, nesting 128 and 128 MiB work. Native
+conversion/byte work has a separate 128 MiB allowance, with 128 Mi schema visits
+and 128 Mi equality pairs. Schema numeric operands have the compiled program's
 4,096-byte limit; standalone exact JSON tokens allow up to 65,536 bytes under a
 finite work limit. Exponent magnitude does not cause decimal expansion.
 The emitted validation metadata is admitted against its own 8 MiB byte ceiling,

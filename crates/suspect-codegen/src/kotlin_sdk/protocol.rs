@@ -64,9 +64,9 @@ pub(super) fn capabilities() -> w::Capabilities {
         ],
     )
     .with_limits(w::ByteLimits::new(
-        4 * 1024 * 1024,
-        4 * 1024 * 1024,
-        1024 * 1024,
+        crate::limits::BODY_BYTES as u64,
+        crate::limits::BODY_BYTES as u64,
+        crate::limits::STREAM_ITEM_BYTES as u64,
     ))
 }
 

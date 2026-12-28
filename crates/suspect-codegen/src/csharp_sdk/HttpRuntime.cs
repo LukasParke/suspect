@@ -98,7 +98,7 @@ public sealed record ClientOptions
     /// <summary>Whole exchange and streaming lifetime deadline, in (0,10 minutes].</summary>
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(30);
     /// <summary>Buffered and total streamed response byte ceiling, at most 8 MiB.</summary>
-    public int MaxResponseBytes { get; init; } = JsonRuntime.MaxBytes;
+    public int MaxResponseBytes { get; init; } = JsonRuntime.DefaultBytes;
     /// <summary>Explicit failure capture, zero through 64 KiB, clamped to the response ceiling.</summary>
     public int MaxCaptureBytes { get; init; } = 4096;
     /// <summary>Materialized response header byte ceiling, at most 64 KiB.</summary>

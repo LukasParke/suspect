@@ -41,7 +41,7 @@ internal class ScopedProgram(value: JsonObject) {
         require(value.text("version") == "suspect.validation.experimental.v2" && value.text("profile") == "oas31-jsonschema202012-static-applicators") { "unknown scoped validation version/profile" }
         require(nodes.size <= 16_384)
         require(limits.number("maxDepth") <= 128 && limits.number("maxNumberBytes") <= 4096)
-        for (name in listOf("maxEvaluationSteps", "maxEqualitySteps", "maxErrors")) require(limits.number(name) <= 100000)
+        for (name in listOf("maxEvaluationSteps", "maxEqualitySteps", "maxErrors")) require(limits.number(name) <= Json.MAX_WORK)
         val identities = nodes.map { it.source().also(::location) }
         require(identities.toSet().size == identities.size) { "duplicate schema identity" }
         val rootEntries = value.array("roots").map { it as JsonObject }

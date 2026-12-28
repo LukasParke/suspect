@@ -30,8 +30,8 @@ and `withLimits`. One call shares finite JSON work, conversion/byte work, schema
 visits and equality allowances through every nested value and branch trial.
 Exhaustion never counts as an invalid alternative that another arm can hide.
 
-The default ceilings are 8 MiB JSON input/output, depth 128, 32 MiB JSON work,
-32 MiB conversion/byte work, 100,000 validation visits and 100,000 equality
+The default ceilings are 32 MiB JSON input/output, depth 128, 128 MiB JSON work,
+128 MiB conversion/byte work, 128 Mi validation visits and 128 Mi equality
 pairs. Schema numeric operands have the checked program's 4,096-byte ceiling;
 standalone exact JSON numbers permit at most 65,536 source bytes and finite
 numeric work. Limits bound work/representation size, not mathematical exponent
