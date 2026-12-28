@@ -1456,11 +1456,12 @@ const INVARIANT_FILES: &[&str] = &[
 ];
 
 /// Files that may differ when only an unrelated operation is added: the
-/// operations module and every per-contract model, validation-program,
+/// operations module with its wire data and every per-contract model, validation-program,
 /// documentation, manifest and example artifact. Anything outside this set
 /// drifting is a launcher regression.
 const VARIANT_FILES: &[&str] = &[
     "typescript/operations.ts",
+    "typescript/http/protocol-data.ts",
     "typescript/models.ts",
     "typescript/model-codecs.ts",
     "typescript/validation-program.ts",
