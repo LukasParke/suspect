@@ -106,6 +106,13 @@ pub const FEATURES: &[Feature] = &[
         evidence_marker: None,
         evidence_suffix: "_retries.rs",
     },
+    Feature {
+        id: "client-parameters",
+        title: "Client parameters",
+        description: "`sdk_defaults.client_parameters` names headers that are set once on the client, typed and documented, instead of with every call.",
+        evidence_marker: None,
+        evidence_suffix: "_client_parameters.rs",
+    },
 ];
 
 /// One claim: feature `fi` (index into [`FEATURES`]) is supported by
@@ -233,6 +240,19 @@ const CLAIMS: &[Claim] = &[
     claim(7, 9, "rust_retries.rs"),
     claim(7, 10, "swift_retries.rs"),
     claim(7, 11, "typescript_retries.rs"),
+    // client-parameters (8)
+    claim(8, 0, "cpp_client_parameters.rs"),
+    claim(8, 1, "csharp_client_parameters.rs"),
+    claim(8, 2, "dart_client_parameters.rs"),
+    claim(8, 3, "go_client_parameters.rs"),
+    claim(8, 4, "java_client_parameters.rs"),
+    claim(8, 5, "kotlin_client_parameters.rs"),
+    claim(8, 6, "php_client_parameters.rs"),
+    claim(8, 7, "python_client_parameters.rs"),
+    claim(8, 8, "ruby_client_parameters.rs"),
+    claim(8, 9, "rust_client_parameters.rs"),
+    claim(8, 10, "swift_client_parameters.rs"),
+    claim(8, 11, "typescript_client_parameters.rs"),
 ];
 
 /// Whether the feature is claimed for the backend, and the evidence file

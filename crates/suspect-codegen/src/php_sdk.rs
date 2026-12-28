@@ -12,6 +12,8 @@ use suspect_schema::OwnedProgram;
 pub use crate::http_contract::HttpDiagnostic;
 use crate::OutFile;
 
+#[path = "php_sdk/client_parameters.rs"]
+mod client_parameters;
 #[path = "php_sdk/emit.rs"]
 mod emit;
 #[path = "php_sdk/models.rs"]

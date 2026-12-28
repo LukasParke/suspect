@@ -379,7 +379,7 @@ pub fn plan_sdk_with_profiles(
     for profile in profiles {
         admitted = admitted.with_profile(*profile);
     }
-    let protocol = wire::plan(&contract, selected, admitted)
+    let protocol = wire::plan(&contract, selected, admitted.with_client_parameters(config.sdk_defaults.as_ref(), crate::http_protocol::client_parameters::camel))
         .into_result()
         .map_err(|errors| {
             errors

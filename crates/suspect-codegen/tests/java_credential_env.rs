@@ -143,6 +143,38 @@ fn frozen_output_without_a_credential_policy() {
 }
 
 #[test]
+fn the_first_request_sets_the_client_parameters_next_to_the_environment() {
+    let mut document = fixture();
+    for path in document["paths"].as_object_mut().unwrap().values_mut() {
+        path["get"]["parameters"] = json!([{"name": "X-Client-Id", "in": "header",
+            "required": true, "example": "abc123", "schema": {"type": "string"}}]);
+    }
+    let contract = contract_at(&document, FIXTURE_URI);
+    let defaults = json!({"version": "v1", "client_parameters": {"client_id": "X-Client-Id"}});
+    let plan = java_sdk::plan_sdk_with_protocol_v3(
+        contract.clone(),
+        &selected(&contract),
+        package(),
+        &[],
+        maven(),
+        ProtocolConfig {
+            credential_env: Some(policy()),
+            sdk_defaults: Some(serde_json::from_value(defaults).unwrap()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let files = plan.render().unwrap();
+    let program = &files
+        .iter()
+        .find(|file| file.path.ends_with("examples/GettingStarted.java"))
+        .unwrap()
+        .content;
+    let expected = "Client.fromEnv(options -> options\n                .parameters(ClientParameters.builder().clientId(\"abc123\").build())";
+    assert!(program.contains(expected), "{program}");
+}
+
+#[test]
 fn bound_variable_names_and_helpers_retain_source_identity_without_values() {
     let plan = configured();
     let env = plan.credential_env().unwrap();

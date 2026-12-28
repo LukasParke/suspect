@@ -75,7 +75,8 @@ struct Context<'a> {
     indices: BTreeMap<(String, String), usize>,
 }
 
-pub(super) fn model_assets(plan: &Plan) -> Vec<OutFile> {
+pub(super) fn model_assets(sdk: &super::Plan) -> Vec<OutFile> {
+    let plan = &sdk.core;
     let mut files = validation(&plan.program, &plan.config);
     for (name, text) in [
         // (Protocol.php depends on whether attribution is configured.)
@@ -87,7 +88,14 @@ pub(super) fn model_assets(plan: &Plan) -> Vec<OutFile> {
     ] {
         files.push(OutFile {
             path: format!("php/src/{name}"),
-            content: text.replace("__NAMESPACE__", &plan.config.namespace),
+            content: super::client_parameters::runtime(sdk, name, text)
+                .replace("__NAMESPACE__", &plan.config.namespace),
+        });
+    }
+    if let Some(content) = super::client_parameters::source(sdk) {
+        files.push(OutFile {
+            path: "php/src/ClientParameters.php".into(),
+            content,
         });
     }
     let indices = plan
@@ -953,7 +961,7 @@ fn strings(values: impl IntoIterator<Item = impl AsRef<str>>) -> String {
 
 /// PHP double-quoted literal: JSON escaping alone would interpolate `$` and
 /// PHP does not understand JSON's `\uNNNN` escape syntax.
-fn php(value: &str) -> String {
+pub(super) fn php(value: &str) -> String {
     let mut out = String::from("\"");
     for c in value.chars() {
         match c {

@@ -10,6 +10,7 @@ use suspect_schema::{
 };
 
 mod aggregates;
+mod client_parameters;
 mod credential_env;
 pub(in crate::cpp_sdk) mod http;
 mod native_example;
@@ -64,7 +65,8 @@ pub(super) fn package(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic
             include_str!("curl_transport.cpp"),
         ),
     ] {
-        add(path, expand(plan, source));
+        let source = client_parameters::runtime(plan, &path, source);
+        add(path, expand(plan, &source));
     }
     add(
         format!("include/{name}/attribution.hpp"),
@@ -1193,6 +1195,13 @@ fn readme(plan: &SdkPlan, example: Option<&native_example::NativeExample>) -> St
         fence: "cpp",
         example: native_example::first_request(plan),
         file: Some("examples/quickstart.cpp"),
+        parameters: format!(
+            "ClientOptions options;\n{}",
+            client_parameters::assignments(
+                "",
+                &crate::http_protocol::client_parameters::shown(&plan.protocol)
+            )
+        ),
     }
     .render(&plan.protocol, plan.credential_env());
     out.push_str("`-DSUSPECT_SDK_WITH_CURL=OFF` builds the package without libcurl, for a transport of your own. `ctest --test-dir build` runs the packaged examples offline.\n");

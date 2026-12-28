@@ -848,6 +848,7 @@ fn reserved() -> BTreeSet<String> {
         "Symbol",
         "Type",
         "Client",
+        "ClientParameters",
         "Credentials",
         "Presence",
         "Absent",
