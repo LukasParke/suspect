@@ -87,6 +87,9 @@ pub struct Editor {
     running: Arc<AtomicBool>,
     /// Root the server was told about.
     pub root: std::path::PathBuf,
+    /// Answers to `workspace/configuration` the test is keeping back, when
+    /// it asked for that.
+    held: Option<Arc<Mutex<Vec<serde_json::Value>>>>,
     /// The server's `initialize` result.
     initialize_result: std::sync::OnceLock<serde_json::Value>,
 }
@@ -126,6 +129,22 @@ impl Editor {
         capabilities: serde_json::Value,
         initialization_options: Option<serde_json::Value>,
     ) -> Self {
+        Self::launch(root, capabilities, initialization_options, false)
+    }
+
+    /// [`Editor::start`], keeping back the answer to the server's first
+    /// `workspace/configuration` until [`Editor::release_configuration`]: an
+    /// editor that is slow to answer at startup, without a timer.
+    pub fn start_holding_configuration(root: &Path, capabilities: serde_json::Value) -> Self {
+        Self::launch(root, capabilities, None, true)
+    }
+
+    fn launch(
+        root: &Path,
+        capabilities: serde_json::Value,
+        initialization_options: Option<serde_json::Value>,
+        hold_configuration: bool,
+    ) -> Self {
         // The server binary defaults to this crate's own build, and
         // `SUSPECT_BENCH_EXE` overrides it — which is how a run against an
         // older revision is compared with a run against this one: the same
@@ -163,6 +182,7 @@ impl Editor {
         let inbox: Arc<(Mutex<Inbox>, Condvar)> =
             Arc::new((Mutex::new(Inbox::default()), Condvar::new()));
         let running = Arc::new(AtomicBool::new(true));
+        let held = hold_configuration.then(|| Arc::new(Mutex::new(Vec::new())));
 
         {
             // The reader thread is the whole client side of the protocol: it
@@ -170,6 +190,7 @@ impl Editor {
             let inbox_for_thread = Arc::clone(&inbox);
             let running = Arc::clone(&running);
             let writer = Arc::clone(&stdin);
+            let mut hold = held.clone();
             std::thread::spawn(move || {
                 let (lock, condvar) = &*inbox_for_thread;
                 let mut reader = BufReader::new(stdout);
@@ -197,14 +218,23 @@ impl Editor {
                         (Some(method), Some(id)) => {
                             let params = message.get("params").cloned().unwrap_or_default();
                             let result = client_answer(&method, &params);
+                            let reply = serde_json::json!({
+                                "jsonrpc": "2.0", "id": id, "result": result
+                            });
+                            let keep = (method == "workspace/configuration")
+                                .then(|| hold.take())
+                                .flatten();
+                            if let Some(held) = &keep {
+                                held.lock().expect("held").push(reply.clone());
+                            }
                             {
                                 let mut inbox = lock.lock().expect("inbox");
                                 inbox.server_requests.push((method, params));
                             }
                             condvar.notify_all();
-                            let reply = serde_json::json!({
-                                "jsonrpc": "2.0", "id": id, "result": result
-                            });
+                            if keep.is_some() {
+                                continue;
+                            }
                             let mut writer = writer.lock().expect("stdin");
                             write_frame(&mut *writer, &reply);
                         }
@@ -246,6 +276,7 @@ impl Editor {
             next_id: AtomicI64::new(1),
             running,
             root: root.to_path_buf(),
+            held,
             initialize_result: std::sync::OnceLock::new(),
         };
         editor.handshake(capabilities, initialization_options);
@@ -539,6 +570,26 @@ impl Editor {
     /// Requests the server has made of us.
     pub fn server_requests(&self) -> Vec<(String, serde_json::Value)> {
         self.inbox.0.lock().expect("inbox").server_requests.clone()
+    }
+
+    /// Waits until the server has asked the client for `method`.
+    pub fn wait_for_server_request(&self, method: &str) {
+        let (lock, condvar) = &*self.inbox;
+        let inbox = lock.lock().expect("inbox");
+        let (_inbox, timeout) = condvar
+            .wait_timeout_while(inbox, BUDGET, |inbox| {
+                !inbox.server_requests.iter().any(|(m, _)| m == method)
+            })
+            .expect("inbox");
+        assert!(!timeout.timed_out(), "the server never sent {method}");
+    }
+
+    /// Sends the answers [`Editor::start_holding_configuration`] kept back.
+    pub fn release_configuration(&self) {
+        let held = self.held.as_ref().expect("an editor that holds answers");
+        for reply in held.lock().expect("held").drain(..) {
+            write_frame(&mut *self.stdin.lock().expect("stdin"), &reply);
+        }
     }
 
     /// Waits for the server to push something, or gives up.

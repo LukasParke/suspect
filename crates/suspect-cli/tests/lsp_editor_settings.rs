@@ -166,3 +166,37 @@ fn an_old_client_key_is_ignored() {
         log_lines(&editor)
     );
 }
+
+/// `initialized` asks the client for its settings while the client may
+/// already be sending changed ones; the later settings win, whichever answer
+/// arrives last.
+#[test]
+fn a_change_during_startup_outlives_the_startup_answer() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let editor = Editor::start_holding_configuration(
+        dir.path(),
+        serde_json::json!({"workspace": {
+            "configuration": true,
+            "didChangeWatchedFiles": {"dynamicRegistration": true}
+        }}),
+    );
+    editor.wait_for_server_request("workspace/configuration");
+    editor.notify(
+        "workspace/didChangeConfiguration",
+        serde_json::json!({"settings": {"suspect": {"lint": {"minSeverity": "info"}}}}),
+    );
+    floor_row(&editor, "info");
+
+    editor.release_configuration();
+    // Registering its watchers is what the server does after applying the
+    // startup answer.
+    editor.wait_for_server_request("client/registerCapability");
+    let report = editor
+        .request("suspect/explainConfig", serde_json::json!({}))
+        .expect("suspect/explainConfig answers");
+    let row = report["values"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|r| r["key"] == "lint.min_severity"))
+        .expect("the floor is reported");
+    assert_eq!(row["value"], "info", "{row}");
+}
