@@ -52,7 +52,7 @@ _json` and consume `_json.JsonNumber`.
 ## Limits and work accounting
 
 `JsonLimits(max_input_bytes, max_output_bytes, max_depth, max_work)` defaults
-to 8 MiB / 8 MiB / 128 / 32M work units, mirroring the Rust runtime. Input
+to 32 MiB / 32 MiB / 128 / 128M work units, mirroring the Rust runtime. Input
 size is checked before decoding or allocating, nesting depth before entering
 a container, and output bytes before every append. Work is charged
 incrementally while scanning, decoding, and writing. This counter is not a

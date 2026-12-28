@@ -201,7 +201,7 @@ signatures, source binding, native proofs and no-policy artifact checkpoint.
 `HttpConfig` retains its codec, request and response policy and adds
 `max_part_bytes`, `max_stream_item_bytes`, `max_chunk_bytes`,
 `max_header_bytes`, and `compatibility_profiles`. Use `..Default::default()`
-when specifying individual overrides. Defaults are 8 MiB request/response/part/
+when specifying individual overrides. Defaults are 32 MiB request/response/part/
 chunk, 1 MiB stream item, and 64 KiB headers. Generation limits are positive and
 portable to 32-bit `usize`; caller limits can only lower them.
 

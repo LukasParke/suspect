@@ -105,11 +105,11 @@ Generation defaults:
 
 | Policy | Default |
 | --- | ---: |
-| Assembled request URL/body | 8 MiB |
-| Response body / total stream wire bytes | 8 MiB |
-| Individual part payload | 1 MiB |
+| Assembled request URL/body | 32 MiB |
+| Response body / total stream wire bytes | 32 MiB |
+| Individual part payload | 32 MiB |
 | Form fields / MIME parts, including repeated expansions | 4096 |
-| Stream item | 64 KiB |
+| Stream item | 1 MiB |
 | Diagnostic capture | 4096 bytes, clamped to response ceiling |
 
 `HttpConfig` can configure generation ceilings; they must be positive and fit

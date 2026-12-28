@@ -30,7 +30,7 @@ export interface JsonEncodeOptions extends JsonLimits {
 }
 type Limits = Required<JsonLimits>;
 const defaults: Limits = Object.freeze({
-    maxLength: 16 * 1024 * 1024, maxDepth: 128, maxNodes: 1_000_000, maxNumberLength: 4096,
+    maxLength: 32 * 1024 * 1024, maxDepth: 128, maxNodes: 128 * 1024 * 1024, maxNumberLength: 4096,
 });
 function limits(options: JsonLimits): Limits {
     const result = { ...defaults, ...options };

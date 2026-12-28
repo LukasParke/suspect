@@ -185,7 +185,7 @@ export function isSdkError(error: unknown, operationSource?: ValidationSource): 
         (operationSource === undefined || sdkErrorOperations.get(error) === sourceKey(operationSource));
 }
 
-const DEFAULT_RESPONSE_BYTES = 16 * 1024 * 1024;
+const DEFAULT_RESPONSE_BYTES = 32 * 1024 * 1024;
 const DEFAULT_CAPTURE_BYTES = 64 * 1024;
 const isAborted = (signal: AbortSignal | undefined): boolean => signal?.aborted === true;
 

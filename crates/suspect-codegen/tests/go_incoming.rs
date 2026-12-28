@@ -233,7 +233,7 @@ fn incoming_helpers_emit_exactly_when_receipts_are_declared() {
         "func DecodeNewIssueWebhook(headers map[string]string, body []byte) (*NewIssuePayload, error) {",
         "httpIncomingRequireHeaders(headers, []string{\"x-signature\"}, incomingNewIssueSource)",
         "if len(body) == 0 {",
-        "value, err := httpJSONParse(body, 8388608)",
+        "value, err := httpJSONParse(body, 33554432)",
         "model, err := Codecs.OnNewIssueRequest.DecodeValue(value)",
         "return &model, nil",
         // The declared 204 reply: pinned status, no body, no result parameter.

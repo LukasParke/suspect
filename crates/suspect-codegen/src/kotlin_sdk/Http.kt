@@ -110,7 +110,7 @@ public class ResponseInfo(
  * @property serverUrl Explicit HTTPS environment or loopback HTTP fixture override.
  * @property allowInsecureHttp Opt in to a plain-HTTP [serverUrl] on a non-loopback host.
  * @property timeout Total deadline, positive and at most one day.
- * @property maxResponseBytes Response-body ceiling, from 1 byte through 4 MiB.
+ * @property maxResponseBytes Response-body ceiling, from 1 byte through 128 MiB.
  * @property captureBytes Preview ceiling, from zero through maxResponseBytes.
  * @property maxRequestBytes Ceiling for each assembled URL and JSON request body.
  * @property codecLimits Per-codec shared validation and native traversal policy.
@@ -121,11 +121,11 @@ public data class ClientOptions(
     /** Positive total operation timeout, at most one day. */
     public val timeout: Duration = Duration.ofSeconds(30),
     /** Finite response-body ceiling. */
-    public val maxResponseBytes: Int = 4 * 1024 * 1024,
+    public val maxResponseBytes: Int = Json.DEFAULT_BYTES,
     /** Raw-body preview ceiling. */
     public val captureBytes: Int = minOf(8192, maxResponseBytes),
     /** Ceiling for each assembled URL and JSON request body. */
-    public val maxRequestBytes: Int = 4 * 1024 * 1024,
+    public val maxRequestBytes: Int = Json.DEFAULT_BYTES,
     /** Shared per-codec conversion and evaluation policy. */
     public val codecLimits: CodecLimits = CodecLimits(),
     /** Source server candidate index. */ public val serverIndex: Int = 0,
@@ -141,7 +141,7 @@ public data class ClientOptions(
     public val allowInsecureHttp: Boolean = false,
 ) {
     init {
-        require(maxResponseBytes in 1..Json.MAX_BYTES && maxRequestBytes in 1..Json.MAX_BYTES) { "HTTP byte ceilings must be in 1..4194304" }
+        require(maxResponseBytes in 1..Json.MAX_BYTES && maxRequestBytes in 1..Json.MAX_BYTES) { "HTTP byte ceilings must be in 1..134217728" }
         require(captureBytes in 0..maxResponseBytes) { "captureBytes must be in 0..maxResponseBytes" }
         timeoutMillis(timeout)
         require(serverIndex >= 0 && maxChunkBytes in 1..65536 && maxStreamItemBytes in 1..Json.MAX_BYTES)

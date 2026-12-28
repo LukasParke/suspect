@@ -41,7 +41,7 @@ internal sealed class PartBag
 }
 internal static class PartsRuntime
 {
-    private const int MaxPart=1024*1024;
+    private const int MaxPart=JsonRuntime.DefaultBytes;
     internal static JsonElement Rules(JsonElement plan)=>plan.GetProperty("rules");
     internal static JsonElement Fields(JsonElement plan)=>plan.TryGetProperty("fields",out var fields)?fields:plan.GetProperty("parts");
     internal static JsonElement Part(JsonElement plan,string name)

@@ -71,7 +71,7 @@ static class Probe
         Codec(() => Codecs.EncodeWidgetInput(input), CodecErrorKind.InvalidJson);
         input.Name = "x"; input.Extra["undefined"] = default;
         Codec(() => Codecs.EncodeWidgetInput(input), CodecErrorKind.Conversion);
-        input.Extra.Clear(); input.Extra["large"] = Json("\"" + new string('x', 1_000_001) + "\"");
+        input.Extra.Clear(); input.Extra["large"] = Json("\"" + new string('x', 128 * 1024 * 1024 + 1) + "\"");
         Codec(() => Codecs.EncodeWidgetInput(input), CodecErrorKind.ResourceLimit);
         var node = new WidgetNode { Label = "root" }; node.Child = node;
         Codec(() => Codecs.EncodeWidgetNode(node), CodecErrorKind.Conversion);

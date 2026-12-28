@@ -19,15 +19,15 @@ pub(super) fn check(
     if program.limits.max_depth > 128
         || program.limits.max_number_bytes > 4096
         || program.nodes.len() > 65_536
-        || program.limits.max_evaluation_steps > 1_000_000
-        || program.limits.max_equality_steps > 1_000_000
+        || program.limits.max_evaluation_steps > crate::limits::WORK
+        || program.limits.max_equality_steps > crate::limits::WORK
         || program.limits.max_errors > i32::MAX as usize
     {
         return Err(vec![diagnostic(
             contract,
             fallback,
             "csharp-validation-resource-policy",
-            "C# requires schema depth <=128, numeric operands <=4096 bytes, <=65536 program nodes and <=1000000 evaluation/equality steps",
+            "C# requires schema depth <=128, numeric operands <=4096 bytes, <=65536 program nodes and <=134217728 evaluation/equality steps",
         )]);
     }
     // Exhaustive matching makes a new portable opcode an integration error,

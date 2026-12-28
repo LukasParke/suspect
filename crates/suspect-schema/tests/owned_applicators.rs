@@ -114,7 +114,7 @@ fn base_program_keeps_frozen_v1_bytes_under_both_entrypoints() {
     assert_eq!(bytes, serde_json::to_string(&new.program()).unwrap());
     let document = serde_json::to_string(&contract.entry().to_string()).unwrap();
     let expected = format!(
-        r#"{{"version":"suspect.validation.experimental.v1","profile":"oas31-jsonschema202012-static-subset","roots":[{{"source":{{"document":{document},"pointer":"/components/schemas/Root"}},"target":0}}],"nodes":[{{"source":{{"document":{document},"pointer":"/components/schemas/Root"}},"checks":[{{"source":{{"document":{document},"pointer":"/components/schemas/Root/minimum"}},"op":"bound","value":"0","maximum":false,"exclusive":false}},{{"source":{{"document":{document},"pointer":"/components/schemas/Root/type"}},"op":"type","types":["integer"]}}]}}],"limits":{{"maxDepth":512,"maxErrors":100,"maxNumberBytes":4096,"maxEqualitySteps":100000,"maxEvaluationSteps":100000}}}}"#
+        r#"{{"version":"suspect.validation.experimental.v1","profile":"oas31-jsonschema202012-static-subset","roots":[{{"source":{{"document":{document},"pointer":"/components/schemas/Root"}},"target":0}}],"nodes":[{{"source":{{"document":{document},"pointer":"/components/schemas/Root"}},"checks":[{{"source":{{"document":{document},"pointer":"/components/schemas/Root/minimum"}},"op":"bound","value":"0","maximum":false,"exclusive":false}},{{"source":{{"document":{document},"pointer":"/components/schemas/Root/type"}},"op":"type","types":["integer"]}}]}}],"limits":{{"maxDepth":512,"maxErrors":100,"maxNumberBytes":4096,"maxEqualitySteps":134217728,"maxEvaluationSteps":134217728}}}}"#
     );
     assert_eq!(bytes, expected);
     new.program().check().unwrap();

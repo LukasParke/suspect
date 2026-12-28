@@ -146,8 +146,8 @@ so caller timeout schedulers can remain responsive. Cleanup errors cannot replac
 a primary resource failure or cancellation. `Client.close()` closes an injected
 AutoCloseable transport; Kotlin `use` preserves primary exceptions.
 
-Defaults: 4 MiB JSON/body/request-URL ceilings, depth 128, 4096 numeric-token bytes,
-100000 JSON/model/schema/equality/numeric visits, 16 MiB conversion/assertion text
+Defaults: 32 MiB JSON/body/request-URL ceilings, depth 128, 4096 numeric-token bytes,
+134217728 JSON/model/schema/equality/numeric visits, 128 MiB conversion/assertion text
 budgets, 1 MiB stream items, 64 KiB transport chunks, 8192 preview bytes and
 32 KiB / 128 header fields or values. Request part codecs share their conversion
 and validation budget; response items have independent bounded codec sessions.

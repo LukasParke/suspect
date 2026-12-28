@@ -135,10 +135,10 @@ impl Default for HttpConfig {
     fn default() -> Self {
         Self {
             codecs: CodecConfig::default(),
-            max_response_bytes: 8 * 1024 * 1024,
-            max_request_bytes: 8 * 1024 * 1024,
-            max_part_bytes: 1024 * 1024,
-            max_stream_item_bytes: 64 * 1024,
+            max_response_bytes: crate::limits::BODY_BYTES,
+            max_request_bytes: crate::limits::BODY_BYTES,
+            max_part_bytes: crate::limits::BODY_BYTES,
+            max_stream_item_bytes: crate::limits::STREAM_ITEM_BYTES,
             max_stream_buffer_bytes: 128 * 1024,
             max_stream_items: 100_000,
             profile: HttpProfile::StrictJson,

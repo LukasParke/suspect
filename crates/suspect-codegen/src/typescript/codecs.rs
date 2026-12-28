@@ -39,7 +39,7 @@ impl Default for CodecConfig {
         Self {
             validation: Config::default(),
             max_conversion_depth: 256,
-            max_conversion_steps: 100_000,
+            max_conversion_steps: crate::limits::WORK,
             max_integer_digits: 4096,
             dialect: crate::schema_view::DialectPolicy::default(),
         }

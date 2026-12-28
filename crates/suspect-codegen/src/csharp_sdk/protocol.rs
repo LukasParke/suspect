@@ -181,9 +181,9 @@ pub fn capabilities() -> p::Capabilities {
         ],
     )
     .with_limits(p::ByteLimits::new(
-        8 * 1024 * 1024,
-        1024 * 1024,
-        1024 * 1024,
+        crate::limits::BODY_BYTES as u64,
+        crate::limits::BODY_BYTES as u64,
+        crate::limits::STREAM_ITEM_BYTES as u64,
     ))
 }
 pub(super) fn plan(

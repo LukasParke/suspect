@@ -11,7 +11,9 @@ import java.util.*;
 public final class JsonRuntime {
     private JsonRuntime() {}
     /** Hard input/output allocation ceiling. */
-    public static final int MAX_BYTES = 8 * 1024 * 1024;
+    public static final int MAX_BYTES = 128 * 1024 * 1024;
+    /** Input and output bytes unless the caller chooses otherwise. */
+    public static final int DEFAULT_BYTES = 32 * 1024 * 1024;
     // Generated metadata is loaded once under a separate finite budget.
     static final int MAX_PROGRAM_BYTES = 32 * 1024 * 1024;
     /** Hard native recursion ceiling, independent of the schema graph. */
@@ -35,7 +37,7 @@ public final class JsonRuntime {
                 throw new IllegalArgumentException("invalid JSON resource limits");
         }
         /** Default bounded JSON policy. @return immutable limits */
-        public static Limits defaults() { return new Limits(MAX_BYTES, MAX_BYTES, MAX_DEPTH, MAX_NUMBER_BYTES, 32L * 1024 * 1024); }
+        public static Limits defaults() { return new Limits(DEFAULT_BYTES, DEFAULT_BYTES, MAX_DEPTH, MAX_NUMBER_BYTES, 128L * 1024 * 1024); }
         /** Change the input ceiling. @param value bytes @return new policy */
         public Limits withInputBytes(int value) { return new Limits(value, maxOutputBytes, maxDepth, maxNumberBytes, maxWork); }
         /** Change the output ceiling. @param value bytes @return new policy */

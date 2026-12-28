@@ -441,13 +441,13 @@ labeled. Source prose is inert in PHP comments/literals and escaped in HTML.
 
 | Policy | Default |
 | --- | ---: |
-| Request URL / body | 8 MiB each |
-| Response body | 8 MiB |
+| Request URL / body | 32 MiB each |
+| Response body | 32 MiB |
 | Aggregate headers | 64 KiB |
 | Failure body capture | 16 KiB, lowerable to zero |
 | JSON/native conversion depth | 128 |
-| JSON/native conversion node visits | 100,000 |
-| Native conversion bytes | 32 MiB |
+| JSON/native conversion node visits | 128 Mi |
+| Native conversion bytes | 128 MiB |
 | JSON numeric token | 65,536 bytes |
 | Schema numeric operands | OwnedProgram policy (4,096 bytes by default) |
 | Schema visits, equality, numeric work | Shared finite OwnedProgram-derived policy |

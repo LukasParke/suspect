@@ -75,7 +75,7 @@ public final class HttpRuntime implements AutoCloseable {
             private final Map<String,Credential> credentials=new LinkedHashMap<>();
             private final RequestOptions.Builder choices=RequestOptions.builder();
             private Duration timeout=Duration.ofSeconds(30);
-            private int maxResponseBytes=MAX_BYTES,maxRequestBytes=MAX_BYTES,maxCaptureBytes=4096,maxUrlBytes=65536,maxHeaderBytes=65536,maxStreamBufferBytes=1024*1024;
+            private int maxResponseBytes=DEFAULT_BYTES,maxRequestBytes=DEFAULT_BYTES,maxCaptureBytes=4096,maxUrlBytes=65536,maxHeaderBytes=65536,maxStreamBufferBytes=1024*1024;
             private HttpClient httpClient;
             private ModelCodec.Limits codecLimits=ModelCodec.Limits.defaults();
             private String userAgent, applicationId;

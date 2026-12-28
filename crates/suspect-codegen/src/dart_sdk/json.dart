@@ -120,9 +120,9 @@ final class JsonInteger extends JsonNumber {
 /// Finite resource ceilings for one parser/writer invocation.
 final class JsonLimits {
   const JsonLimits({
-    this.maxBytes = 8 * 1024 * 1024,
+    this.maxBytes = 32 * 1024 * 1024,
     this.maxDepth = 128,
-    this.maxSteps = 32 * 1024 * 1024,
+    this.maxSteps = 128 * 1024 * 1024,
     this.maxNumberBytes = 4096,
   });
   final int maxBytes;

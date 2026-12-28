@@ -469,10 +469,10 @@ state while retaining standard TLS verification. Native testing found that
 use an independently bounded HTTP/1.1 socket path, with standard TLS, exact tokens,
 strict framing, interim/chunked handling and cancellation before response headers.
 
-Defaults: request/response/part limits 8 MiB, raw capture/headers 64 KiB, stream
+Defaults: request/response/part limits 32 MiB, raw capture/headers 64 KiB, stream
 item 1 MiB and incoming stream chunk buffer 2 MiB. Native parts cap physical count
 at 16,384 before assembly. JSON/conversion depth is 128 and their work ceilings are
-32 Mi visits/string units. Owned evaluation/equality defaults are 100,000 visits,
+128 Mi visits/string units. Owned evaluation/equality defaults are 128 Mi visits,
 4,096 numeric-token bytes and 100 findings. Client byte limits may only decrease;
 capture must fit response. The default whole-exchange deadline is 30 seconds,
 with positive overrides up to one day.

@@ -125,9 +125,9 @@ fn check_limits(program: &OwnedProgram) -> Result<(), String> {
             limits.max_evaluation_steps,
         ]
         .iter()
-        .any(|n| *n > 100_000)
+        .any(|n| *n > crate::limits::WORK)
     {
-        return Err("Kotlin validation requires at most 16384 nodes, depth 128, 4096 numeric bytes and 100000 visits/findings per budget".into());
+        return Err("Kotlin validation requires at most 16384 nodes, depth 128, 4096 numeric bytes and 134217728 visits/findings per budget".into());
     }
     // An exhaustive match keeps newly added shared opcodes behind a compiler
     // change, instead of letting an unknown instruction silently succeed.

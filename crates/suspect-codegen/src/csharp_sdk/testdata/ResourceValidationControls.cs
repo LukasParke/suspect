@@ -78,7 +78,7 @@ internal static class ResourceValidationControls
         Bad("unknown-instruction",p=>Dynamic(p)["op"]="fetchSchema");
         Bad("unreferenced-resource",p=>{var resource=Resources(p)[0]!.DeepClone();resource!["source"]=new JsonObject{["document"]="urn:unused",["pointer"]=""};resource["kind"]="document";resource["declarationSource"]=null;resource["canonicalUri"]="urn:unused";resource["baseUri"]="urn:unused";resource["aliases"]=new JsonArray("urn:unused");resource["dynamicAnchors"]=new JsonArray();Resources(p).Add(resource);});
         Bad("native-depth-ceiling",p=>p["limits"]!["maxDepth"]=129);
-        Bad("native-work-ceiling",p=>p["limits"]!["maxEvaluationSteps"]=1000001);
+        Bad("native-work-ceiling",p=>p["limits"]!["maxEvaluationSteps"]=134217729);
         Bad("duplicate-selected-root",p=>p["roots"]!.AsArray().Add(p["roots"]![0]!.DeepClone()));
         Bad("unknown-root-target",p=>p["roots"]![0]!["target"]=999999);
         Bad("empty-type-operand",p=>Nodes(p).SelectMany(n=>n!["checks"]!.AsArray()).First(n=>(string?)n!["op"]=="type")!["types"]=new JsonArray());
