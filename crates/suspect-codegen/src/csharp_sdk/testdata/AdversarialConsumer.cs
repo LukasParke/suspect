@@ -69,13 +69,9 @@ static class Probe
         status = 200;
         await client.OptionalBodyAsync(new OptionalBodyInput { Body = "value" });
         Check(sent.SequenceEqual(new[] { "absent", "null", "\"value\"" }), "No body, null body and string body remain distinct");
-        using var archive = ZipFile.OpenRead(args[0]);
         // Reference docs are split into pages (docs/index.html plus
-        // docs/symbols/*.html); prose must stay inert on every page.
-        var html = string.Concat(archive.Entries
-            .Where(e => e.FullName.StartsWith("docs/", StringComparison.Ordinal) && e.FullName.EndsWith(".html", StringComparison.Ordinal))
-            .OrderBy(e => e.FullName, StringComparer.Ordinal)
-            .Select(e => { using var reader = new StreamReader(e.Open()); return reader.ReadToEnd(); }));
+        // docs/symbols/*.html) next to the project; prose must stay inert on every page.
+        var html = string.Concat(Directory.GetFiles("../csharp/docs","*.html",SearchOption.AllDirectories).OrderBy(file=>file,StringComparer.Ordinal).Select(file=>File.ReadAllText(file)));
         Check(html.Contains("&lt;script&gt;alert(1)&lt;/script&gt;") && !html.Contains("<script>"), "Source prose remains inert in native documentation");
         Console.WriteLine($"ADVERSARIAL PASS: {_checks} checks; {RuntimeInformation.FrameworkDescription}; installed assembly {typeof(Client).Assembly.Location}");
     }

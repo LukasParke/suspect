@@ -158,12 +158,11 @@ fn native(source: &Path, operation_ids: &[&str]) {
         &root,
     );
     let installed = consumer.join("node_modules").join(PACKAGE);
-    assert_eq!(
-        std::fs::read_to_string(installed.join("examples.json")).unwrap(),
-        content(&ts, "typescript/examples.json")
-    );
+    assert!(installed.join("dist/source/index.js").is_file());
+    // The examples stay in the repository, which the package names.
+    assert!(!installed.join("dist/examples").exists());
     let executed = checked(
-        Command::new(&node).arg(installed.join("dist/examples/validated.js")),
+        Command::new(&node).arg(package.join("dist/examples/validated.js")),
         &root,
     );
     assert_eq!(
@@ -203,10 +202,7 @@ fn native(source: &Path, operation_ids: &[&str]) {
         &root,
     );
     let installed = vendor.join(format!("{PACKAGE}-0.0.0"));
-    assert_eq!(
-        std::fs::read_to_string(installed.join("examples.json")).unwrap(),
-        content(&rs, "rust/examples.json")
-    );
+    assert!(!installed.join("examples.json").exists());
     let executed = checked(
         cargo(
             suspect_codegen::toolchain::nested_cargo()

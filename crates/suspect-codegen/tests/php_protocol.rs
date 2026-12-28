@@ -597,12 +597,12 @@ fn package_contract(
         "consumer-install",
     );
     let package = installed.join("vendor/fixture/php-protocol");
-    for file in &emitted {
-        assert_eq!(
-            fs::read(package.join(file.path.strip_prefix("php/").unwrap())).unwrap(),
-            file.content.as_bytes()
-        );
-    }
+    crate::installed::assert_installed(
+        &package,
+        "php/",
+        &emitted,
+        crate::installed::not_in_archive,
+    );
     command(
         php_command()
             .arg(phpstan_phar())

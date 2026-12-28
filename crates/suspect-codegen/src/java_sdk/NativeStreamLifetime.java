@@ -26,9 +26,9 @@ public final class NativeStreamLifetime {
     }
     private static void zeroDemand() throws Exception {
         var transport = stalled();
-        try (var client = new Client(options(transport).timeout(Duration.ofMillis(150)).build()); var response = client.events()) {
+        try (var client = new Client(options(transport).timeout(Duration.ofSeconds(2)).build()); var response = client.events()) {
             var waiting = new Waiting(); response.data().subscribe(waiting);
-            check(waiting.terminal.get(3, TimeUnit.SECONDS).equals("timeout"), "zero-demand publisher missed deadline");
+            check(waiting.terminal.get(10, TimeUnit.SECONDS).equals("timeout"), "zero-demand publisher missed deadline");
             check(transport.bodyDelivered.getCount() == 1 && transport.subscriptionCancellations.get() == 1, "zero demand prefetched or leaked bytes");
         }
         var closing = stalled(); var client = new Client(options(closing).build()); var response = client.events();

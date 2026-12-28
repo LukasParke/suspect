@@ -95,7 +95,7 @@ pub(super) fn render(plan: &SdkPlan) -> String {
             }
         }
     }
-    out.push_str("/// <summary>Source-selected Task operations. Default transport has no cookies, redirects, proxy discovery or retries.</summary>\npublic sealed class Client : IDisposable\n{\n    private readonly Credentials _credentials;\n    private readonly HttpRuntime _runtime;\n    /// <summary>Create a client; an injected HttpClient stays caller-owned.</summary>\n    public Client(Credentials credentials, ClientOptions? options = null, HttpClient? httpClient = null)\n    { _credentials = credentials ?? throw new SdkException(SdkErrorKind.RequestRepresentation); _runtime = new HttpRuntime(options, httpClient); }\n    /// <summary>Create an anonymous client. Auth-required calls still require explicit credentials.</summary>\n    public Client() : this(new Credentials()) { }\n    /// <summary>Cancel calls and release the owned transport.</summary>\n    public void Dispose() => _runtime.Dispose();\n    /// <summary>Source-backed method/server information, keyed by allocated method name.</summary>\n    public static IReadOnlyDictionary<string, OperationInfo> Operations { get; } = new global::System.Collections.ObjectModel.ReadOnlyDictionary<string, OperationInfo>(new Dictionary<string, OperationInfo>\n    {\n");
+    out.push_str("/// <summary>Source-selected Task operations. Default transport has no cookies, redirects or proxy discovery.</summary>\npublic sealed class Client : IDisposable\n{\n    private readonly Credentials _credentials;\n    private readonly HttpRuntime _runtime;\n    /// <summary>Create a client; an injected HttpClient stays caller-owned.</summary>\n    public Client(Credentials credentials, ClientOptions? options = null, HttpClient? httpClient = null)\n    { _credentials = credentials ?? throw new SdkException(SdkErrorKind.RequestRepresentation); _runtime = new HttpRuntime(options, httpClient); }\n    /// <summary>Create an anonymous client. Auth-required calls still require explicit credentials.</summary>\n    public Client() : this(new Credentials()) { }\n    /// <summary>Cancel calls and release the owned transport.</summary>\n    public void Dispose() => _runtime.Dispose();\n    /// <summary>Source-backed method/server information, keyed by allocated method name.</summary>\n    public static IReadOnlyDictionary<string, OperationInfo> Operations { get; } = new global::System.Collections.ObjectModel.ReadOnlyDictionary<string, OperationInfo>(new Dictionary<string, OperationInfo>\n    {\n");
     for (i, op) in plan.operations.iter().enumerate() {
         out.push_str(&format!(
             "        [{}] = new OperationInfo({i}),\n",
@@ -143,7 +143,7 @@ pub(super) fn render(plan: &SdkPlan) -> String {
         }
         out.push_str("                default: throw new UnexpectedResponseException(raw);\n            }\n        }, _credentials.Get);\n    }\n");
         if op.has_no_input_overload() {
-            out.push_str(&format!("    /// <summary>Call with optional inputs absent.</summary>\n    public Task<{}> {}(CancellationToken cancellationToken = default) => {}(new {}(), cancellationToken: cancellationToken);\n",op.result_type,op.method_name,op.method_name,op.input_type));
+            out.push_str(&format!("    /// <summary>Call with optional inputs absent.</summary>\n    public Task<{}> {}(CancellationToken cancellationToken) => {}(new {}(), cancellationToken: cancellationToken);\n",op.result_type,op.method_name,op.method_name,op.input_type));
         }
     }
     out.push_str(&super::pagination::client_methods(plan));
@@ -714,8 +714,7 @@ fn parts_codecs(plan: &SdkPlan, out: &mut String, parts: &PlannedParts) {
 
 /// Whether a call can leave its input out: the source requires none of it.
 pub(super) fn input_is_optional(op: &PlannedOperation) -> bool {
-    op.parameters.iter().all(|parameter| !parameter.required)
-        && !op.body.as_ref().is_some_and(|body| body.required)
+    op.has_no_input_overload()
 }
 /// The declaration of a method's `input` parameter.
 pub(super) fn input_parameter(op: &PlannedOperation) -> String {

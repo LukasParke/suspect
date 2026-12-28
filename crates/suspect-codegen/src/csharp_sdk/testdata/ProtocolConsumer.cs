@@ -87,7 +87,7 @@ static class Probe
         var uploadText=Encoding.Latin1.GetString(uploaded.Body);Check(uploadText.Contains("name=\"file\"; filename=\"x.bin\"")&&uploadText.Contains("Content-Type: image/png")&&uploadText.Contains("X-Part-Id: part-1")&&uploaded.Body.AsSpan().IndexOf(new byte[]{0,255,42})>=0,"Multipart exact bytes, disposition and typed headers");
         Check(uploadText.Split("name=\"files\"").Length==3&&uploaded.Body.AsSpan().IndexOf(new byte[]{1,255})>=0&&uploaded.Body.AsSpan().IndexOf(new byte[]{2,255})>=0,"Repeated byte parts and order");
         await client.UploadAsync(uploadInput,new RequestOptions{ContentType="multipart/form-data; boundary=explicit-fixture"});Check(server.Requests.Last().Headers["Content-Type"].Contains("boundary=explicit-fixture")&&Encoding.ASCII.GetString(server.Requests.Last().Body).StartsWith("--explicit-fixture\r\n"),"Explicit multipart boundary parameter is preserved");
-        count=server.Requests.Count;uploadInput.Body.File.Value=new byte[1024*1024+1];await Failure(()=>client.UploadAsync(uploadInput),SdkErrorKind.ResourceLimit);Check(server.Requests.Count==count,"Part ceiling before transport");
+        count=server.Requests.Count;uploadInput.Body.File.Value=new byte[32*1024*1024+1];await Failure(()=>client.UploadAsync(uploadInput),SdkErrorKind.ResourceLimit);Check(server.Requests.Count==count,"Part ceiling before transport");
         uploadInput.Body.File.Value=new byte[]{0};uploadInput.Body.Files.Value.Add(uploadInput.Body.Files.Value[0]);await Failure(()=>client.UploadAsync(uploadInput),SdkErrorKind.RequestValidation);Check(server.Requests.Count==count,"Repeated part structural cardinality before transport");
         var downloaded=await client.DownloadPartsAsync();Check(downloaded.Data.File.Value.SequenceEqual(new byte[]{0,255,42})&&downloaded.Data.File.Headers.XPartId=="part-1","Typed binary multipart response");
         await using(var events=await client.EventsAsync())
@@ -98,9 +98,9 @@ static class Probe
         {
             string Read(string path){using var reader=new StreamReader(archive.GetEntry(path)!.Open());return reader.ReadToEnd();}
             var xml=XDocument.Parse(Read("lib/net8.0/Protocol.Csharp.xml")).Descendants("member").Select(v=>(string)v.Attribute("name")!).ToHashSet();
-            using var reference=JsonDocument.Parse(Read("docs/reference.json"));var html=string.Concat(archive.Entries.Where(e=>e.FullName.StartsWith("docs/",StringComparison.Ordinal)&&e.FullName.EndsWith(".html",StringComparison.Ordinal)).OrderBy(e=>e.FullName,StringComparer.Ordinal).Select(e=>Read(e.FullName)));
+            using var reference=JsonDocument.Parse(File.ReadAllText("../csharp/docs/reference.json"));var html=string.Concat(Directory.GetFiles("../csharp/docs","*.html",SearchOption.AllDirectories).OrderBy(file=>file,StringComparer.Ordinal).Select(file=>File.ReadAllText(file)));
             foreach(var symbol in reference.RootElement.GetProperty("symbols").EnumerateArray()){Check(xml.Contains(symbol.GetProperty("xmlId").GetString()!),"Actual native XML symbol "+symbol.GetProperty("xmlId"));Check(html.Contains("id=\""+symbol.GetProperty("id").GetString()+"\""),"Browsable native reference anchor");}
-            Check(archive.GetEntry("examples/native-fixtures.json") is not null,"Explicit byte fixture provenance");
+            Check(File.Exists("../csharp/examples/native-fixtures.json"),"Explicit byte fixture provenance");
         }
         Console.WriteLine($"EXPANDED CSHARP PASS: {checks} checks; {RuntimeInformation.FrameworkDescription}; actual loopback requests {server.Requests.Count}");
     }

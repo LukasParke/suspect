@@ -52,19 +52,19 @@ final class QueryExpansionTests: XCTestCase {
         }
         let after = try Usage.read()
         let growth = max(0, after.peakBytes - before.peakBytes)
-        print("SWIFT_REVIEW_QUERY peak_growth_bytes=\(growth) cpu_seconds=\(after.cpuSeconds - before.cpuSeconds) expanded_key_bytes=\(values.count * key.utf8.count) ceiling=8388608")
+        print("SWIFT_REVIEW_QUERY peak_growth_bytes=\(growth) cpu_seconds=\(after.cpuSeconds - before.cpuSeconds) expanded_key_bytes=\(values.count * key.utf8.count) ceiling=33554432")
         // The old eager map retained ~39 MiB of repeated keys alone. This
-        // permits 3x the 8-MiB ceiling for allocator/native-conversion overhead
-        // while rejecting that expansion, without a timing-based assertion.
+        // permits allocator/native-conversion overhead while rejecting that
+        // expansion, without a timing-based assertion.
         XCTAssertLessThan(growth, 24 * 1024 * 1024, "query expansion allocated before its resource guard")
         let callsAfterLimit = await recording.calls()
         XCTAssertEqual(callsAfterLimit, 1, "oversized input reached the transport")
 
         // This array fits alone; the earlier parameter consumes its remaining
-        // budget. It must fail before constructing the ~8-MiB second parameter.
+        // budget. It must fail before constructing the ~32-MiB second parameter.
         let sharedBefore = try Usage.read()
         do {
-            _ = try await client.expand(ExpandInput(lead: .value(String(repeating: "x", count: 32_768)), value: .value(Array(repeating: "v", count: 2040)), id: "x"))
+            _ = try await client.expand(ExpandInput(lead: .value(String(repeating: "x", count: 32_768)), value: .value(Array(repeating: "v", count: 8180)), id: "x"))
             XCTFail("query budget restarted at a parameter boundary")
         } catch let error as SDKError {
             XCTAssertEqual(error.kind, .requestRepresentation)
@@ -78,9 +78,9 @@ final class QueryExpansionTests: XCTestCase {
         XCTAssertEqual(callsAfterSharedLimit, 1)
 
         // Comma-joined values must also be sized before percent expansion.
-        // This valid ~3-MiB JSON array would expand to ~9 MiB of URI text.
+        // This valid ~12-MiB JSON array would expand to ~36 MiB of URI text.
         do {
-            let spaces = String(repeating: " ", count: 1_048_576)
+            let spaces = String(repeating: " ", count: 4_194_304)
             _ = try await client.expand(ExpandInput(labels: .value([spaces, spaces, spaces]), id: "x"))
             XCTFail("comma-joined percent expansion escaped the byte ceiling")
         } catch let error as SDKError {

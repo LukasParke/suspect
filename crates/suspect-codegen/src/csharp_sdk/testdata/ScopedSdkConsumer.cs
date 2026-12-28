@@ -194,7 +194,7 @@ internal static class Probe
         {
             string Read(string path) { using var reader = new StreamReader(package.GetEntry(path)!.Open()); return reader.ReadToEnd(); }
             var xml = XDocument.Parse(Read("lib/net8.0/Scoped.Csharp.xml")).Descendants("member").Select(m => (string)m.Attribute("name")!).ToHashSet();
-            using var reference = JsonDocument.Parse(Read("docs/reference.json")); var html = string.Concat(package.Entries.Where(e=>e.FullName.StartsWith("docs/",StringComparison.Ordinal)&&e.FullName.EndsWith(".html",StringComparison.Ordinal)).OrderBy(e=>e.FullName,StringComparer.Ordinal).Select(e=>Read(e.FullName)));
+            using var reference = JsonDocument.Parse(File.ReadAllText("../csharp/docs/reference.json")); var html = string.Concat(Directory.GetFiles("../csharp/docs","*.html",SearchOption.AllDirectories).OrderBy(file=>file,StringComparer.Ordinal).Select(file=>File.ReadAllText(file)));
             Check(reference.RootElement.GetProperty("validation").GetProperty("profile").GetString() == "oas31-jsonschema202012-static-applicators", "Rendered reference records executable profile");
             foreach (var symbol in reference.RootElement.GetProperty("symbols").EnumerateArray())
             {
@@ -202,7 +202,7 @@ internal static class Probe
                 Check(html.Contains("id=\"" + symbol.GetProperty("id").GetString() + "\"", StringComparison.Ordinal), "Rendered source/native symbol anchor");
             }
             Check(Read("README.md").Contains("## Scoped source validation", StringComparison.Ordinal) && html.Contains("Checked JSON-value carrier", StringComparison.Ordinal), "Native guide explains source codec obligations");
-            using var examples = JsonDocument.Parse(Read("examples/examples.json"));
+            using var examples = JsonDocument.Parse(File.ReadAllText("../csharp/examples/examples.json"));
             Check(examples.RootElement.GetProperty("diagnostics").GetArrayLength() == 0, "All required source-bound example recipes are available");
             Check(examples.RootElement.GetProperty("operations").GetArrayLength() == 8, "Every actual v2 SDK operation has source examples");
         }

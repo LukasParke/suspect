@@ -202,16 +202,8 @@ fn package(plan: &ruby_sdk::SdkPlan, label: &str) -> PathBuf {
         "gem-install",
     );
     let installed = dir.join("installed/gems/ruby-schema-v3-gate-0.1.0");
-    for file in ruby_sdk::emit_sdk(plan, &p).unwrap() {
-        let relative = file.path.strip_prefix("ruby/").unwrap();
-        if !relative.ends_with(".gemspec") {
-            assert_eq!(
-                std::fs::read(installed.join(relative)).unwrap(),
-                file.content.as_bytes(),
-                "installed artifact differs: {relative}"
-            );
-        }
-    }
+    let files = ruby_sdk::emit_sdk(plan, &p).unwrap();
+    crate::installed::assert_installed(&installed, "ruby/", &files, crate::installed::not_in_gem);
     std::fs::write(dir.join("production-assets.json"),serde_json::to_vec_pretty(&ruby_sdk::source_assets().iter().map(|(name,bytes)|json!({"path":name,"sha256":format!("{:x}",Sha256::digest(bytes))})).collect::<Vec<_>>()).unwrap()).unwrap();
     eprintln!("Ruby v3 native package: {}", dir.display());
     dir
