@@ -68,6 +68,7 @@ type JSONError struct {
 	Message string
 }
 
+func (e *JSONError) reason() string { return e.Error() }
 func (e *JSONError) Error() string {
 	if e.Offset < 0 {
 		return fmt.Sprintf("json %s: %s", e.Kind, e.Message)

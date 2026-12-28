@@ -14,7 +14,18 @@ pub enum CodecError {
     Conversion(ValidationFinding),
 }
 impl std::fmt::Display for CodecError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "{self:?}") }
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let finding = match self {
+            Self::Json(error) => return error.fmt(f),
+            Self::Invalid(findings) => match findings.first() {
+                Some(finding) => finding,
+                None => return f.write_str("the value does not match its schema"),
+            },
+            Self::EvaluationFailure(finding) | Self::Conversion(finding) => finding,
+        };
+        if !finding.instance_path.is_empty() { write!(f, "{}: ", finding.instance_path)?; }
+        f.write_str(&finding.message)
+    }
 }
 impl std::error::Error for CodecError {}
 impl From<crate::JsonError> for CodecError { fn from(e: crate::JsonError) -> Self { Self::Json(e) } }

@@ -69,7 +69,7 @@ function checkedURL(value: string, loopbackOnly = false): string {
     const url = new URL(value);
     if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.hostname === '' || url.username !== '' || url.password !== '' || url.hash !== '' || url.search !== '') throw new TypeError('server URL requires HTTP(S), a host, and no userinfo/query/fragment');
     if (/:0*$/.test(parsed.authority ?? '')) throw new TypeError('server URL requires a valid port');
-    if (loopbackOnly && url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) throw new TypeError('plain HTTP servers must be loopback');
+    if (loopbackOnly && url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) throw new TypeError('plain HTTP needs allowInsecureHttp: true, because credentials would travel unencrypted');
     if (parsed.path.split('/').some(segment => segment === '.' || segment === '..')) throw new TypeError('server path contains a literal dot segment');
     // Use URL only for HTTP authority validation. Its repaired path spelling
     // must not replace the strict document-base result.
@@ -118,6 +118,11 @@ function attachment(requirement: CredentialRequirement, value: unknown, operatio
     return { location: 'header', name: 'Authorization', value: authorization.authorization };
 }
 
+/** The credentials that would do: `token`, or `key` and `secret`. */
+function needs(alternatives: readonly { readonly requirements: readonly CredentialRequirement[] }[]): string {
+    return alternatives.map(alternative => alternative.requirements.map(requirement => `\`${requirement.name}\``).join(' and ')).join(', or ');
+}
+
 export async function credentials(descriptor: OperationDescriptor<unknown>, client: ClientOptions<object>, call: CallOptions, control: Control,
     headers: Headers, query: string[], cookies: string[], effectiveServerURL: string): Promise<void> {
     const security = descriptor.wire.security;
@@ -130,7 +135,7 @@ export async function credentials(descriptor: OperationDescriptor<unknown>, clie
     catch (error) { throw new RuntimeError('request-validation', 'auth must have own data credentials', descriptor.source, security.source.source, error); }
     const alternatives = security.alternatives;
     const selected = call.securityAlternative ?? alternatives.findIndex(alternative => alternative.requirements.every(requirement => Object.hasOwn(auth, requirement.name)));
-    if (!Number.isSafeInteger(selected) || selected < 0 || selected >= alternatives.length) throw new RuntimeError('request-validation', 'no complete declared security alternative is available', descriptor.source, security.source.source);
+    if (!Number.isSafeInteger(selected) || selected < 0 || selected >= alternatives.length) throw new RuntimeError('request-validation', call.securityAlternative === undefined ? `no credentials: pass ${needs(alternatives)} in the client's auth option` : 'securityAlternative is not one that this operation declares', descriptor.source, security.source.source);
     for (const requirement of alternatives[selected]!.requirements) {
         const source = requirement.scheme.terminal.source;
         try {

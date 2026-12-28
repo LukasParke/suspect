@@ -3,7 +3,6 @@ package sdk
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -140,6 +139,20 @@ func httpCookieValue(value string) bool {
 	}
 	return true
 }
+
+// httpNeeds names the credentials that would do: "token", or "key and secret".
+func httpNeeds(op httpOperation) string {
+	choices := make([]string, len(op.Security))
+	for i, alternative := range op.Security {
+		names := make([]string, len(alternative.Requirements))
+		for j, requirement := range alternative.Requirements {
+			names[j] = requirement.Name
+		}
+		choices[i] = strings.Join(names, " and ")
+	}
+	return strings.Join(choices, ", or ")
+}
+
 func (c *Client) authorize(ctx context.Context, op httpOperation, r *http.Request, serverURL string) error {
 	if len(op.Security) == 0 {
 		return nil
@@ -148,7 +161,7 @@ func (c *Client) authorize(ctx context.Context, op httpOperation, r *http.Reques
 	if c.options.SecurityAlternative != nil {
 		selected = *c.options.SecurityAlternative
 		if selected >= len(op.Security) {
-			return httpError("request-validation", op, op.Source, errors.New("unknown security alternative"))
+			return httpError("request-validation", op, op.Source, httpText("unknown security alternative"))
 		}
 	} else {
 		for index, a := range op.Security {
@@ -172,17 +185,17 @@ func (c *Client) authorize(ctx context.Context, op httpOperation, r *http.Reques
 		if len(op.Security) > 0 && len(op.Security[0].Requirements) > 0 {
 			at = op.Security[0].Requirements[0].Scheme.Definition
 		}
-		return httpError("request-validation", op, at, errors.New("no complete security alternative supplied"))
+		return httpError("request-validation", op, at, httpText("no credentials: the operation needs "+httpNeeds(op)))
 	}
 	attachHeader := func(name, value string) error {
 		if len(name) > op.MaxRequest || len(value) > op.MaxRequest {
 			return httpProblem("resource-limit")
 		}
 		if !httpToken(name) || !httpHeaderValue(value) {
-			return errors.New("invalid credential header")
+			return httpText("invalid credential header")
 		}
 		if len(httpHeaderValues(r.Header, name)) != 0 {
-			return errors.New("conflicting credential attachment")
+			return httpText("conflicting credential attachment")
 		}
 		r.Header.Set(name, value)
 		return nil
@@ -192,7 +205,7 @@ func (c *Client) authorize(ctx context.Context, op httpOperation, r *http.Reques
 		failure := func(err error) error { return httpError("request-validation", op, at, err) }
 		value, ok := c.credentials.values[required.Name]
 		if !ok {
-			return failure(errors.New("missing credential"))
+			return failure(httpText("missing credential"))
 		}
 		if len(value.value) > op.MaxRequest || len(value.user) > op.MaxRequest || len(value.password) > op.MaxRequest {
 			return httpError("resource-limit", op, at, nil)
@@ -200,14 +213,14 @@ func (c *Client) authorize(ctx context.Context, op httpOperation, r *http.Reques
 		switch required.Kind {
 		case "bearer":
 			if value.kind != "bearer" || !validBearer(value.value) {
-				return failure(errors.New("invalid bearer credential"))
+				return failure(httpText("invalid bearer credential"))
 			}
 			if err := attachHeader("Authorization", "Bearer "+value.value); err != nil {
 				return failure(err)
 			}
 		case "basic":
 			if value.kind != "basic" || strings.Contains(value.user, ":") || !httpHeaderValue(value.user) || !httpHeaderValue(value.password) || strings.IndexFunc(value.user, unicode.IsControl) >= 0 || strings.IndexFunc(value.password, unicode.IsControl) >= 0 {
-				return failure(errors.New("invalid basic credential"))
+				return failure(httpText("invalid basic credential"))
 			}
 			if len(value.user)+len(value.password) > op.MaxRequest {
 				return httpError("resource-limit", op, at, nil)
@@ -217,7 +230,7 @@ func (c *Client) authorize(ctx context.Context, op httpOperation, r *http.Reques
 			}
 		case "api-key":
 			if value.kind != "api-key" || value.value == "" || !httpHeaderValue(value.value) {
-				return failure(errors.New("invalid API key"))
+				return failure(httpText("invalid API key"))
 			}
 			switch required.Location {
 			case "header":
@@ -230,11 +243,11 @@ func (c *Client) authorize(ctx context.Context, op httpOperation, r *http.Reques
 					return failure(err)
 				}
 				if query.Has(required.WireName) {
-					return failure(errors.New("conflicting query credential"))
+					return failure(httpText("conflicting query credential"))
 				}
 				for _, p := range op.Parameters {
 					if p.Location == "querystring" {
-						return failure(errors.New("query credential conflicts with complete querystring parameter"))
+						return failure(httpText("query credential conflicts with complete querystring parameter"))
 					}
 				}
 				name, err := httpPercent(required.WireName, "uri", op.MaxRequest)
@@ -252,7 +265,7 @@ func (c *Client) authorize(ctx context.Context, op httpOperation, r *http.Reques
 			case "cookie":
 				for _, existing := range r.Cookies() {
 					if existing.Name == required.WireName {
-						return failure(errors.New("conflicting cookie credential"))
+						return failure(httpText("conflicting cookie credential"))
 					}
 				}
 				// API key cookie attachment uses percent-escaped cookie data, without
@@ -273,7 +286,7 @@ func (c *Client) authorize(ctx context.Context, op httpOperation, r *http.Reques
 			}
 		case "oauth2", "openid-connect":
 			if value.kind != "authorization" {
-				return failure(errors.New("caller authorization required"))
+				return failure(httpText("caller authorization required"))
 			}
 			authorization := value.authorization
 			if value.hook != nil {
@@ -287,13 +300,13 @@ func (c *Client) authorize(ctx context.Context, op httpOperation, r *http.Reques
 				return httpError("resource-limit", op, at, nil)
 			}
 			if !httpToken(authorization.Scheme) || authorization.Value == "" || !httpHeaderValue(authorization.Value) {
-				return failure(errors.New("invalid caller authorization"))
+				return failure(httpText("invalid caller authorization"))
 			}
 			if err := attachHeader("Authorization", authorization.Scheme+" "+authorization.Value); err != nil {
 				return failure(err)
 			}
 		default:
-			return failure(errors.New("unsupported credential attachment"))
+			return failure(httpText("unsupported credential attachment"))
 		}
 	}
 	return nil

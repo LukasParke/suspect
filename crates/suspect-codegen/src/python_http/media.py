@@ -109,16 +109,17 @@ def response(operation: Mapping[str, Any], status: int, content_types: Sequence[
         elif kind == 'default':
             choices.append((1, index, candidate))
     if not choices:
-        raise SdkError('unexpected-response', source, code='http-undeclared-status')
+        raise SdkError('unexpected-response', source, status=status, code='http-undeclared-status')
     _, index, selected = max(choices, key=lambda choice: choice[0])
     if forbidden(operation['method'], status) or not selected['media']:
         return index, None, None
     if len(content_types) != 1:
-        raise SdkError('unexpected-response', source, code='http-content-type-required')
+        raise SdkError('unexpected-response', source, status=status, code='http-content-type-required', detail='it needs exactly one Content-Type')
     try:
         media_index, media = select(selected['media'], content_types[0], source)
     except SdkError as error:
-        raise SdkError('unexpected-response', source, code=error.code, cause=error) from None
+        raise SdkError('unexpected-response', source, status=status, code=error.code, cause=error,
+                       detail=f'content type {content_types[0][:100]!r}') from None
     return index, media_index, media
 
 

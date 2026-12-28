@@ -2,7 +2,6 @@ package sdk
 
 import (
 	"bufio"
-	"errors"
 	"io"
 	"reflect"
 	"strings"
@@ -293,7 +292,7 @@ func httpSSEUTF8(data []byte) string {
 func httpEncodeStream(m httpMediaPlan, value any, limit int) ([]byte, error) {
 	items := reflect.ValueOf(value)
 	if items.Kind() != reflect.Slice {
-		return nil, errors.New("finite stream request requires a typed item slice")
+		return nil, httpText("finite stream request requires a typed item slice")
 	}
 	buffer := &httpBuffer{limit: limit}
 	for i := 0; i < items.Len(); i++ {
@@ -310,12 +309,12 @@ func httpEncodeStream(m httpMediaPlan, value any, limit int) ([]byte, error) {
 		} else {
 			event, ok := v.(map[string]Value)
 			if !ok {
-				return nil, errors.New("SSE item requires an event envelope")
+				return nil, httpText("SSE item requires an event envelope")
 			}
 			frame := &httpBuffer{limit: m.MaxItemBytes}
 			for name := range event {
 				if name != "data" && name != "event" && name != "id" && name != "retry" {
-					return nil, errors.New("SSE unknown fields cannot round trip")
+					return nil, httpText("SSE unknown fields cannot round trip")
 				}
 			}
 			for _, name := range []string{"event", "id", "retry", "data"} {
@@ -328,16 +327,16 @@ func httpEncodeStream(m httpMediaPlan, value any, limit int) ([]byte, error) {
 					return nil, e
 				}
 				if name == "retry" && !httpDigits(text) {
-					return nil, errors.New("SSE retry requires nonnegative decimal digits")
+					return nil, httpText("SSE retry requires nonnegative decimal digits")
 				}
 				if name == "id" && strings.ContainsRune(text, 0) {
-					return nil, errors.New("SSE id must not contain NUL")
+					return nil, httpText("SSE id must not contain NUL")
 				}
 				if name != "data" && strings.ContainsAny(text, "\r\n") {
-					return nil, errors.New("SSE field contains a framing delimiter")
+					return nil, httpText("SSE field contains a framing delimiter")
 				}
 				if strings.Contains(text, "\r") {
-					return nil, errors.New("SSE data CR requires an API-defined representation")
+					return nil, httpText("SSE data CR requires an API-defined representation")
 				}
 				for _, line := range strings.Split(text, "\n") {
 					if _, e = frame.Write([]byte(name + ": " + line + "\n")); e != nil {
@@ -346,7 +345,7 @@ func httpEncodeStream(m httpMediaPlan, value any, limit int) ([]byte, error) {
 				}
 			}
 			if _, exists := event["data"]; !exists {
-				return nil, errors.New("SSE request item requires data to dispatch")
+				return nil, httpText("SSE request item requires data to dispatch")
 			}
 			if _, err = frame.Write([]byte("\n")); err != nil {
 				return nil, err

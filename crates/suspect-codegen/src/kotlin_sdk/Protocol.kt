@@ -277,7 +277,7 @@ internal suspend fun protocolAuth(op:JsonObject, values:Map<String,ProtocolCrede
     val alternatives=security.array("alternatives").map{it as JsonObject}
     fun key(c:JsonObject)=protocolAddress(c.obj("scheme").obj(__CREDENTIAL_IDENTITY__).obj("source"))
     val index=selected?:alternatives.indexOfFirst{a->a.array("requirements").all{values.containsKey(key(it as JsonObject))}}
-    if(index !in alternatives.indices)throw SdkException(FailureKind.AUTHENTICATION,"no complete source security alternative is available")
+    if(index !in alternatives.indices)throw SdkException(FailureKind.AUTHENTICATION,"no credentials: the operation needs "+alternatives.joinToString(", or "){a->a.array("requirements").joinToString(" and "){(it as JsonObject).text("name")}})
     for(item in alternatives[index].array("requirements")) {
         val requirement=item as JsonObject;val credential=values[key(requirement)]?:throw SdkException(FailureKind.AUTHENTICATION,"security alternative is incomplete")
         val hook=requirement.obj("credential");val name=requirement.text("name")

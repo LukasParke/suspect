@@ -79,7 +79,7 @@ def body_media(op: Operation, body: object, content_type: str | Unset) -> tuple[
     declaration = op.wire['body']
     if isinstance(body, Unset):
         if declaration is not None and declaration['required']:
-            raise SdkError('request-validation', op.source, code='http-required-body')
+            raise SdkError('request-validation', op.source, code='http-required-body', detail='body is required')
         return None
     if declaration is None:
         raise SdkError('request-validation', op.source, code='http-undeclared-body')
@@ -178,7 +178,7 @@ def parameters(op: Operation, arguments: Mapping[str, object]) -> list[tuple[str
         at = location(descriptor['source'])
         if isinstance(value, Unset):
             if descriptor['required']:
-                raise SdkError('request-validation', at, code='http-required-parameter')
+                raise SdkError('request-validation', at, code='http-required-parameter', detail=f"{binding['member']} is required")
             continue
         wire = registry.codec(descriptor['codec']).encode_value(value)
         content = descriptor.get('content_media')
@@ -222,8 +222,9 @@ class RawResponse:
         self.media_index: int | None = None
         self.media: dict[str, Any] | None = None
 
-    def failure(self, kind: str, cause: BaseException | None = None, *, code: str | None = None, truncated: bool = False) -> SdkError:
-        return SdkError(kind, self.operation.source, status=self.status, headers=self.headers, capture=bytes(self.capture), truncated=truncated or self.total > len(self.capture), cause=cause, code=code)
+    def failure(self, kind: str, cause: BaseException | None = None, *, code: str | None = None, truncated: bool = False,
+                detail: str | None = None) -> SdkError:
+        return SdkError(kind, self.operation.source, status=self.status, headers=self.headers, capture=bytes(self.capture), truncated=truncated or self.total > len(self.capture), cause=cause, code=code, detail=detail)
 
     def chunk(self, value: bytes) -> bytes:
         if type(value) is not bytes:
@@ -232,7 +233,7 @@ class RawResponse:
         self.capture.extend(value[:min(available, max(0, self.maximum - self.total + 1))])
         self.total += len(value)
         if self.total > self.maximum:
-            raise self.failure('resource-limit', truncated=True)
+            raise self.failure('resource-limit', truncated=True, detail=f'the response is longer than {self.maximum} bytes')
         return value
 
     def select(self) -> None:

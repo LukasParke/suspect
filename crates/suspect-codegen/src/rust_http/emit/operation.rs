@@ -127,9 +127,10 @@ pub(super) fn emit(plan: &HttpPlan, op: &PlannedOperation, crate_name: &str) -> 
     if errors.is_empty() {
         code.push_str("let _=f;match *self{} ");
     } else {
+        let label = format!("{} {}", op.wire.method().as_str(), op.wire.path());
         code.push_str("match self{");
         for v in errors {
-            code.push_str(&format!("Self::{}(response)=>write!(f,\"declared API response HTTP {{}}\",response.status),",v.name));
+            code.push_str(&format!("Self::{}(response)=>write!(f,\"{{}}: the server answered with HTTP {{}}\",{label:?},response.status),",v.name));
         }
         code.push('}');
     }

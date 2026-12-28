@@ -5,9 +5,14 @@ namespace __NAMESPACE__;
 
 require_once __DIR__ . '/Transport.php';
 
-/** Classified failures with bounded response evidence and stable source identity. */
+/**
+ * Classified failures with bounded response evidence and stable source identity.
+ * The message names the operation, the place and the reason. It never holds a
+ * value that was sent or received.
+ */
 class SdkError extends \RuntimeException
 {
+    private readonly string $what;
     public function __construct(
         public readonly string $kind,
         string $message,
@@ -15,17 +20,38 @@ class SdkError extends \RuntimeException
         ?\Throwable $previous = null,
         public readonly ?string $operationId = null,
         public readonly ?string $source = null,
-    ) { parent::__construct($message, 0, $previous); }
+    ) {
+        $this->what = $message;
+        $status = $response === null ? '' : ' (HTTP ' . $response->status . ')';
+        $text = $source === null ? $message : self::operation($source) . ': ' . $message . $status . self::reason($previous);
+        parent::__construct($text, 0, $previous);
+    }
+
+    /** The operation as people know it: `GET /pets/{petId}` for `#/paths/~1pets~1{petId}/get`. @internal */
+    public static function operation(string $source): string
+    {
+        $parts = explode('/', substr((string) strstr($source, '#'), 1));
+        if (count($parts) < 4 || $parts[1] !== 'paths') { return $source; }
+        return strtoupper($parts[count($parts) - 1]) . ' ' . str_replace(['~1', '~0'], ['/', '~'], $parts[2]);
+    }
+    private static function reason(?\Throwable $cause): string
+    {
+        for (; $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof ValidationError) { return ': ' . ($cause->instancePath === '' ? '' : $cause->instancePath . ': ') . $cause->detail; }
+            if ($cause instanceof JsonError) { return ': ' . $cause->getMessage(); }
+        }
+        return '';
+    }
 
     /** Preserve the original cause without including it in default error formatting. @internal */
     public function at(string $operationId, string $source): self
     {
-        return new self($this->kind, $this->getMessage(), $this->response, $this, $operationId, $source);
+        return new self($this->kind, $this->what, $this->response, $this, $operationId, $source);
     }
     /** @internal */
     public function withCapture(?ResponseCapture $capture): self
     {
-        return new self($this->kind, $this->getMessage(), $this->response ?? $capture, $this, $this->operationId, $this->source);
+        return new self($this->kind, $this->what, $this->response ?? $capture, $this, $this->operationId, $this->source);
     }
     public function __toString(): string { return static::class . '[' . JsonError::display($this->kind) . ']: ' . JsonError::display($this->getMessage()); }
 }
@@ -37,7 +63,7 @@ abstract class ApiError extends \RuntimeException
     public function __construct(public readonly string $operationId, public readonly string $source, public readonly HttpResponse|StreamResponse $response)
     {
         $this->status = $response->status;
-        parent::__construct('declared API status ' . $response->status . ' for ' . JsonError::display($operationId));
+        parent::__construct(SdkError::operation($source) . ': the server answered with HTTP ' . $response->status);
     }
     public function __toString(): string { return static::class . ': ' . $this->getMessage(); }
 }
@@ -355,7 +381,7 @@ final class Wire
         $secure = $scheme === 'https';
         $loopback = $scheme === 'http' && in_array(strtolower($parts['host']), ['127.0.0.1', '[::1]', 'localhost'], true);
         if (!$secure && $scheme !== 'http') { throw new SdkError('configuration', 'server must be HTTP or HTTPS'); }
-        if (!$secure && !$loopback && $loopbackOnly) { throw new SdkError('configuration', 'a plain HTTP server override must target loopback unless allowInsecureHttp is set'); }
+        if (!$secure && !$loopback && $loopbackOnly) { throw new SdkError('configuration', 'plain HTTP to another machine needs allowInsecureHttp'); }
         return $parts;
     }
     public static function headerField(string $name, string $value): void

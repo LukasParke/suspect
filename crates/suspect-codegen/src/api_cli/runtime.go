@@ -256,5 +256,10 @@ func transportFailure(target string, err error) error {
 	case errors.Is(err, context.Canceled):
 		return failuref(nil, "%s was canceled", target)
 	}
+	// The SDK's message starts with the operation, which target already names.
+	operation, _, _ := strings.Cut(target, " (")
+	if reason, ok := strings.CutPrefix(err.Error(), operation+": "); ok {
+		return failuref(nil, "%s: %s", target, reason)
+	}
 	return failuref(err, "%s failed", target)
 }

@@ -9,12 +9,13 @@ require_once __DIR__ . '/ValidationResources.php';
 /** Completed invalidity and incomplete evaluation are distinct exception kinds. */
 class ValidationError extends \RuntimeException
 {
+    public readonly string $detail;
     public function __construct(
         public readonly string $kind,
         public readonly string $source,
         public readonly string $instancePath,
         string $message,
-    ) { parent::__construct($kind . ' at ' . JsonError::display($source) . ' ' . JsonError::display($instancePath) . ': ' . JsonError::display($message)); }
+    ) { $this->detail = $message; parent::__construct($kind . ' at ' . JsonError::display($source) . ' ' . JsonError::display($instancePath) . ': ' . JsonError::display($message)); }
 }
 
 /** Parse immutable program literals on first use, preserving unvisited-operand semantics. @internal */

@@ -7,11 +7,32 @@ export const sourceKey = (source: ValidationSource): string => JSON.stringify([s
 const sdkErrors = new WeakMap<object, string>();
 const apiErrors = new WeakMap<object, string>();
 
+/** The operation as people know it: `GET /pets/{petId}` for `/paths/~1pets~1{petId}/get`. */
+function operationName(source: ValidationSource): string {
+    const [, path, method] = /^\/paths\/([^/]+)\/(?:additionalOperations\/)?([^/]+)$/.exec(source.pointer) ?? [];
+    return path === undefined || method === undefined ? source.pointer
+        : `${method.toUpperCase()} ${path.replace(/~1/g, '/').replace(/~0/g, '~')}`;
+}
+/** The reason below a failure. It names places and rules, and never a value that was sent or received. */
+function reason(cause: unknown): string {
+    if (cause instanceof ModelCodecError) {
+        const at = cause.instancePath === undefined || cause.instancePath === '' ? '' : `${cause.instancePath}: `;
+        return `: ${at}${cause.message}`;
+    }
+    if (cause instanceof JsonCodecError) return `: ${cause.message}${cause.offset === undefined ? '' : ` at character ${cause.offset}`}`;
+    // Fetch only says "fetch failed", and its other texts can hold the URL. The system's error code is plain.
+    for (let error = cause, depth = 0; typeof error === 'object' && error !== null && depth < 4; error = (error as { cause?: unknown }).cause, depth += 1) {
+        const code = (error as { code?: unknown }).code;
+        if (typeof code === 'string' && /^[A-Z][A-Z0-9_]{2,63}$/.test(code)) return `: ${code}`;
+    }
+    return '';
+}
+
 export class RuntimeError<K extends SdkFailureKind = SdkFailureKind> extends Error implements SdkError {
     override readonly name: string = 'SdkError';
     constructor(readonly kind: K, message: string, readonly operationSource: ValidationSource,
         readonly source: ValidationSource | undefined, cause?: unknown) {
-        super(message, cause === undefined ? undefined : { cause });
+        super(`${operationName(operationSource)}: ${message}${reason(cause)}`, cause === undefined ? undefined : { cause });
         sdkErrors.set(this, sourceKey(operationSource));
     }
 }
@@ -19,9 +40,17 @@ export class ApiError extends Error {
     override readonly name = 'ApiError'; readonly kind = 'api-error' as const;
     constructor(readonly operationSource: ValidationSource, readonly responseSource: ValidationSource,
         readonly response: ApiResponse<unknown, number, string | null, object, object>) {
-        super(`operation returned declared API error ${response.status}${response.contentType === null ? '' : ` ${response.contentType}`}`);
+        super(`${operationName(operationSource)}: the server answered with HTTP ${response.status}`);
         apiErrors.set(this, sourceKey(operationSource));
     }
+}
+
+/** The inputs the caller may have meant, or else all of them. */
+export function inputHint(name: string, members: readonly string[]): string {
+    const wanted = name.toLowerCase();
+    const similar = members.filter(member => member.toLowerCase().includes(wanted) || wanted.includes(member.toLowerCase()));
+    if (similar.length > 0) return `did you mean ${similar.slice(0, 3).join(' or ')}?`;
+    return members.length === 0 ? 'it takes no input' : `it takes ${members.slice(0, 20).join(', ')}${members.length > 20 ? ' and others' : ''}`;
 }
 
 /** Accepts only failures created by this runtime; shape lookalikes do not match. */
@@ -42,7 +71,7 @@ export function codecFor(descriptor: OperationDescriptor<unknown>, codec: CodecR
 export function requestFailure(error: unknown, operation: ValidationSource, source: ValidationSource, subject: string): RuntimeError {
     if (isSdkError(error)) return error as RuntimeError;
     if (error instanceof ModelCodecError) {
-        if (error.kind === 'invalid') return new RuntimeError('request-validation', `${subject} violates its schema`, operation, error.source ?? source, error);
+        if (error.kind === 'invalid') return new RuntimeError('request-validation', `the ${subject} does not match the API description`, operation, error.source ?? source, error);
         if (error.kind === 'limit' || error.kind === 'evaluation') return new RuntimeError('resource-limit', `${subject} exceeded its validation budget`, operation, error.source ?? source, error);
     }
     if (error instanceof JsonCodecError && error.kind === 'limit') return new RuntimeError('resource-limit', `${subject} exceeded its JSON budget`, operation, source, error);
@@ -54,7 +83,7 @@ export function responseFailure(error: unknown, operation: ValidationSource, sou
         return new RuntimeError('resource-limit', 'response validation exceeded its budget', operation,
             error instanceof ModelCodecError ? error.source ?? source : source, error);
     }
-    return new RuntimeError('response-decoding', 'response did not satisfy its declared representation and schema', operation,
+    return new RuntimeError('response-decoding', 'the response does not match the API description', operation,
         error instanceof ModelCodecError ? error.source ?? source : source, error);
 }
 export function encodeJson(value: unknown, descriptor: OperationDescriptor<unknown>, codec: CodecRef | null, source: ValidationSource, maximum: number): string {

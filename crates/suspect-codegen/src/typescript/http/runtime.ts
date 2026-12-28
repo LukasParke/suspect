@@ -277,7 +277,7 @@ function requestURL<I>(descriptor: OperationDescriptor<I, unknown, unknown>, inp
         if (base.username !== '' || base.password !== '') throw new TypeError('server URL must not contain credentials');
         if (base.hash !== '' || base.search !== '' || /[?#]/.test(serverURL)) throw new TypeError('server URL must not contain a query or fragment');
         if (base.port === '0' || /^[^:]+:\/\/[^/]*:0*(?:\/|$)/.test(serverURL)) throw new TypeError('server URL requires a valid port');
-        if (loopbackOnly && base.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(base.hostname)) throw new TypeError('plain HTTP servers must be loopback');
+        if (loopbackOnly && base.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(base.hostname)) throw new TypeError('plain HTTP needs allowInsecureHttp: true, because credentials would travel unencrypted');
         const written = serverURL.replace(/^[^:]+:\/\/[^/]*/, '') || '/';
         if (written.split('/').some(segment => segment === '.' || segment === '..')) throw new TypeError('server path contains a literal dot segment');
         // Native URL/Fetch reinterpret encoded dot segments; refuse rather than send a rewritten path.
