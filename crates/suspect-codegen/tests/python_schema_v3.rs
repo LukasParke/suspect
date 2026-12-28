@@ -255,15 +255,21 @@ fn installed_python_v3_dynamic_operations_native_examples_types_and_sphinx() {
     .unwrap();
     let snippets = root.join("readme-snippets");
     fs::create_dir(&snippets).unwrap();
-    for (index, block) in files
+    let readme = &files
         .iter()
         .find(|file| file.path == "python/README.md")
         .unwrap()
-        .content
-        .split("```python\n")
-        .skip(1)
-        .enumerate()
-    {
+        .content;
+    // The README's program, and every block of the guide. The README's other
+    // blocks are lines of `examples/errors.py`.
+    let guide = &files
+        .iter()
+        .find(|file| file.path == "python/GUIDE.md")
+        .unwrap()
+        .content;
+    let blocks = readme.split("```python\n").skip(1).take(1);
+    let blocks = blocks.chain(guide.split("```python\n").skip(1));
+    for (index, block) in blocks.enumerate() {
         let code = block.split_once("\n```").unwrap().0.to_owned() + "\n";
         assert!(
             files

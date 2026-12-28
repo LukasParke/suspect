@@ -59,6 +59,16 @@ public struct APIResponse<Value: Sendable>: Sendable {
     }
 }
 
+/// An error response that the API description declares, of any operation. The
+/// operation's own error enum also holds the decoded body.
+public protocol APIError: LocalizedError, Sendable, CustomStringConvertible {
+    /// The HTTP status the server answered with.
+    var status: Int { get }
+}
+extension APIError {
+    public var errorDescription: String? { description }
+}
+
 /// SDK failures are separate from generated per-operation API error enums and
 /// native CancellationError. A description names the operation, the place and the
 /// reason, and never a credential or body bytes.

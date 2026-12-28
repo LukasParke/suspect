@@ -29,6 +29,29 @@ coverage across backends, see the
   file, or a remote resource at generation time. Values are resolved per client
   at construction in the generated package.
 
+## What a package tells its users
+
+Every language has the same README, in the same order, so that a person or a
+coding agent who knows one package can use the next:
+
+| Section | What it answers |
+| --- | --- |
+| Install, First request | A complete program that runs after you set two environment variables. The file it names is the same program. |
+| Client parameters, Credentials | What the client needs once, and which variables it reads. |
+| When a call fails | The error types, and code that reads the HTTP status of any failed call. |
+| How calls behave, Timeouts and retries | What is specific to the language, and what happens on a bad day. |
+| Find an operation, Reference | Where the rest is. |
+
+`API.md` has one line for each operation: the method that calls it, its HTTP
+method and path, its summary and the inputs it needs. Search it instead of the
+source. It is part of the published package where the registry allows that.
+
+The long explanations are in `GUIDE.md` (Python, Java, C#, Kotlin, Dart and PHP)
+or in the documentation that the README lists.
+
+The first request calls the simplest operation that shows what most calls need.
+To choose another one, set `x-speakeasy-usage-example: true` on it.
+
 ## The `sdk_defaults` configuration
 
 Pass `sdk_defaults` through `suspect gen sdk --defaults FILE` or as a top-level

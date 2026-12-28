@@ -183,6 +183,7 @@ fn native_rustdoc_documents_manifest_surface_with_inert_hostile_prose() {
         "src/operations/mod.rs",
         "src/operations/list_results.rs",
         "README.md",
+        "API.md",
     ] {
         let text = std::fs::read_to_string(package.join(document)).unwrap();
         assert!(

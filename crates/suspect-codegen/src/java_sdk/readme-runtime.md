@@ -58,16 +58,6 @@ caller-owned, while the SDK still enforces its own deadlines and cancellation.
 SDK-created transports disable redirect following, cookie persistence and
 environment proxy selection.
 
-### Timeouts and retries
-
-A call may take 30 seconds, with its retries and the whole body. `timeout` on the
-options or on `RequestOptions` replaces this.
-
-{{retries}}
-
-Java's own `HttpClient` may also open a new connection for a `GET` whose
-connection closed before any answer, whatever `maxRetries` says.
-
 `maxResponseBytes`, `maxRequestBytes`, `maxUrlBytes`, `maxHeaderBytes`,
 `maxStreamBufferBytes`, `maxCaptureBytes` and `codecLimits` make resource policies
 explicit. URL expansion is checked while

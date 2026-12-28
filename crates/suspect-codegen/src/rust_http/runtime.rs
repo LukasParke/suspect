@@ -190,6 +190,8 @@ fn resolve_user_agent(options: &ClientOptions) -> Option<String> {
     ))
 }
 
+/// The client. Clones share their transport's connections.
+#[derive(Clone)]
 pub struct Client<T> {
     transport: T,
     credentials: Credentials,

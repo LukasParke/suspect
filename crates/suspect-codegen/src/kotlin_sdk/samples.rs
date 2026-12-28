@@ -176,7 +176,7 @@ pub(super) fn plan(plan: &Plan) -> Result<Samples<'_>, Vec<HttpDiagnostic>> {
             .source()
     })
     .into_iter()
-    .find(|call| call.response.is_some())
+    .next()
     .and_then(|first| {
         result
             .calls
@@ -542,7 +542,7 @@ fn fixture_credentials(plan: &Plan) -> String {
 pub(super) fn quickstart<'a>(
     plan: &'a Plan,
     samples: &Samples<'_>,
-) -> Option<(&'a wire::OperationPlan, String)> {
+) -> Option<crate::first_request::Example<'a>> {
     use crate::first_request::{CredentialKind, SERVER, credentials, needs_server};
     let sample = &samples.calls[samples.first?];
     let op = &plan.operations[sample.operation];
@@ -627,14 +627,40 @@ pub(super) fn quickstart<'a>(
     } else {
         ""
     };
-    Some((
-        &op.wire,
+    let program = |object: &str, about: &str, body: &str| {
         format!(
-            "{flow}import kotlinx.coroutines.runBlocking\n\n/** The first request from the README. */\npublic object Quickstart {{\n    /** Create a client, call the API and print the answer. */\n    @JvmStatic\n    public fun main(args: Array<String>): Unit = runBlocking {{\n        Client{}{arguments}.use {{ client ->\n            {print}\n        }}\n    }}\n\n    /** Call the API. */\n    public {function} firstRequest(client: Client): {result} =\n        {}\n}}\n",
+            "{flow}import kotlinx.coroutines.runBlocking\n\n/** {about} */\npublic object {object} {{\n    /** Create a client, call the API and print the answer. */\n    @JvmStatic\n    public fun main(args: Array<String>): Unit = runBlocking {{\n        Client{}{arguments}.use {{ client ->\n{body}        }}\n    }}\n\n    /** Call the API. */\n    public {function} firstRequest(client: Client): {result} =\n        {}\n}}\n",
             if environment { ".fromEnv" } else { "" },
             sample.invocation.replace('\n', "\n        ")
+        )
+    };
+    // The program calls its own function, the snippet the client itself.
+    let failure = |print: &str| {
+        format!(
+            "try {{\n    {print}\n}} catch (error: ApiException) {{\n    System.err.println(\"HTTP ${{error.response.status}}\")\n}} catch (error: SdkException) {{\n    System.err.println(\"${{error.kind}}: ${{error.message}}\")\n}}\n"
+        )
+    };
+    let indented = failure(&print)
+        .lines()
+        .map(|line| format!("            {line}\n"))
+        .collect::<String>();
+    Some(crate::first_request::Example {
+        operation: &op.wire,
+        program: program(
+            "Quickstart",
+            "The first request from the README.",
+            &format!("            {print}\n"),
         ),
-    ))
+        failure_program: program(
+            "HandleErrors",
+            "The failures of a call, from the README.",
+            &indented,
+        ),
+        failure: failure(&print.replace(
+            "firstRequest(client)",
+            &sample.invocation.replace('\n', "\n    "),
+        )),
+    })
 }
 
 pub(super) fn quickstart_manifest(plan: &Plan, samples: &Samples<'_>) -> Option<Value> {

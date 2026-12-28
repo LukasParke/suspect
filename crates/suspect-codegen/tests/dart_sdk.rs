@@ -620,7 +620,11 @@ fn native_package(plan: &Plan, root: &Path) {
         "compile-quickstart",
     );
     let readme = std::fs::read_to_string(root.join("dart/README.md")).unwrap();
-    for (index, block) in readme.split("```dart\n").skip(1).enumerate() {
+    let guide = std::fs::read_to_string(root.join("dart/GUIDE.md")).unwrap();
+    // The README's program, and every block of the guide.
+    let blocks = readme.split("```dart\n").skip(1).take(1);
+    let blocks = blocks.chain(guide.split("```dart\n").skip(1));
+    for (index, block) in blocks.enumerate() {
         let block = block.split("```").next().unwrap();
         let source = if index == 0 && !block.contains("API_SERVER") {
             // The source has one server, so the first request goes there. Only
@@ -1712,9 +1716,9 @@ fn oas30_nullable_exclusive_bounds_and_reference_siblings_lower_to_native_models
         assert!(models.contains(declaration), "missing {declaration}");
     }
     assert!(!models.contains("Ignored Reference Object sibling"));
-    let readme = text("dart/README.md");
-    assert!(readme.contains("OpenAPI 3.0 Schema Objects are lowered"));
-    assert!(!readme.contains("diagnostics:\nOpenAPI 3.0,"));
+    let guide = text("dart/GUIDE.md");
+    assert!(guide.contains("OpenAPI 3.0 Schema Objects are lowered"));
+    assert!(!guide.contains("diagnostics:\nOpenAPI 3.0,"));
 }
 
 #[test]

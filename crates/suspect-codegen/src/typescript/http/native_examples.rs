@@ -42,14 +42,15 @@ impl FirstRequest {
     }
 
     /// A complete program: credentials and the server come from the
-    /// environment, and the answer is printed.
+    /// environment, and the answer is printed. Then the lines that also handle
+    /// failures, and the complete program around them.
     pub(crate) fn program(
         &self,
         package: &str,
         operation: &crate::http_protocol::OperationPlan,
         environment: Option<&crate::credential_env::CredentialEnvPlan>,
         parameters: &[&crate::http_protocol::ClientParameterPlan],
-    ) -> Option<String> {
+    ) -> Option<[String; 3]> {
         use crate::first_request::{CredentialKind, SERVER, credentials, needs_server};
         let input = self.input.as_deref()?;
         let argument = if input == "{}" && self.input_optional {
@@ -94,11 +95,24 @@ impl FirstRequest {
         } else {
             ""
         };
-        Some(format!(
-            "import {{ createClient{numbers} }} from {};\n\nconst client = createClient({options});\nconst response = await client.{}({argument});\nconsole.log(response.data);\n",
-            q(package),
+        let program = |names: &str, body: &str| {
+            format!(
+                "import {{ createClient{names} }} from {};\n\nconst client = createClient({options});\n{body}",
+                q(package)
+            )
+        };
+        let call = format!(
+            "const response = await client.{}({argument});",
             self.operation
-        ))
+        );
+        let failure = format!(
+            "try {{\n  {call}\n  console.log(response.data);\n}} catch (error) {{\n  if (operations.isApiError(error)) console.error(`HTTP ${{error.response.status}}`);\n  else if (operations.isSdkError(error)) console.error(`${{error.kind}}: ${{error.message}}`);\n  else throw error;\n}}\n"
+        );
+        Some([
+            program(numbers, &format!("{call}\nconsole.log(response.data);\n")),
+            format!("import {{ operations }} from {};\n\n{failure}", q(package)),
+            program(&format!("{numbers}, operations"), &failure),
+        ])
     }
 
     fn render(&self, imports: &str) -> String {

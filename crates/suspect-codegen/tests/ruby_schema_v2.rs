@@ -142,7 +142,7 @@ fn package(plan: &ruby_sdk::SdkPlan, label: &str) -> PathBuf {
     checked(
         ruby()
             .arg(ruby_home().join("bin/gem"))
-            .args(["install", "--local", "--no-document"])
+            .args(["install", "--local", "--no-user-install", "--no-document"])
             .arg(dir.join("ruby/ruby-schema-v2-gate-0.1.0.gem"))
             .env("GEM_HOME", dir.join("installed"))
             .env(

@@ -72,7 +72,7 @@ pub(super) fn example(plan: &SdkPlan) -> Option<NativeExample> {
         } else {
             format!("{}({})", op.input_type, args.join(", "))
         };
-        writeln!(callsite,"    auto result = client.{}({input});\n    if (!result) {{\n        std::visit([](const auto& error) {{\n            if constexpr (std::is_same_v<std::decay_t<decltype(error)>, SdkError>)\n                std::cerr << error.message << '\\n';\n            else std::cerr << \"API returned HTTP \" << error.response.status << '\\n';\n        }}, result.error());\n        return 1;\n    }}\n    std::visit([](const auto& response) {{ std::cout << response.response.status << '\\n'; }}, result.value());\n    return 0;\n}}",op.method_name).unwrap();
+        writeln!(callsite,"    auto result = client.{}({input});\n    if (!result) {{\n        std::cerr << describe(result.error()) << '\\n';\n        return 1;\n    }}\n    std::visit([](const auto& response) {{ std::cout << response.response.status << '\\n'; }}, result.value());\n    return 0;\n}}",op.method_name).unwrap();
         out.push_str(&callsite);
         writeln!(out,"\nint main(int argc, char** argv) {{\n    (void)argv; Credentials credentials;\n    {}\n    if (argc > 1) {{\n#if defined({}_HAS_CURL)\n        auto connected = Client::with_curl(std::move(credentials));\n        if (!connected) {{ std::cerr << connected.error().message; return 2; }}\n        return first_request(connected.value());\n#else\n        std::cerr << \"Build with SUSPECT_SDK_WITH_CURL for network execution\"; return 2;\n#endif\n    }}\n    ClientOptions fixture; fixture.server_url = \"https://fixture.invalid\";\n    Client client(std::make_shared<FixtureTransport>(), std::move(credentials), fixture);\n    return first_request(client);\n}}",credential.map(|c|format!("credentials.{} = argc > 1 ? argv[1] : \"example-fixture-token\";",c.field_name)).unwrap_or_default(),plan.config.name).unwrap();
         return Some(NativeExample {
@@ -156,7 +156,7 @@ fn arguments(
 
 /// The operation of the first request and a complete program that calls it with
 /// the bundled libcurl transport.
-pub(super) fn first_request(plan: &SdkPlan) -> Option<(&w::OperationPlan, String)> {
+pub(super) fn first_request(plan: &SdkPlan) -> Option<crate::first_request::Example<'_>> {
     use crate::first_request::{CredentialKind, SERVER, credentials, needs_server, ranked};
     let validator = validator(plan)?;
     let (op, arguments) = ranked(&plan.protocol, &plan.operations, |op| {
@@ -299,13 +299,28 @@ pub(super) fn first_request(plan: &SdkPlan) -> Option<(&w::OperationPlan, String
     } else {
         "#include <cstdlib>\n"
     };
-    Some((
-        &op.wire,
+    let call = format!("auto result = client.value().{}({input});", op.method_name);
+    let program = |body: &str| {
         format!(
-            "{standard}#include <iostream>\n#include <{}/sdk.hpp>\n\nint main() {{\n    using namespace {};\n{reads}{setup}    auto client = Client::{constructor}({options});\n    if (!client) {{\n        std::cerr << client.error().message << '\\n';\n        return 1;\n    }}\n    auto result = client.value().{}({input});\n    if (!result) {{\n        std::visit([](const auto& error) {{\n            if constexpr (std::is_same_v<std::decay_t<decltype(error)>, SdkError>)\n                std::cerr << error.message << '\\n';\n            else\n                std::cerr << \"HTTP \" << error.response.status << '\\n';\n        }}, result.error());\n        return 1;\n    }}\n{print}}}\n",
-            plan.config.name, plan.config.namespace, op.method_name
-        ),
-    ))
+            "{standard}#include <iostream>\n#include <{}/sdk.hpp>\n\nint main() {{\n    using namespace {};\n{reads}{setup}    auto client = Client::{constructor}({options});\n    if (!client) {{\n        std::cerr << client.error().message << '\\n';\n        return 1;\n    }}\n{body}{print}}}\n",
+            plan.config.name, plan.config.namespace
+        )
+    };
+    let failure = format!(
+        "{call}\nif (!result) {{\n    // The status is there when the server answered.\n    if (const auto status = http_status(result.error()))\n        std::cerr << \"HTTP \" << *status << '\\n';\n    else\n        std::cerr << describe(result.error()) << '\\n';\n    return 1;\n}}\n"
+    );
+    let indented = failure
+        .lines()
+        .map(|line| format!("    {line}\n"))
+        .collect::<String>();
+    Some(crate::first_request::Example {
+        operation: &op.wire,
+        program: program(&format!(
+            "    {call}\n    if (!result) {{\n        std::cerr << describe(result.error()) << '\\n';\n        return 1;\n    }}\n"
+        )),
+        failure,
+        failure_program: program(&indented),
+    })
 }
 
 // Use v2 roles to select real codec samples. In particular a RequestPart sample

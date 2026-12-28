@@ -53,6 +53,12 @@ export function inputHint(name: string, members: readonly string[]): string {
     return members.length === 0 ? 'it takes no input' : `it takes ${members.slice(0, 20).join(', ')}${members.length > 20 ? ' and others' : ''}`;
 }
 
+/** Whether a call failed with an error response that the API description declares, of any operation.
+ * `error.response.status` is the HTTP status. The guard of an operation, such as `isGetPetApiError`, also types the body. */
+export function isApiError(error: unknown): error is DeclaredApiError<unknown, number, string | null, object, object> {
+    return typeof error === 'object' && error !== null && apiErrors.has(error);
+}
+
 /** Accepts only failures created by this runtime; shape lookalikes do not match. */
 export function isSdkError(error: unknown, operationSource?: ValidationSource): error is SdkError {
     return typeof error === 'object' && error !== null && sdkErrors.has(error) &&

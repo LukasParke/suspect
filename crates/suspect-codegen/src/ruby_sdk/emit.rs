@@ -442,11 +442,13 @@ pub(super) fn package(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
         "examples/contract_examples.rb".into(),
         examples(plan, package),
     );
-    if let Some((_, s)) = quickstart(plan, package) {
-        add("examples/quickstart.rb".into(), s);
+    if let Some(example) = quickstart(plan, package) {
+        add("examples/quickstart.rb".into(), example.program);
+        add("examples/errors.rb".into(), example.failure_program);
     }
     add("source-map.json".into(), source_map(plan, package));
-    add("README.md".into(), guide(plan, package));
+    add("README.md".into(), readme(plan, package));
+    add("API.md".into(), index(plan, package));
     add("OPERATIONS.md".into(), operations(plan));
     add(
         "RUNTIME.md".into(),
@@ -458,7 +460,7 @@ pub(super) fn package(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
     add(
         format!("{}.gemspec", package.name),
         format!(
-            "# frozen_string_literal: true\nGem::Specification.new do |s|\n  s.name = {}\n  s.version = {}\n  s.summary = 'Native Ruby SDK with source-bound HTTP and exact codecs'\n  s.authors = ['SDK package maintainer']\n  s.required_ruby_version = '>= 3.3.12'\n  s.files = Dir['lib/**/*.rb', 'lib/**/*.json', 'sig/**/*.rbs', 'examples/**/*.rb'] + Dir['LICENSE*'] + ['README.md','OPERATIONS.md','RUNTIME.md']\n  s.require_paths = ['lib']\n  s.add_dependency 'net-http', '>= 0.4.1', '< 1.0'\n  s.add_dependency 'uri', '>= 0.13.3', '< 2.0'\n  s.add_dependency 'openssl', '>= 3.2', '< 5.0'\n  s.add_dependency 'timeout', '>= 0.4.1', '< 1.0'\n  s.add_dependency 'securerandom', '>= 0.3', '< 1.0'\nend\n",
+            "# frozen_string_literal: true\nGem::Specification.new do |s|\n  s.name = {}\n  s.version = {}\n  s.summary = 'Native Ruby SDK with source-bound HTTP and exact codecs'\n  s.authors = ['SDK package maintainer']\n  s.required_ruby_version = '>= 3.3.12'\n  s.files = Dir['lib/**/*.rb', 'lib/**/*.json', 'sig/**/*.rbs', 'examples/**/*.rb'] + Dir['LICENSE*'] + ['README.md','API.md','OPERATIONS.md','RUNTIME.md']\n  s.require_paths = ['lib']\n  s.add_dependency 'net-http', '>= 0.4.1', '< 1.0'\n  s.add_dependency 'uri', '>= 0.13.3', '< 2.0'\n  s.add_dependency 'openssl', '>= 3.2', '< 5.0'\n  s.add_dependency 'timeout', '>= 0.4.1', '< 1.0'\n  s.add_dependency 'securerandom', '>= 0.3', '< 1.0'\nend\n",
             q(&package.name),
             q(&package.version)
         ),
@@ -1403,7 +1405,7 @@ fn examples(plan: &SdkPlan, p: &PackageConfig) -> String {
 fn quickstart<'a>(
     plan: &'a SdkPlan,
     package: &PackageConfig,
-) -> Option<(&'a wire::OperationPlan, String)> {
+) -> Option<crate::first_request::Example<'a>> {
     use crate::first_request::{CredentialKind, SERVER, credentials, needs_server, ranked};
     let namespace = &package.namespace;
     let bindings = http_examples::bindings(plan.examples());
@@ -1461,13 +1463,25 @@ fn quickstart<'a>(
     } else {
         "puts response.status"
     };
-    Some((
-        &op.wire,
+    let program = |body: &str| {
         format!(
-            "require {}\n\n{namespace}::Client.open{options} do |client|\n  response = {call}\n  {answer}\nend\n",
+            "require {}\n\n{namespace}::Client.open{options} do |client|\n{body}end\n",
             q(&package.require_name)
-        ),
-    ))
+        )
+    };
+    let failure = format!(
+        "begin\n  response = {call}\n  {answer}\nrescue {namespace}::ApiError => error\n  warn \"HTTP #{{error.status}}\"\nrescue {namespace}::SdkError => error\n  warn \"#{{error.kind}}: #{{error.message}}\"\nend\n"
+    );
+    let indented = failure
+        .lines()
+        .map(|line| format!("  {line}\n"))
+        .collect::<String>();
+    Some(crate::first_request::Example {
+        operation: &op.wire,
+        program: program(&format!("  response = {call}\n  {answer}\n")),
+        failure_program: program(&indented),
+        failure,
+    })
 }
 
 /// The keyword arguments of the inputs that the source requires; `None` when one
@@ -1537,8 +1551,9 @@ fn required_arguments(
 fn source_map(plan: &SdkPlan, p: &PackageConfig) -> String {
     format!("{}\n",crate::shared_json::evidence(&json!({"version":"suspect.ruby-native-plan.v2","protocolVersion":plan.protocol().version(),"adapter":plan.protocol().capabilities(),"package":{"name":p.name,"require":p.require_name,"namespace":p.namespace},"models":plan.models().symbols().map(|s|json!({"source":src(&s.source),"schemaIndex":s.schema_index,"name":s.name,"typeName":s.type_name})).collect::<Vec<_>>(),"records":plan.records().iter().map(|r|json!({"source":src(&r.source),"name":r.name,"fields":r.fields.iter().map(|f|json!({"name":f.name,"wire":f.wire_name,"required":f.required,"type":native_type(plan,&f.value_type,true)})).collect::<Vec<_>>()})).collect::<Vec<_>>(),"operations":plan.operations().iter().map(|o|json!({"source":src(&o.source),"operationId":o.operation_id,"method":o.method_name,"body":o.body.as_ref().map(|b|b.media.iter().map(|m|json!({"media":m.wire.media_type().declared(),"type":native_type(plan,&m.value_type,true)})).collect::<Vec<_>>()),"responses":o.responses.iter().map(|r|json!({"status":r.status_key,"class":r.class_name,"errorClass":r.error_class,"type":response_type(plan,r)})).collect::<Vec<_>>()})).collect::<Vec<_>>()})))
 }
-fn guide(plan: &SdkPlan, p: &PackageConfig) -> String {
-    let mut out = crate::first_request::Opening {
+fn readme(plan: &SdkPlan, p: &PackageConfig) -> String {
+    let namespace = &p.namespace;
+    crate::first_request::Readme {
         package: &p.name,
         language: "Ruby",
         requires: "Ruby 3.3.12 or newer",
@@ -1550,79 +1565,59 @@ fn guide(plan: &SdkPlan, p: &PackageConfig) -> String {
         ),
         fence: "ruby",
         example: quickstart(plan, p),
-        file: Some("examples/quickstart.rb"),
+        files: [Some("examples/quickstart.rb"), Some("examples/errors.rb")],
+        client: "`Client.open` closes the connections when its block ends; `Client.new` leaves that to you.".into(),
         parameters: format!(
-            "client = {}::Client.new(\n  parameters: {}\n)",
-            p.namespace,
+            "client = {namespace}::Client.new(\n  parameters: {}\n)",
             super::client_parameters::literal(
-                &p.namespace,
+                namespace,
                 &wire::client_parameters::shown(plan.protocol())
             )
         ),
-    }
-    .render(plan.protocol(), plan.credential_env());
-    writeln!(
-        out,
-        "\
-`Client.open` closes the connections when its block ends; `Client.new` leaves that to you.
-
-## How calls behave
-
-- A response has `status`, `data`, `typed_headers` and `links`. A declared error response is raised as an error class of its own.
+        from_environment: "`Client.new`, like `Client.open`,",
+        credentials: "To pass credentials yourself, give `auth: { \"name\" => value }` to the client, with the name that the API description uses. HTTP Basic takes a `BasicCredential`; OAuth takes an `AuthorizationCredential` from `credential_provider:`.".into(),
+        errors: [
+            &format!("a `{namespace}::ApiError`"),
+            &format!("another `{namespace}::SdkError`"),
+        ],
+        behaviour: "\
+- A response has `status`, `data`, `typed_headers` and `links`. Each declared error response is an error class of its own below `ApiError`, with the same members.
 - Pass inputs as keyword arguments. Leave one out, or pass `UNSET`, to not send it. `nil` sends JSON null where the API allows it.
 - `server:` and `server_variables:` select a server from the API description. `server_url:` replaces it.
-- When an operation accepts several kinds of credentials, choose one with `security: index`. HTTP Basic takes a `BasicCredential`; OAuth takes an `AuthorizationCredential` from `credential_provider:`. The client doesn't fetch or refresh tokens.
+- When an operation accepts several kinds of credentials, choose one with `security: index`.
+- `cancellation:` takes a `CancellationToken` that cancels the call.
 - Files are `Bytes`, or `BytePart.new(bytes:, filename:, content_type:, headers:)` in a multipart body.
 - The `data` of an event stream is an `ItemStream`. `each` closes it when it's done; after `next`, call `close`.
-
-[RUNTIME.md](RUNTIME.md) covers values, failures, limits, transports and streams.
-
-## Reference
-
-- [OPERATIONS.md](OPERATIONS.md) lists every operation by tag
-- [EXAMPLES.md](EXAMPLES.md) has example values and where they come from
-- `yard doc` builds the full reference, and Steep uses the signatures with `library '{}'`
-",
-        p.name
-    )
-    .unwrap();
-    if let Some(env) = plan.credential_env() {
-        writeln!(out, "\n## Runtime environment credentials\n\nThis package has an explicit `credential_env` v1 policy. `{}::Client.new` and `{}::Client.open` snapshot the mapped variables at construction only when `auth:` is omitted. Import and generation do not read their values.\n", p.namespace, p.namespace).unwrap();
-        for binding in env.bindings() {
-            writeln!(
-                out,
-                "- Scheme <code>{}</code> reads variable <code>{}</code> ({:?}).",
-                esc(binding.name()),
-                esc(binding.variable()),
-                binding.kind()
-            )
-            .unwrap();
-        }
-        out.push_str("\nThe entire explicit `auth:` argument wins. Empty hashes and missing members are not supplemented; explicit `nil` keeps the existing `ArgumentError`. Missing, empty, invalid or unavailable environment values stay missing. Anonymous calls remain usable; a protected operation without its required credential raises a secret-free `RequestError` before transport. OR/AND and explicit `security:` selection keep their source rules. Changing the environment affects a new client, not one already created.\n");
-        if let Some(operation) = plan
-            .operations()
-            .iter()
-            .find(|operation| operation.operation_id == "getCurrentKey")
-            .or_else(|| {
-                plan.operations().iter().find(|operation| {
-                    operation.parameters.iter().all(|p| !p.required)
-                        && operation.body.as_ref().is_none_or(|b| !b.required)
-                })
-            })
-        {
-            let needed = wire::client_parameters::needed(plan.protocol(), &operation.wire);
-            let parameters = if needed.is_empty() {
-                String::new()
-            } else {
-                format!(
-                    "(parameters: {})",
-                    super::client_parameters::literal(&p.namespace, &needed)
-                )
-            };
-            writeln!(out, "\n```ruby\nrequire {}\n{}::Client.open{} do |client|\n  response = client.{}\n  puts response.status\nend\n```\n\nThe call uses the source-declared server when no override is supplied. Binding names and physical provenance are recorded in `lib/{}/credential-env.json`; credential values are never packaged.", q(&p.require_name), p.namespace, parameters, operation.method_name, p.require_name).unwrap();
-        }
+- Requests, responses and stream items have size limits. Client options can lower them."
+            .into(),
+        timeout: "A call may take 30 seconds, with its retries and the whole body or stream. `timeout:` on the client or on a call replaces this.".into(),
+        retries: plan.retries.guide("max_retries:"),
+        reference: format!("\
+- [RUNTIME.md](RUNTIME.md): values, failures, limits, transports and streams in detail
+- [OPERATIONS.md](OPERATIONS.md): every operation with its inputs and responses
+- [EXAMPLES.md](EXAMPLES.md): example values and where they come from
+- `yard doc` builds the full reference, and Steep uses the signatures with `library '{}'`", p.name),
     }
-    out
+    .render(plan.protocol(), plan.credential_env())
+}
+
+fn index(plan: &SdkPlan, p: &PackageConfig) -> String {
+    use crate::first_request::Call;
+    crate::first_request::index(
+        &p.name,
+        plan.operations().iter().map(|op| {
+            let parameters = op.parameters.iter().filter(|p| p.required);
+            let body = op.body.iter().filter(|body| body.required);
+            let call = Call {
+                name: op.method_name.clone(),
+                required: parameters
+                    .map(|p| p.keyword.clone())
+                    .chain(body.map(|_| "body".to_owned()))
+                    .collect(),
+            };
+            (&op.wire, call)
+        }),
+    )
 }
 
 /// The split operations reference: one section per spec tag, so no single

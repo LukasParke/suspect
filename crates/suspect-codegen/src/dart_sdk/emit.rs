@@ -243,64 +243,96 @@ pub(super) fn package(plan: &Plan) -> Vec<OutFile> {
             include_str!("io_exact.dart")
         ),
     );
-    let mut readme = crate::first_request::Opening {
+    let example = http_emit::quickstart(plan);
+    for (file, program) in example.iter().flat_map(|example| {
+        [
+            ("quickstart", &example.program),
+            ("errors", &example.failure_program),
+        ]
+    }) {
+        push(&format!("example/{file}.dart"), program.clone());
+    }
+    let readme = crate::first_request::Readme {
         package: name,
         language: "Dart",
         requires: "Dart 3.9.4 or newer",
         install: format!("```sh\ndart pub add {name}\n```"),
         fence: "dart",
-        example: http_emit::quickstart(plan),
-        file: Some("example/quickstart.dart"),
+        example,
+        files: [Some("example/quickstart.dart"), Some("example/errors.dart")],
+        client: format!("Use one client for many calls. The package has no dependencies. `{name}_io.dart` includes the transport for `dart:io`; import `{name}.dart` to bring your own, in a browser for example."),
         parameters: format!(
             "final client = Client(\n  transport: IoTransport(),\n  parameters: {},\n);",
             super::client_parameters::literal(
                 &crate::http_protocol::client_parameters::shown(&plan.protocol)
             )
         ),
+        from_environment: "`Client(transport: IoTransport())`",
+        credentials: "To pass credentials yourself, give `credentials: Credentials(...)` to `Client`; it has a field for each one that the API declares.".into(),
+        errors: ["an `ApiException`", "another `SdkException`"],
+        behaviour: "\
+- When an operation can succeed in only one way, `response.data` is the answer. Otherwise the result is a sealed class: use a `switch`.
+- Each declared error response is a class of its own below `ApiException`, with the decoded body in `data`.
+- An optional input is `Absent()` unless you pass `Present(value)`, and an absent one isn't sent.
+- `cancellation:` takes a `CancellationToken` that cancels the call.
+- `ServerSelection` chooses a server from the API description; `Client(server: ...)` replaces it.
+- An event stream is a `Stream`: listening to it makes the call, and cancelling the subscription closes the connection.
+- `dart:async` also has a `TimeoutException`; hide one of the two if you import both.
+- Requests, responses and stream items have size limits. Client options can lower them."
+            .into(),
+        timeout: "A call may take 30 seconds, with its retries and the whole body or stream. Set `timeout` on the client or on a call to change that; at most one day.".into(),
+        retries: plan.retries.guide("maxRetries"),
+        reference: "\
+- [GUIDE.md](GUIDE.md): values, credentials, servers, forms, streams and limits in detail
+- `dart doc` builds the full reference, and pub.dev shows it"
+            .into(),
     }
     .render(&plan.protocol, plan.credential_env());
-    readme.push_str(&format!(
-        "\
-The package has no dependencies. `{name}_io.dart` includes the transport for `dart:io`; import `{name}.dart` to bring your own, in a browser for example.
-
-"
-    ));
+    // dartdoc shows the README without the files next to it, and warns about
+    // links to them. A package that names its repository gets links to there.
+    let readme = readme
+        .replace("[API.md](API.md)", "`API.md`")
+        .replace("[GUIDE.md](GUIDE.md)", "`GUIDE.md`");
+    push("README.md", readme);
     push(
-        "README.md",
-        format!(
-            "{readme}{}{}{}",
-            include_str!("README.md")
-                .replace("__PACKAGE__", name)
-                .replace("__VERSION__", version)
-                .replace("{{retries}}", &plan.retries.guide("maxRetries")),
-            if plan.program.version == suspect_schema::OwnedProgram::V3_VERSION {
-                format!(
-                    "\n{}",
-                    include_str!("RESOURCE-VALIDATION.md").replacen(
-                        "# Resource and dynamic validation",
-                        "## Resource and dynamic validation",
-                        1
+        crate::first_request::GUIDE,
+        crate::first_request::guide(
+            name,
+            &format!(
+                "{}{}{}",
+                include_str!("README.md")
+                    .replace("__PACKAGE__", name)
+                    .replace("__VERSION__", version),
+                if plan.program.version == suspect_schema::OwnedProgram::V3_VERSION {
+                    format!(
+                        "\n{}",
+                        include_str!("RESOURCE-VALIDATION.md").replacen(
+                            "# Resource and dynamic validation",
+                            "## Resource and dynamic validation",
+                            1
+                        )
                     )
-                )
-            } else if plan.program.version == suspect_schema::OwnedProgram::V2_VERSION {
-                format!(
-                    "\n{}",
-                    include_str!("SCOPED-VALIDATION.md").replacen(
-                        "# Scoped schema validation",
-                        "## Scoped schema validation",
-                        1
+                } else if plan.program.version == suspect_schema::OwnedProgram::V2_VERSION {
+                    format!(
+                        "\n{}",
+                        include_str!("SCOPED-VALIDATION.md").replacen(
+                            "# Scoped schema validation",
+                            "## Scoped schema validation",
+                            1
+                        )
                     )
-                )
-            } else {
-                String::new()
-            },
-            if plan.credential_env().is_some() {
-                format!("\n{}", super::environment::guide(plan))
-            } else {
-                String::new()
-            }
+                } else {
+                    String::new()
+                },
+                if plan.credential_env().is_some() {
+                    format!("\n{}", super::environment::guide(plan))
+                } else {
+                    String::new()
+                }
+            ),
         ),
     );
+    push(crate::first_request::INDEX, index(plan));
     // Dart reads this instead of .gitignore, so it also names what builds leave.
     push(
         ".pubignore",
@@ -334,9 +366,6 @@ The package has no dependencies. `{name}_io.dart` includes the transport for `da
         format!("{}\n", crate::shared_json::evidence(&plan.program)),
     );
     push("example/source_examples.dart", http_emit::examples(plan));
-    if let Some((_, program)) = http_emit::quickstart(plan) {
-        push("example/quickstart.dart", program);
-    }
     push("sdk-manifest.json", http_emit::manifest(plan));
     files.sort_by(|a, b| a.path.cmp(&b.path));
     files
@@ -767,4 +796,23 @@ pub(super) fn native_value(plan: &Plan, index: usize, value: &Value) -> String {
         Shape::Checked => format!("{}.fromJson({})", model.name, literal(value)),
         Shape::Never => format!("{}.fromJson({})", model.codec_name, literal(value)),
     }
+}
+
+fn index(plan: &Plan) -> String {
+    use crate::first_request::Call;
+    crate::first_request::index(
+        &plan.config.package.name,
+        plan.operations.iter().map(|op| {
+            let parameters = op.parameters.iter().filter(|p| p.required);
+            let body = op.body.iter().filter(|body| body.required);
+            let call = Call {
+                name: op.method_name.clone(),
+                required: parameters
+                    .map(|p| p.name.clone())
+                    .chain(body.map(|_| "body".to_owned()))
+                    .collect(),
+            };
+            (&op.wire, call)
+        }),
+    )
 }

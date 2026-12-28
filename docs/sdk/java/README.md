@@ -197,7 +197,7 @@ pagination helpers are generated only under an `sdk_defaults` pagination policy.
 
 Full generated recipes and precise runtime policies are maintained in
 `crates/suspect-codegen/src/java_sdk/readme-runtime.md`; the emitter includes them
-in every package README. Source-specific call examples and native construction
+in the `GUIDE.md` of every package. Source-specific call examples and native construction
 recipes are emitted in `docs/api.md` and `SdkExamples`.
 
 ### Explicit credential-environment policy

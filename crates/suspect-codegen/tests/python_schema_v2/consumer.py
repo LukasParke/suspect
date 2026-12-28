@@ -251,12 +251,10 @@ with httpx.MockTransport(echo) as transport:
         return AsyncClient(*args, transport=transport, **kwargs)
     with patch.object(sdk, 'Client', sync_client), patch.dict('os.environ', {'API_TOKEN': 'fixture'}):
         guide('quickstart')
+        guide('errors')
     asynchronous = guide('async_client')
     with patch.object(asynchronous, 'AsyncClient', async_client), patch.dict('os.environ', {'API_TOKEN': 'fixture'}):
         assert asyncio.run(asynchronous.first_request_async()).status == 200
-    errors = guide('errors')
-    with patch.object(errors, 'Client', sync_client), patch.dict('os.environ', {'API_TOKEN': 'fixture'}):
-        assert errors.request_with_errors().status == 200
     with Client(transport=transport) as client:
         guide('presence').send_variants(client)
 

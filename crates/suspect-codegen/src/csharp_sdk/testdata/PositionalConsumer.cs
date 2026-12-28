@@ -99,7 +99,7 @@ static class Probe
             string Read(string path){using var reader=new StreamReader(zip.GetEntry(path)!.Open());return reader.ReadToEnd();}
             var xml=XDocument.Parse(Read("lib/net8.0/Positional.Csharp.xml")).Descendants("member").Select(m=>(string)m.Attribute("name")!).ToHashSet();using var reference=JsonDocument.Parse(File.ReadAllText("../csharp/docs/reference.json"));var html=string.Concat(Directory.GetFiles("../csharp/docs","*.html",SearchOption.AllDirectories).OrderBy(file=>file,StringComparer.Ordinal).Select(file=>File.ReadAllText(file)));
             foreach(var symbol in reference.RootElement.GetProperty("symbols").EnumerateArray()){Check(xml.Contains(symbol.GetProperty("xmlId").GetString()!),"Native XML member "+symbol.GetProperty("xmlId"));Check(html.Contains("id=\""+symbol.GetProperty("id").GetString()+"\""),"Browsable native symbol anchor");}
-            Check(Read("README.md").Contains("Finite positional multipart"),"Positional native guide");
+            Check(File.ReadAllText("../csharp/GUIDE.md").Contains("Finite positional multipart"),"Positional native guide");
         }
         Console.WriteLine($"POSITIONAL CSHARP PASS: {checks} checks; {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}; loopbackRequests={server.Requests.Count}");
     }

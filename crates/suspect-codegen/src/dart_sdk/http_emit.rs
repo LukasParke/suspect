@@ -1083,7 +1083,7 @@ pub(super) fn examples(plan: &Plan) -> String {
 /// The operation of the first request and a complete program that calls it:
 /// credentials and the server come from the environment, and the answer is
 /// printed.
-pub(super) fn quickstart(plan: &Plan) -> Option<(&w::OperationPlan, String)> {
+pub(super) fn quickstart(plan: &Plan) -> Option<crate::first_request::Example<'_>> {
     use crate::first_request::{CredentialKind, SERVER, credentials, needs_server, ranked};
     let name = &plan.config.package.name;
     let (op, arguments) = ranked(&plan.protocol, &plan.operations, |op| {
@@ -1163,14 +1163,31 @@ pub(super) fn quickstart(plan: &Plan) -> Option<(&w::OperationPlan, String)> {
     } else {
         ""
     };
-    Some((
-        &op.wire,
+    let program = |body: &str| {
         format!(
-            "{import}import 'package:{name}/{name}_io.dart';\n\nFuture<void> main() async {{\n  final client = Client(\n{options}  );\n  try {{\n    final response = await client.{}({});\n    print({answer});\n  }} finally {{\n    await client.close();\n  }}\n}}\n",
-            op.method_name,
-            arguments.join(", ")
-        ),
-    ))
+            "{import}import 'package:{name}/{name}_io.dart';\n\nFuture<void> main() async {{\n  final client = Client(\n{options}  );\n  try {{\n{body}  }} finally {{\n    await client.close();\n  }}\n}}\n"
+        )
+    };
+    let call = format!(
+        "final response = await client.{}({});\nprint({answer});\n",
+        op.method_name,
+        arguments.join(", ")
+    );
+    let indented = |code: &str, by: &str| {
+        code.lines()
+            .map(|line| format!("{by}{line}\n"))
+            .collect::<String>()
+    };
+    let failure = format!(
+        "try {{\n{}}} on ApiException catch (error) {{\n  print('HTTP ${{error.status}}');\n}} on SdkException catch (error) {{\n  print(error);\n}}\n",
+        indented(&call, "  ")
+    );
+    Some(crate::first_request::Example {
+        operation: &op.wire,
+        program: program(&indented(&call, "    ")),
+        failure_program: program(&indented(&failure, "    ")),
+        failure,
+    })
 }
 
 /// The named arguments of the inputs that the source requires; `None` when one

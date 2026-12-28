@@ -130,17 +130,6 @@ cooperate with cancellation and return bounded chunks. The JDK adapter owns
 its input streams and cancellable read tasks. It disables redirects, cookies,
 implicit proxy routing and automatic credential acquisition.
 
-## Timeouts and retries
-
-A call may take 30 seconds, with its retries and the whole body, and a Flow has
-that time for its whole collection. `ClientOptions.timeout` and
-`RequestOptions.timeout` replace this.
-
-{{retries}}
-
-Java's own `HttpClient` may also open a new connection for a `GET` whose
-connection closed before any answer, whatever `maxRetries` says.
-
 ## Errors, deadlines and finite policies
 
 Declared API failures have public operation-specific exception classes and

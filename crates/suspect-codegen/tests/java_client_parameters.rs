@@ -68,6 +68,7 @@ fn native_calls_carry_the_client_parameters() {
             "java/src/main/java",
             "Consumer.java",
             "java/examples/GettingStarted.java",
+            "java/examples/HandleErrors.java",
         ]),
         root,
     );

@@ -61,6 +61,25 @@ struct SdkError {
     std::exception_ptr cause;
 };
 
+/** The HTTP status that a failed call ended with. Empty when no response arrived. */
+template<class... Errors>
+[[nodiscard]] std::optional<int> http_status(const std::variant<Errors...>& error) {
+    return std::visit([](const auto& failure) -> std::optional<int> {
+        if constexpr (std::is_same_v<std::decay_t<decltype(failure)>, SdkError>) {
+            if (!failure.response) return std::nullopt;
+            return failure.response->status;
+        } else return failure.response.status;
+    }, error);
+}
+/** What failed, in one line. It never holds a value that was sent or received. */
+template<class... Errors>
+[[nodiscard]] std::string describe(const std::variant<Errors...>& error) {
+    return std::visit([](const auto& failure) -> std::string {
+        if constexpr (std::is_same_v<std::decay_t<decltype(failure)>, SdkError>) return failure.message;
+        else return "the server answered with HTTP " + std::to_string(failure.response.status);
+    }, error);
+}
+
 /** Pull ownership of a live response. Each chunk is bounded by the requested
  * receive window. Destruction or close() releases I/O without draining it. */
 class ResponseBody {

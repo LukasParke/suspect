@@ -315,7 +315,7 @@ nullable schema is nullable through its target; an `enum` must still list
 `exclusiveMinimum`/`exclusiveMaximum` make the adjacent bound exclusive, and a
 Reference Object applies only its `$ref`, so siblings neither refuse nor alter
 the alias. Direction-dependent `required` remains a located refusal. A package
-generated from a 3.0 description states this lowering in its README;
+generated from a 3.0 description states this lowering in its `GUIDE.md`;
 `tests/fixtures/oas30/petstore-nullable.openapi.yaml` is the plan/emit witness
 and installed JDK 21/25 consumer fixture.
 The standalone portable validator has broader instruction coverage than native

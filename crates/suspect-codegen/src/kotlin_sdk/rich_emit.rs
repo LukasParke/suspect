@@ -129,10 +129,16 @@ pub(super) fn package(plan: &Plan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>> 
         format!("src/test/kotlin/{prefix}/GeneratedExamples.kt"),
         samples::examples(plan, &samples),
     );
-    if let Some((_, quickstart)) = samples::quickstart(plan, &samples) {
+    let example = samples::quickstart(plan, &samples);
+    for (name, program) in example.iter().flat_map(|example| {
+        [
+            ("Quickstart", &example.program),
+            ("HandleErrors", &example.failure_program),
+        ]
+    }) {
         add(
-            format!("src/test/kotlin/{prefix}/Quickstart.kt"),
-            format!("{}{quickstart}", header(plan)),
+            format!("src/test/kotlin/{prefix}/{name}.kt"),
+            format!("{}{program}", header(plan)),
         );
     }
     if let Some(value) = samples::quickstart_manifest(plan, &samples) {
@@ -168,7 +174,9 @@ pub(super) fn package(plan: &Plan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>> 
     add("docs/symbols.json".into(), manifest(plan));
     add("docs/coverage.json".into(),format!("{}\n",crate::shared_json::evidence(&json!({"format":"suspect-kotlin-sdk-coverage-v2","kotlin":KOTLIN_VERSION,"dokka":DOKKA_VERSION,"operations":plan.operations.len(),"schemas":plan.models.symbols().len(),"exampleFindings":plan.examples.diagnostics().len(),"capabilities":plan.protocol.capabilities()}))));
     add("docs/reference.md".into(), reference(plan));
-    add("README.md".into(), readme(plan, &samples));
+    add("README.md".into(), readme(plan, example));
+    add(crate::first_request::GUIDE.into(), guide(plan));
+    add(crate::first_request::INDEX.into(), index(plan));
     files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(files)
 }
@@ -852,17 +860,17 @@ fn reference(plan: &Plan) -> String {
     }
     out
 }
-/// The shared guide.
-fn guide(plan: &Plan) -> String {
-    include_str!("guide.md").replace("{{retries}}", &plan.retries.guide("maxRetries"))
-}
-fn readme(plan: &Plan, samples: &samples::Samples<'_>) -> String {
+fn readme(plan: &Plan, example: Option<crate::first_request::Example<'_>>) -> String {
     let (group, artifact, version) = (
         &plan.config.group_id,
         &plan.config.artifact_id,
         &plan.config.version,
     );
-    let mut out = crate::first_request::Opening {
+    let example = example.map(|mut example| {
+        example.program = format!("import {}.*\n{}", plan.config.package_name, example.program);
+        example
+    });
+    crate::first_request::Readme {
         package: &format!("{group}:{artifact}"),
         language: "Kotlin",
         requires: "Java 21 or newer",
@@ -870,26 +878,46 @@ fn readme(plan: &Plan, samples: &samples::Samples<'_>) -> String {
             "Gradle:\n\n```kotlin\nimplementation(\"{group}:{artifact}:{version}\")\n```\n\nMaven:\n\n```xml\n<dependency>\n  <groupId>{group}</groupId>\n  <artifactId>{artifact}</artifactId>\n  <version>{version}</version>\n</dependency>\n```"
         ),
         fence: "kotlin",
-        example: samples::quickstart(plan, samples).map(|(operation, code)| {
-            (
-                operation,
-                format!("import {}.*\n{code}", plan.config.package_name),
-            )
-        }),
-        file: None,
+        example,
+        files: [None, None],
+        client: format!(
+            "Use one client for many calls; closing it releases its connections. The package is built with Kotlin {KOTLIN_VERSION} and coroutines {COROUTINES_VERSION}."
+        ),
         parameters: format!(
             "val options = ClientOptions(parameters = {})",
             super::client_parameters::literal(&client_parameters::shown(&plan.protocol))
         ),
+        from_environment: "`Client()`, like `Client.fromEnv()`,",
+        credentials: "To pass credentials yourself, give `Credentials` to `Client`; it has a property for each one that the API declares.".into(),
+        errors: ["an `ApiException`", "an `SdkException`"],
+        behaviour: "\
+- Calls are `suspend` functions. Cancelling the coroutine cancels the call.
+- When an operation can succeed in only one way, `result.data` is the answer. Otherwise the result is a sealed class: use a `when`.
+- Each declared error response is a class of its own below `ApiException`, with the decoded body in `data`.
+- An optional input is `Presence.Absent` unless you pass `Presence.Present(value)`, and an absent one isn't sent.
+- `RequestOptions` changes the server, the timeout or the kind of credentials for one call.
+- An event stream is a cold `Flow`: collecting it makes the call, and leaving it closes the connection.
+- The client keeps no cookies, and doesn't follow redirects or use a proxy from the environment. Pass a transport of your own to change that.
+- Requests, responses and stream items have size limits. Client options can lower them."
+            .into(),
+        timeout: "A call may take 30 seconds, with its retries and the whole body, and a `Flow` has that time for its whole collection. `ClientOptions.timeout` and `RequestOptions.timeout` replace this.".into(),
+        retries: plan.retries.guide("maxRetries")
+            + "\n\nJava's own `HttpClient` may also open a new connection for a `GET` whose connection closed before any answer, whatever `maxRetries` says.",
+        reference: "\
+- [GUIDE.md](GUIDE.md): values, credentials, servers, forms, streams and limits in detail
+- [docs/reference.md](docs/reference.md): every operation, model and codec; the KDoc has every class
+- [docs/examples.md](docs/examples.md): example values and where they come from"
+            .into(),
     }
-    .render(&plan.protocol, plan.credential_env());
-    writeln!(
-        out,
-        "Calls are `suspend` functions, and event streams are a `Flow`. Closing the client releases its connections. Built with Kotlin {KOTLIN_VERSION} and coroutines {COROUTINES_VERSION}.\n"
-    )
-    .unwrap();
-    let guide = guide(plan);
-    if plan.program.version != OwnedProgram::V1_VERSION {
+    .render(&plan.protocol, plan.credential_env())
+}
+
+fn guide(plan: &Plan) -> String {
+    let guide = include_str!("guide.md");
+    let mut out = String::new();
+    if plan.program.version == OwnedProgram::V1_VERSION {
+        out.push_str(guide);
+    } else {
         out.push_str(&guide.replace("Native intersections, positional tuples, active directional views", "Active directional views"));
         if plan.program.version == OwnedProgram::V2_VERSION {
             out.push_str(include_str!("guide-v2.md"));
@@ -897,11 +925,31 @@ fn readme(plan: &Plan, samples: &samples::Samples<'_>) -> String {
             out.push_str(&include_str!("guide-v2.md").replace("suspect.validation.experimental.v2", "suspect.validation.experimental.v3").replace("oas31-jsonschema202012-static-applicators", "oas31-jsonschema202012-resources-dynamic").replace("The scoped runtime is emitted only for a v2 program.", "The scoped runtime is emitted for a v2 or v3 program.").replace("Dynamic/resource-scope\nvalidation remains a separate, explicitly unimplemented native profile.", "Resource/dynamic validation uses the indexed v3 profile described below."));
             out.push_str(include_str!("guide-v3.md"));
         }
-    } else {
-        out.push_str(&guide);
     }
     if plan.credential_env().is_some() {
         out.push_str(include_str!("guide-env.md"));
     }
-    out
+    crate::first_request::guide(
+        &format!("{}:{}", plan.config.group_id, plan.config.artifact_id),
+        &out,
+    )
+}
+
+fn index(plan: &Plan) -> String {
+    use crate::first_request::Call;
+    crate::first_request::index(
+        &format!("{}:{}", plan.config.group_id, plan.config.artifact_id),
+        plan.operations.iter().map(|op| {
+            let parameters = op.parameters.iter().filter(|p| p.required);
+            let body = op.body.iter().filter(|body| body.required);
+            let call = Call {
+                name: op.method_name.clone(),
+                required: parameters
+                    .map(|p| p.name.clone())
+                    .chain(body.map(|_| "body".to_owned()))
+                    .collect(),
+            };
+            (&op.wire, call)
+        }),
+    )
 }

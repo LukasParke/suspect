@@ -344,7 +344,7 @@ fn native_package(plan: &SdkPlan, label: &str) -> PathBuf {
     checked(
         ruby_command()
             .arg(ruby_home().join("bin/gem"))
-            .args(["install", "--local", "--no-document"])
+            .args(["install", "--local", "--no-user-install", "--no-document"])
             .arg(root.join("ruby/ruby-native-gate-0.1.0.gem"))
             .env("GEM_HOME", root.join("installed"))
             .env("GEM_PATH", installed_gem_path(&root)),

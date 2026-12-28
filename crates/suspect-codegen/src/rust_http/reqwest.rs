@@ -23,6 +23,7 @@ use std::io;
 
 /// Recommended asynchronous transport over a pinned, hardened reqwest
 /// client. The wrapped connection state is owned; no work is detached.
+#[derive(Clone)]
 pub struct ReqwestTransport {
     client: Client,
 }

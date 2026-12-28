@@ -16,7 +16,7 @@ use super::ModelView;
 use super::codecs::CodecPlan;
 use super::http::HttpPlan;
 use crate::OutFile;
-use crate::http_protocol::client_parameters;
+use crate::http_protocol::{ResponseStatus, client_parameters};
 
 const TYPESCRIPT_VERSION: &str = "5.9.3";
 const NPM_VERSION: &str = "10.9.8";
@@ -116,7 +116,7 @@ fn emit_package(
         "README.md",
     ];
     if files.contains_key("typescript/http.md") {
-        packed_files.push("http.md");
+        packed_files.extend(["http.md", crate::first_request::INDEX]);
     }
     let mut exports = BTreeMap::from([
         (".", entry("source/index")),
@@ -213,36 +213,34 @@ fn emit_package(
             "README.md",
             http.map_or_else(|| readme(plan, config), |http| http_readme(http, config)),
         ),
-    ] {
+    ]
+    .into_iter()
+    .chain(http.map(|http| (crate::first_request::INDEX, index(http, config))))
+    {
         let path = format!("typescript/{path}");
         if files.contains_key(&path) {
             return Err(PackageError::ArtifactCollision(path));
         }
         files.insert(path.clone(), OutFile { path, content });
     }
-    if http.is_some() {
-        files.get_mut("typescript/README.md").expect("package guide").content.push_str("\n## Validated examples\n\n[Example values and provenance](examples.md) retain declared and explicitly synthesized origins. `examples.json` includes source-linked findings for invalid or unavailable examples. `npm run build` compiles the typed inputs; `node dist/examples/validated.js` executes their model-codec checks without making HTTP calls.\n");
-    }
-    if let Some(policy) = http.and_then(HttpPlan::credential_env) {
-        files
+    // http.md already has these for a client.
+    if http.is_none() {
+        let guide = files
             .get_mut("typescript/README.md")
-            .expect("package guide")
-            .content
-            .push_str(&super::http::credential_env_documentation(policy));
-    }
-    if plan.validation_profile().0 == suspect_schema::OwnedProgram::V2_VERSION {
-        files
-            .get_mut("typescript/README.md")
-            .expect("package guide")
-            .content
-            .push_str(super::validation::SCOPED_DOCUMENTATION);
-    }
-    if plan.validation_profile().0 == suspect_schema::OwnedProgram::V3_VERSION {
-        files
-            .get_mut("typescript/README.md")
-            .expect("package guide")
-            .content
-            .push_str(super::validation::RESOURCE_DOCUMENTATION);
+            .expect("package guide");
+        match plan.validation_profile().0 {
+            suspect_schema::OwnedProgram::V2_VERSION => {
+                guide
+                    .content
+                    .push_str(super::validation::SCOPED_DOCUMENTATION);
+            }
+            suspect_schema::OwnedProgram::V3_VERSION => {
+                guide
+                    .content
+                    .push_str(super::validation::RESOURCE_DOCUMENTATION);
+            }
+            _ => {}
+        }
     }
     Ok(files.into_values().collect())
 }
@@ -250,13 +248,30 @@ fn emit_package(
 fn http_readme(plan: &HttpPlan, config: &PackageConfig) -> String {
     let label = view_label(plan.codecs());
     let views = if label == "Neutral" {
-        "Requests and responses share their models, because no field is read-only or write-only (`directionPolicy` is `neutral-equivalent`).".to_owned()
+        String::new()
     } else {
         format!(
-            "The package implements the {label} model views: operation inputs bind Request-view models and declared success bodies bind Response-view models, and `models` plus `codecs` export every view's symbols and validated codecs. `http-manifest.json` records `directionPolicy` as `oas31-required-applicability-v1`: an explicit OpenAPI 3.1 context requiredness policy under which only the required presence proven directional for the view is relaxed. Supplied read-only and write-only values stay present and are validated; nothing is stripped, defaulted or reordered. This is not unmodified neutral validation and not OpenAPI 3.0 normative behavior. Directional annotations whose applicability cannot be proven are a source-linked planning error, not a silent fallback."
+            "\n- The package implements the {label} model views: a request has its own model where the API marks fields as read-only or write-only, and so has a response. A field that is required only in the other direction is optional. A value you pass for it is still sent and validated."
         )
     };
-    let opening = crate::first_request::Opening {
+    let guard = plan
+        .operations()
+        .iter()
+        .find(|op| {
+            op.protocol().responses().iter().any(|response| {
+                !matches!(
+                    response.status(),
+                    ResponseStatus::Exact(200..=299) | ResponseStatus::Range(2)
+                )
+            })
+        })
+        .map_or_else(String::new, |op| {
+            format!(
+                " The guard of an operation, such as `operations.{}(error)`, also types the body.",
+                op.error_guard
+            )
+        });
+    crate::first_request::Readme {
         package: &config.name,
         language: "TypeScript",
         requires: &format!(
@@ -270,58 +285,65 @@ fn http_readme(plan: &HttpPlan, config: &PackageConfig) -> String {
                 .operations()
                 .iter()
                 .find(|operation| operation.source().use_site().source() == &first.source)?;
-            Some((
+            let [program, failure, failure_program] = first.program(
+                &config.name,
                 operation,
-                first.program(
-                    &config.name,
-                    operation,
-                    plan.credential_env(),
-                    &client_parameters::needed(plan.protocol(), operation),
-                )?,
-            ))
+                plan.credential_env(),
+                &client_parameters::needed(plan.protocol(), operation),
+            )?;
+            Some(crate::first_request::Example {
+                operation,
+                program,
+                failure,
+                failure_program,
+            })
         }),
-        file: None,
+        files: [None, None],
+        client: "Use one client for many calls. The package has no dependencies.".into(),
         parameters: format!(
             "const client = createClient({{ parameters: {} }});",
             super::http::client_parameters_literal(&client_parameters::shown(plan.protocol()))
         ),
-    }
-    .render(plan.protocol(), plan.credential_env());
-    format!(
-        "{opening}\
-## How calls behave
-
-- A call returns the declared responses as a union with `status`, `data`, `headers` and `typedHeaders`. A declared error response is thrown and has a guard per operation, such as `operations.isGetPetError(error)`.
-- A call may take 30 seconds. [Timeouts and retries](http.md#timeouts-and-retries) says when a failed call is repeated. A redirect is an error.
+        from_environment: "`createClient()`",
+        credentials: "To pass credentials yourself, give `auth: { name: value }` to `createClient`, with the name that the API description uses.".into(),
+        errors: ["an `ApiError`", "an `SdkError`"],
+        behaviour: format!("\
+- A call returns the declared responses as a union with `status`, `data`, `headers` and `typedHeaders`. A declared error response is thrown.{guard}
 - `client.operation(input, {{ signal }})` cancels a call. An event stream is an `AsyncIterable`; leaving the loop closes it.
 - Integers that can exceed 2^53 are `bigint`, and decimals are `JsonNumber`, which keeps every digit.
 - A default that the API documents is not sent unless you pass it.
+- The client doesn't follow redirects.
 - Requests, responses and stream items have size limits. Client options can lower them.
+- The package root exports `createClient`, the `operations`, `models` and `codecs` namespaces, and exact JSON. `/operations`, `/models`, `/codecs` and `/json` export one of them each.
+- Set `strict`, `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess` in your `tsconfig.json` to get everything the types can tell you.{views}"),
+        timeout: "A call may take 30 seconds, with its retries and the whole body. A stream has that time to start. `timeoutMs` changes this for the client or for one call; `null` sets no limit.".into(),
+        retries: plan.retries.guide("maxRetries"),
+        reference: "\
+- [Operations](http.md), with bodies, files, streams, servers, credentials and what browsers don't allow
+- [Models](models.md), [codecs](codecs.md), [validation](validation.md) and [example values](examples.md)
+- [http-manifest.json](http-manifest.json) says where in the API description each operation comes from
+- `npm ci --ignore-scripts && npm run build` builds the package from its source"
+            .into(),
+    }
+    .render(plan.protocol(), plan.credential_env())
+}
 
-[http.md](http.md) covers bodies, files, streams, servers, credentials and what browsers don't allow.
-
-## Imports
-
-The package root exports `createClient`, the `operations`, `models` and `codecs` namespaces, and exact JSON. `/operations`, `/models`, `/codecs` and `/json` export one of them each. Set `strict`, `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess` in your `tsconfig.json` to get everything the types can tell you. The package has no runtime dependencies.
-
-{views}
-
-## Reference
-
-- [Operations](http.md), [models](models.md), [codecs](codecs.md) and [validation](validation.md)
-- [http-manifest.json](http-manifest.json) lists every operation and the place in the API description it comes from
-
-## Build from source
-
-The build is pinned to Node {NODE_VERSION}, npm {NPM_VERSION} and TypeScript {TYPESCRIPT_VERSION}, and runs only when you ask for it:
-
-```sh
-npm ci --ignore-scripts
-npm run build
-node dist/examples/validated.js
-npm pack --ignore-scripts
-```
-"
+fn index(plan: &HttpPlan, config: &PackageConfig) -> String {
+    use crate::first_request::Call;
+    crate::first_request::index(
+        &config.name,
+        plan.operations().iter().map(|op| {
+            let parameters = op.parameters.iter().filter(|p| p.required);
+            let body = op.protocol().body().filter(|body| body.required());
+            let call = Call {
+                name: op.function_name.clone(),
+                required: parameters
+                    .map(|p| p.native_name.clone())
+                    .chain(body.map(|_| "body".to_owned()))
+                    .collect(),
+            };
+            (op.protocol(), call)
+        }),
     )
 }
 
