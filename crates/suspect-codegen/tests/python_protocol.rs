@@ -747,7 +747,9 @@ import transport as transport_recipe
 for snippet in (ROOT/'readme_snippets').glob('*.py'):
     exec(compile(snippet.read_text(),str(snippet),'exec'),{'__name__':'readme_consumer'})
 NORMATIVE=json.loads((ROOT/'normative.json').read_text())
+from protocol_python_sdk._registry import restore
 MANIFEST=json.loads((ROOT/'python/src/protocol_python_sdk/http-manifest.json').read_text())
+if 'shared' in MANIFEST: MANIFEST=restore(MANIFEST)
 seen: list[httpx.Request]=[]
 response_status=200
 response_headers: list[tuple[str,str]]=[('Content-Type','application/json')]

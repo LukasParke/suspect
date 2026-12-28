@@ -134,7 +134,7 @@ fn discriminated_sse_operations_emit_typed_event_iterators() {
         "export interface StreamChatCompletion {",
         "readonly reason: 'sentinel' | 'eof';",
         "readonly usage: StreamChatEvent | null;",
-        "const streamChatEventsDescriptor = { operationId: \"streamChat\", source: streamChatSource, wire: streamChatWire, limits:",
+        "const streamChatEventsDescriptor = { operationId: \"streamChat\", source: streamChatSource, wire: Wires.streamChat, limits:",
         "export async function* streamChatEvents(client: ClientOptions, input: StreamChatInput = {}, call?: CallOptions): AsyncGenerator<StreamChatEvent, StreamChatCompletion, undefined> {",
         "    const items = ((await executeOperation(streamChatEventsDescriptor, input, client, call)) as {",
         // Declared envelope metadata (id) is exposed per event.

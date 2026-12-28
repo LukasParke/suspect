@@ -854,6 +854,7 @@ pub fn plan_http(
         "Digit",
         "Models",
         "Codecs",
+        "Protocol",
         "JsonNumber",
         "executeOperation",
         "createRuntimeClient",

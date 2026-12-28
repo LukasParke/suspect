@@ -644,7 +644,7 @@ pub(super) fn emit(
         )
         .unwrap();
     }
-    code.push_str("export type { ServerChoice, ServerPlan, CredentialRequirement, CredentialValue, OAuthFlow, Located, Provenance, SourceLocation, Location } from './runtime.js';\nexport type { StatusClass, Digit };\n");
+    code.push_str("export type { ServerChoice, ServerPlan, CredentialRequirement, CredentialValue, OAuthFlow, Located, Provenance, SourceLocation, Location } from './runtime.js';\nimport type * as Protocol from './http/types.js';\nexport type { Protocol, StatusClass, Digit };\n");
     code.push_str("/** Credentials keyed by the exact source scheme names. OAuth/OIDC uses a complete caller-chosen Authorization value. */\nexport interface Credentials {\n");
     for (name, types) in &credentials {
         writeln!(

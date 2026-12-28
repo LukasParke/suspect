@@ -668,7 +668,7 @@ with patch('httpx.HTTPTransport', side_effect=factory), patch('httpx.AsyncHTTPTr
     if CONFIG['scenario'] == 'm2':
         assert {(r.method, r.url.raw_path, r.content) for r in seen[start:]} == {
             ('POST', b'/api/v1/widgets', b'{"name":"alpha"}'),
-            ('GET', b'/api/v1/widgets?tag=x&limit=1', b''),
+            ('GET', b'/api/v1/widgets?tag=x&tags=x&labels=x&limit=1', b''),
             ('GET', b'/api/v1/widgets/x', b''),
             ('PATCH', b'/api/v1/widgets/x', b'{}'),
         }

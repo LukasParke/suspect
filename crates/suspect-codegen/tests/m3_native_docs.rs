@@ -1061,7 +1061,7 @@ impl RecordingFixture {
         let mut expected = Vec::new();
         for _ in 0..repetitions {
             for (method, target, body) in [
-                ("GET", "/api/v1/widgets?tag=x&limit=1", ""),
+                ("GET", "/api/v1/widgets?tag=x&tags=x&labels=x&limit=1", ""),
                 ("POST", "/api/v1/widgets", r#"{"name":"alpha"}"#),
                 ("GET", "/api/v1/widgets/x", ""),
                 ("PATCH", "/api/v1/widgets/x", "{}"),

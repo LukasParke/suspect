@@ -732,9 +732,10 @@ fn native_explicit_legacy_binary_profile() {
         )),
         ..Default::default()
     };
+    let (portable, portable_selected) = backend::portable(&contract, &selected);
     let plan = dart_sdk::plan_sdk_with_profiles(
-        contract.clone(),
-        &selected,
+        portable,
+        &portable_selected,
         native_config,
         &options.compatibility_profiles,
     )
