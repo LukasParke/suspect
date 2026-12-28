@@ -1,6 +1,6 @@
 use suspect_ir::contract::{ResourceKind as IrResourceKind, SchemaDialect, SourceId};
 
-use super::planner::{Planner, parent};
+use super::planner::Planner;
 use super::*;
 
 impl Planner<'_> {
@@ -66,7 +66,7 @@ impl Planner<'_> {
                 let boundary = if d.source.pointer().ends_with("/$self")
                     || d.source.pointer().ends_with("/$id")
                 {
-                    parent(&d.source).unwrap_or_else(|| d.source.clone())
+                    d.source.parent().unwrap_or_else(|| d.source.clone())
                 } else {
                     d.source.clone()
                 };

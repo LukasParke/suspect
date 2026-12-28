@@ -21,3 +21,6 @@ sha2 = "0.10"
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2.189"

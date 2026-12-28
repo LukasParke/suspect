@@ -432,7 +432,7 @@ impl<'a> OwnedBatch<'a> {
         let mut staged = self.batch.stage_changes(&root)?;
         let mut manifest = if self.manifest.change() != Change::Unchanged {
             Some(StagedFile::create(
-                root.try_clone()?,
+                Arc::new(root.try_clone()?),
                 OsStr::new(OWNERSHIP_MANIFEST),
                 self.manifest.content(),
                 self.manifest.permissions.clone(),
