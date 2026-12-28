@@ -42,7 +42,7 @@ pub(super) fn package(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic
         file("src/PartsRuntime.cs", include_str!("PartsRuntime.cs").replace("__NAMESPACE__", &plan.config.namespace)),
         file("src/PositionalRuntime.cs",include_str!("PositionalRuntime.cs").replace("__NAMESPACE__",&plan.config.namespace)),
         file("src/StreamRuntime.cs", include_str!("StreamRuntime.cs").replace("__NAMESPACE__", &plan.config.namespace)),
-        file("protocol-plan.json", crate::shared_json::data(&plan.protocol.runtime_data())),
+        file("protocol-plan.json", crate::shared_json::data(&plan.retries.program(&plan.protocol))),
         file("src/ProtocolData.g.cs", format!("{}{}", header(plan), include_str!("ProtocolData.cs"))),
         file("validation-program.json", program),
         file("src/Attribution.g.cs", attribution_source(plan)),

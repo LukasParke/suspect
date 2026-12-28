@@ -521,9 +521,22 @@ Import the package as `sdk`. Use one client for many calls.
 - Every call takes a `context.Context`, which cancels it or gives it a deadline.
 - A method that ends in `Data` returns the answer itself. The method without it also returns the status, headers and links.
 - A declared error response is an error type of its own; get it with `errors.As`. Everything else that can go wrong is an `*sdk.SDKError`.
-- Requests are sent once. The client doesn't retry, follow redirects or use a proxy from the environment. Pass your own `http.Client` to change that.
+- The client doesn't follow redirects or use a proxy from the environment. Pass your own `http.Client` to change that.
 - Errors print without response bodies, credentials or causes. Their fields and `Unwrap` have the details.
 - Requests, responses and stream items have size limits. Client options can lower them.
+
+## Timeouts and retries
+
+A call without a deadline in its context may take 30 seconds, with its retries and the whole body. A stream has that time to start. `ClientOptions.Timeout` replaces this.
+
+");
+    text.push_str(
+        &plan
+            .retries
+            .guide("ClientOptions.MaxRetries")
+            .replace("0 turns it off", "a negative value turns it off"),
+    );
+    text.push_str("
 
 ## Servers, credentials, bodies and streams
 

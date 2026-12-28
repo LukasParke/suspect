@@ -38,6 +38,8 @@ mod python_protocol;
 mod python_quickstart;
 #[path = "../python_resources.rs"]
 mod python_resources;
+#[path = "../python_retries.rs"]
+mod python_retries;
 #[path = "../python_runtime_regressions.rs"]
 mod python_runtime_regressions;
 #[path = "../python_schema_v2.rs"]
@@ -48,3 +50,5 @@ mod python_schema_v3;
 mod python_stream_typed;
 #[path = "../python_validation.rs"]
 mod python_validation;
+#[path = "../support/retries.rs"]
+mod retries;

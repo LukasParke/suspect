@@ -48,6 +48,9 @@ pub struct Operation {
     pub accept: &'static str,
     pub limits: Limits,
     pub json_limits: JsonLimits,
+    /// Default repetitions after a failure, or `None` for an operation that
+    /// must be sent once.
+    pub retries: Option<u32>,
 }
 #[derive(Debug, Clone, Copy)]
 pub struct Server {

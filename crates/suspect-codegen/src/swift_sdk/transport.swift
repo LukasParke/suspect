@@ -31,7 +31,9 @@ public struct HTTPResponse: Sendable {
     }
 }
 
-/// Injectable, concurrent async transport. A cancelled call must promptly throw
+/// Injectable, concurrent async transport that sends once. The client repeats a
+/// failed connection when that is safe: any error except TransportError cases other
+/// than `network`, SDKError and timeouts. A cancelled call must promptly throw
 /// CancellationError; implementations must stop I/O when their task is cancelled.
 public protocol HTTPTransport: Sendable {
     func send(_ request: HTTPRequest) async throws -> HTTPResponse
@@ -127,7 +129,10 @@ public enum TransportError: Error, Sendable {
     case responseTooLarge(limit: Int)
     case headersTooLarge
     case timedOut
+    /// The connection failed before a response arrived.
     case network(domain: String, code: Int)
+    /// The connection broke after a response had started to arrive.
+    case interrupted(domain: String, code: Int)
     case streamAlreadyConsumed
     case streamBufferExceeded(limit: Int)
     case exactMethodUnavailable
@@ -137,7 +142,8 @@ public enum TransportError: Error, Sendable {
 
 /// Client-wide server selection and finite transport policy. Cleartext overrides
 /// require loopback or allowHTTP; declared server URLs retain their scheme (ADR 0035).
-/// Per-call limits may only lower generated ceilings. Timeouts cover the transfer.
+/// Per-call limits may only lower generated ceilings. The timeout covers a whole call
+/// with its retries, and a stream.
 public struct ClientOptions: Sendable {
     public var serverURL: String?
     public var serverIndex: Int
@@ -147,6 +153,9 @@ public struct ClientOptions: Sendable {
     public var allowHTTP: Bool
     public var timeout: TimeInterval
     public var maxResponseBytes: Int?
+    /// How often a failed call is sent again when that is safe, 0 through 10;
+    /// nil keeps the SDK's default. The documentation lists the rules.
+    public var maxRetries: Int?
     /// Overrides the automatic ua/v1 attribution header. A non-nil empty string
     /// suppresses the header entirely.
     public var userAgent: String?
@@ -154,10 +163,11 @@ public struct ClientOptions: Sendable {
     /// "<name>" or "<name>/<version>" (RFC 9110 tokens). An invalid identity
     /// suppresses the automatic header.
     public var applicationId: String?
-    public init(serverURL: String? = nil, timeout: TimeInterval = 60, maxResponseBytes: Int? = nil,
+    public init(serverURL: String? = nil, timeout: TimeInterval = 30, maxResponseBytes: Int? = nil,
                 serverIndex: Int = 0, serverVariables: [String: String] = [:], documentURL: String? = nil,
                 securityAlternative: Int? = nil, allowHTTP: Bool = false,
-                userAgent: String? = nil, applicationId: String? = nil) {
+                userAgent: String? = nil, applicationId: String? = nil, maxRetries: Int? = nil) {
+        self.maxRetries = maxRetries
         self.serverURL = serverURL; self.timeout = timeout; self.maxResponseBytes = maxResponseBytes
         self.serverIndex = serverIndex; self.serverVariables = serverVariables; self.documentURL = documentURL
         self.securityAlternative = securityAlternative; self.allowHTTP = allowHTTP
@@ -176,10 +186,13 @@ public struct RequestOptions: Sendable {
     /// A concrete request Content-Type; it must select the same typed body case.
     public var contentType: String?
     public var multipartBoundary: String?
+    /// Replaces the client's `maxRetries` for this call.
+    public var maxRetries: Int?
     public init(timeout: TimeInterval? = nil, maxResponseBytes: Int? = nil,
                 serverURL: String? = nil, serverIndex: Int? = nil, serverVariables: [String: String]? = nil,
                 documentURL: String? = nil, securityAlternative: Int? = nil,
-                contentType: String? = nil, multipartBoundary: String? = nil) {
+                contentType: String? = nil, multipartBoundary: String? = nil, maxRetries: Int? = nil) {
+        self.maxRetries = maxRetries
         self.timeout = timeout; self.maxResponseBytes = maxResponseBytes
         self.serverURL = serverURL; self.serverIndex = serverIndex; self.serverVariables = serverVariables
         self.documentURL = documentURL; self.securityAlternative = securityAlternative
@@ -187,8 +200,64 @@ public struct RequestOptions: Sendable {
     }
 }
 
+/// Decides when to send a request again.
+enum HTTPRetry {
+    /// Sends until the outcome is final. Each attempt gets the time that is left.
+    static func repeated<Answer>(_ request: HTTPRequest, retries: Int?, status: (Answer) -> Int, headers: (Answer) -> [HTTPHeader],
+                                 discard: (Answer) -> Void, send: (HTTPRequest) async throws -> Answer) async throws -> Answer {
+        let start = Foundation.ProcessInfo.processInfo.systemUptime
+        var attempt = 0
+        while true {
+            let left = request.timeout - (Foundation.ProcessInfo.processInfo.systemUptime - start)
+            let current = HTTPRequest(method: request.method, url: request.url, headers: request.headers, body: request.body,
+                                      timeout: attempt == 0 ? request.timeout : max(left, 0.001), maxResponseBytes: request.maxResponseBytes)
+            var answer: Answer?
+            var failure: (any Error)?
+            do { answer = try await send(current) } catch { failure = error }
+            var wait: TimeInterval?
+            if attempt < (retries ?? 0), !Task.isCancelled, failure.map(connectionFailed) ?? true {
+                wait = delay(attempt, status: answer.map(status), headers: answer.map(headers) ?? [])
+            }
+            guard let wait, wait < request.timeout - (Foundation.ProcessInfo.processInfo.systemUptime - start) else {
+                if let failure { throw failure }
+                return answer!
+            }
+            if let answer { discard(answer) }
+            try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            attempt += 1
+        }
+    }
+    private static func connectionFailed(_ error: any Error) -> Bool {
+        if case TransportError.network = error { return true }
+        let native = error as NSError
+        return native.domain == NSPOSIXErrorDomain
+            || native.domain == NSURLErrorDomain && ![NSURLErrorTimedOut, NSURLErrorCancelled].contains(native.code)
+    }
+    /// Seconds before the next attempt, or nil when the outcome is final. No
+    /// response is a failed connection.
+    static func delay(_ attempt: Int, status: Int?, headers: [HTTPHeader]) -> TimeInterval? {
+        if let status {
+            guard [408, 429, 500, 502, 503, 504].contains(status) else { return nil }
+            let stated = headers.first { $0.name.lowercased() == "retry-after" }?.value.trimmingCharacters(in: .whitespaces) ?? ""
+            let wait: TimeInterval?
+            if !stated.isEmpty, stated.utf8.allSatisfy({ (48...57).contains($0) }) { wait = TimeInterval(stated) }
+            else {
+                let format = DateFormatter()
+                format.locale = Locale(identifier: "en_US_POSIX"); format.timeZone = TimeZone(secondsFromGMT: 0)
+                format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+                wait = format.date(from: stated)?.timeIntervalSinceNow
+            }
+            // A server that asks for more than a minute gets its answer to the caller.
+            if let wait, wait >= 0 { return wait <= 60 ? wait : nil }
+        }
+        // Half to all of 0.5, 1, 2, 4 and then 8 seconds: clients that failed
+        // together don't come back together.
+        return 0.5 * TimeInterval(1 << min(attempt, 4)) * TimeInterval.random(in: 0.5...1)
+    }
+}
+
 /// Foundation URLSession baseline: ephemeral sessions, no cookie/cache/credential
-/// storage, no redirects or automatic retries, capped delegate accumulation.
+/// storage, no redirects, capped delegate accumulation.
 /// Each transfer owns its session and invalidates it on completion/cancellation.
 public struct URLSessionTransport: HTTPTransport {
     public init() {}
@@ -305,7 +374,10 @@ private final class URLSessionTransfer: NSObject, URLSessionDataDelegate, @unche
             let failure: any Error
             if native.domain == NSURLErrorDomain && native.code == NSURLErrorCancelled { failure = CancellationError() }
             else if native.domain == NSURLErrorDomain && native.code == NSURLErrorTimedOut { failure = TransportError.timedOut }
-            else { failure = TransportError.network(domain: native.domain, code: native.code) }
+            else {
+                lock.lock(); let started = self.response != nil; lock.unlock()
+                failure = started ? TransportError.interrupted(domain: native.domain, code: native.code) : TransportError.network(domain: native.domain, code: native.code)
+            }
             finish(.failure(failure)); return
         }
         lock.lock()

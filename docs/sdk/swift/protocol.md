@@ -157,12 +157,12 @@ timeout/cancellation/redirect contract, and clients recheck returned bounds.
 | Queued stream transport bytes | 64 KiB |
 | Raw failure capture | 8 MiB, independently configurable |
 | Headers | 256 fields / 64 KiB |
-| Timeout | 60 seconds, positive finite values up to one day |
+| Timeout | 30 seconds, positive finite values up to one day |
 
 Client/request response limits can only lower generated ceilings. Exact JSON,
 validation and native conversion retain their existing finite budgets. URLSession
 uses ephemeral sessions, disabled cookie/cache/credential persistence, redirect
-refusal and one SDK request per operation. Mutable transfer state is contained in
+refusal and one request per attempt. Mutable transfer state is contained in
 lock-protected Sendable adapters; continuations/user closures run outside locks.
 
 ## Explicit boundaries

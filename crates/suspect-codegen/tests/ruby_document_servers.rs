@@ -435,17 +435,10 @@ fn installed_gem_uses_effective_physical_document_server_bases() {
     );
     assert!(workspace.failed_document_uris().is_empty());
     std::fs::write(out.join("requests.json"),json!({"entry":*entry.seen.lock().unwrap(),"parts":*parts.seen.lock().unwrap(),"explicit":*explicit.seen.lock().unwrap()}).to_string()).unwrap();
-    for file in ruby_sdk::emit_sdk(&plan, &pkg).unwrap() {
-        let name = file.path.strip_prefix("ruby/").unwrap();
-        if !name.ends_with(".gemspec") {
-            assert_eq!(
-                std::fs::read(
-                    out.join("installed/gems/ruby-document-server-gate-0.1.0")
-                        .join(name)
-                )
-                .unwrap(),
-                file.content.as_bytes()
-            );
-        }
-    }
+    crate::installed::assert_installed(
+        &out.join("installed/gems/ruby-document-server-gate-0.1.0"),
+        "ruby/",
+        &ruby_sdk::emit_sdk(&plan, &pkg).unwrap(),
+        crate::installed::not_in_gem,
+    );
 }

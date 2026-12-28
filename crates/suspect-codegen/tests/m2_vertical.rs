@@ -328,17 +328,12 @@ fn ts_gate(plan: &TsHttpPlan, tools: &Toolchain, root: &Path) {
             root,
         );
         let installed = directory.join("node_modules/@suspect-fixtures/m2-canonical");
-        for file in &files {
-            let relative = file.path.strip_prefix("typescript/").unwrap();
-            if relative == "package-lock.json" {
-                continue; // npm intentionally omits it.
-            }
-            assert_eq!(
-                std::fs::read_to_string(installed.join(relative)).unwrap(),
-                file.content,
-                "installed provenance: {relative}"
-            );
-        }
+        crate::installed::assert_installed(
+            &installed,
+            "typescript/",
+            &files,
+            crate::installed::not_in_npm,
+        );
         if language == "javascript" {
             std::fs::write(directory.join("consumer.mjs"), consumer).unwrap();
             checked(

@@ -30,6 +30,8 @@ mod go_oauth;
 mod go_pagination;
 #[path = "../go_protocol.rs"]
 mod go_protocol;
+#[path = "../go_retries.rs"]
+mod go_retries;
 #[path = "../go_runtime_regressions.rs"]
 mod go_runtime_regressions;
 #[path = "../go_schema_v2.rs"]
@@ -40,3 +42,5 @@ mod go_schema_v3;
 mod go_stream_typed;
 #[path = "../go_validation.rs"]
 mod go_validation;
+#[path = "../support/retries.rs"]
+mod retries;

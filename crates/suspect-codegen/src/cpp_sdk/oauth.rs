@@ -2656,8 +2656,8 @@ const REPLAY_WRAPPER_HEAD: &str = r#"/// The replaying client-credentials creden
 /// fresh token, preserving method, URL and body while regenerating the
 /// authorization header. The second response is surfaced whatever it is: a
 /// second 401 reaches the caller as the declared error. The overall budget is
-/// one refresh plus one replay, never nested with other retry policies
-/// (requests are not retried today). Attaches served on stream-protected
+/// one refresh plus one replay, for each attempt; automatic retries never
+/// react to a 401. Attaches served on stream-protected
 /// operations are never replayed, because delivered stream data prevents a
 /// transparent restart. A refresh failure surfaces as the typed transport
 /// failure instead of a replay. The plain lifecycle keeps today's semantics:

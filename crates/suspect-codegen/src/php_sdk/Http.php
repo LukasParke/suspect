@@ -140,7 +140,10 @@ final readonly class ClientOptions
         public ?string $applicationId = null,
         /** Allow a plain-HTTP `serverUrl` to a non-loopback host (ADR 0035). Source-declared servers keep their scheme regardless. */
         public bool $allowInsecureHttp = false,
+        /** How often a failed call is sent again when that is safe, 0 through 10; null keeps the SDK's default. See the guide. */
+        public ?int $maxRetries = null,
     ) {
+        if ($maxRetries !== null && ($maxRetries < 0 || $maxRetries > 10)) { throw new SdkError('configuration', 'maxRetries must be from 0 to 10'); }
         if ($timeoutMilliseconds < 1 || $timeoutMilliseconds > 2147483647
             || $maxResponseBytes < 1 || $maxResponseBytes > RuntimeConfig::MAX_RESPONSE_BYTES
             || $maxRequestBytes < 1 || $maxRequestBytes > RuntimeConfig::MAX_REQUEST_BYTES
@@ -163,7 +166,11 @@ final readonly class RequestOptions
         public ?CancellationToken $cancellation = null,
         public ?int $maxCaptureBytes = null,
         public ?int $securityAlternative = null,
-    ) {}
+        /** Replaces the client's maxRetries for this call. */
+        public ?int $maxRetries = null,
+    ) {
+        if ($maxRetries !== null && ($maxRetries < 0 || $maxRetries > 10)) { throw new SdkError('configuration', 'maxRetries must be from 0 to 10'); }
+    }
 }
 
 /** One monotonic deadline covers preparation, transport, body conversion and completion. @internal */
@@ -198,6 +205,14 @@ final readonly class CallContext
     public function check(): void
     {
         $this->control->check();
+    }
+    /** Wait, unless the caller cancels. */
+    public function pause(int $milliseconds): void
+    {
+        for ($end = (float) hrtime(true) / 1000000 + $milliseconds; ($left = $end - (float) hrtime(true) / 1000000) > 0;) {
+            $this->check();
+            usleep((int) ceil(min($left, 50) * 1000));
+        }
     }
     public function remainingMilliseconds(): int
     {
@@ -275,7 +290,7 @@ final class CurlTransport implements StreamTransport
     public function open(HttpRequest $request): StreamResponse { return CurlBody::open($request); }
     public function send(HttpRequest $request): HttpResponse
     {
-        if (!extension_loaded('curl') || !defined('CURLOPT_PROTOCOLS_STR')) { throw new SdkError('transport', 'CurlTransport requires ext-curl with libcurl 7.85 or later'); }
+        if (!extension_loaded('curl') || !defined('CURLOPT_PROTOCOLS_STR')) { throw new SdkError('configuration', 'CurlTransport requires ext-curl with libcurl 7.85 or later'); }
         $request->check(); $urlParts=Wire::serverOrigin($request->url);
         $curl = curl_init();
         if ($curl === false) { throw new SdkError('transport', 'unable to initialize cURL'); }

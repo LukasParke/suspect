@@ -99,7 +99,13 @@ fn generate(contract: Arc<Contract>, options: &GenerationOptions) -> Vec<OutFile
 
 fn configured_options() -> GenerationOptions {
     GenerationOptions {
-        sdk_defaults: Some(SdkDefaults::v1()),
+        sdk_defaults: Some(SdkDefaults {
+            retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                max: 0,
+                ..Default::default()
+            },
+            ..SdkDefaults::v1()
+        }),
         ..GenerationOptions::default()
     }
 }
@@ -240,7 +246,8 @@ fn disabled_pagination_emits_nothing_new() {
     let off = GenerationOptions {
         sdk_defaults: Some(
             serde_json::from_value(json!({
-                "version": "v1", "pagination": "off"
+                "version": "v1",
+                "retries": {"max": 0}, "pagination": "off"
             }))
             .unwrap(),
         ),
@@ -271,7 +278,13 @@ fn plan_carries_the_pagination_outcome_only_when_configured() {
         contract.clone(),
         &selected,
         dart_sdk::DartConfig {
-            sdk_defaults: Some(SdkDefaults::v1()),
+            sdk_defaults: Some(SdkDefaults {
+                retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                    max: 0,
+                    ..Default::default()
+                },
+                ..SdkDefaults::v1()
+            }),
             ..Default::default()
         },
     )

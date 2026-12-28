@@ -208,14 +208,12 @@ fn install(plan: &Plan, label: &str) -> PathBuf {
         "consumer-install",
     );
     let installed = consumer.join("vendor").join(&plan.config().package_name);
-    for file in plan.render() {
-        let relative = file.path.strip_prefix("php/").unwrap();
-        assert_eq!(
-            fs::read(installed.join(relative)).unwrap(),
-            file.content.as_bytes(),
-            "installed bytes changed: {relative}"
-        );
-    }
+    crate::installed::assert_installed(
+        &installed,
+        "php/",
+        &plan.render(),
+        crate::installed::not_in_archive,
+    );
     checked(
         suspect_codegen::toolchain::php_command()
             .expect("PHP is gated by native_php()")

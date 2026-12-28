@@ -126,8 +126,9 @@ captures, credentials and causes. Cancellation/deadline causes remain accessible
 through `errors.Is` in both header and body phases.
 
 The default `net/http` transport ignores ambient proxies, disables automatic
-decompression and follows no redirects. The SDK adds no retries, pagination or
-linked calls. Request bodies have no replay factory. Standard transport
+decompression and follows no redirects. The SDK adds no linked calls;
+pagination and automatic retries follow the `sdk_defaults` policy
+([SDK generation guide](../../guide/sdk-generation.md#timeouts-and-retries)). Request bodies have no replay factory. Standard transport
 connection-recovery behavior and any injected transport policy remain explicit
 transport concerns.
 

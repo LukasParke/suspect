@@ -641,14 +641,11 @@ fn native_package(plan: &SdkPlan, prefix: &str) -> PathBuf {
         "gem-install",
     );
     let installed = directory.join("installed/gems/openrouter-0.1.0");
-    for (name, content) in files {
-        if !name.ends_with(".gemspec") {
-            assert_eq!(
-                std::fs::read(installed.join(name.strip_prefix("ruby/").unwrap())).unwrap(),
-                content.as_bytes()
-            );
-        }
-    }
+    let files: Vec<_> = files
+        .into_iter()
+        .map(|(path, content)| suspect_codegen::OutFile { path, content })
+        .collect();
+    crate::installed::assert_installed(&installed, "ruby/", &files, crate::installed::not_in_gem);
     std::fs::write(directory.join("production-assets.json"), serde_json::to_vec_pretty(&ruby_sdk::source_assets().iter().map(|(name, bytes)| json!({"path":name,"sha256":format!("{:x}", Sha256::digest(bytes))})).collect::<Vec<_>>()).unwrap()).unwrap();
     eprintln!(
         "Ruby credential-env native package: {}",

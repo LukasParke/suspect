@@ -115,13 +115,13 @@ internal static class Probe
         {
             string Read(string path){using var reader=new StreamReader(package.GetEntry(path)!.Open());return reader.ReadToEnd();}
             var xmlText=Read("lib/net8.0/Resources.Csharp.xml");var xml=XDocument.Parse(xmlText).Descendants("member").Select(m=>(string)m.Attribute("name")!).ToHashSet();
-            using var reference=JsonDocument.Parse(Read("docs/reference.json"));var html=string.Concat(package.Entries.Where(e=>e.FullName.StartsWith("docs/",StringComparison.Ordinal)&&e.FullName.EndsWith(".html",StringComparison.Ordinal)).OrderBy(e=>e.FullName,StringComparer.Ordinal).Select(e=>Read(e.FullName)));
+            using var reference=JsonDocument.Parse(File.ReadAllText("../csharp/docs/reference.json"));var html=string.Concat(Directory.GetFiles("../csharp/docs","*.html",SearchOption.AllDirectories).OrderBy(file=>file,StringComparer.Ordinal).Select(file=>File.ReadAllText(file)));
             Check(reference.RootElement.GetProperty("validation").GetProperty("profile").GetString()=="oas31-jsonschema202012-resources-dynamic","Installed rendered reference records exact v3 profile");
             foreach(var symbol in reference.RootElement.GetProperty("symbols").EnumerateArray())
             {Check(xml.Contains(symbol.GetProperty("xmlId").GetString()!),"Installed XML native symbol");Check(html.Contains("id=\""+symbol.GetProperty("id").GetString()+"\"",StringComparison.Ordinal),"Rendered source/native anchor");}
             Check(Read("README.md").Contains("Resource-scoped source validation",StringComparison.Ordinal)&&html.Contains("Indexed schema resources",StringComparison.Ordinal),"Installed guide explains dynamic carrier and indexed scope obligations");
             Check(xmlText.Contains("https://schemas.csharp.test/catalog",StringComparison.Ordinal)&&xmlText.Contains("https://storage.csharp.test/schema/catalog.json",StringComparison.Ordinal),"Compiler XML keeps logical metadata separate from physical ownership");
-            using var examples=JsonDocument.Parse(Read("examples/examples.json"));Check(examples.RootElement.GetProperty("diagnostics").GetArrayLength()==0&&examples.RootElement.GetProperty("operations").GetArrayLength()==8,"Source-bound installed example coverage");
+            using var examples=JsonDocument.Parse(File.ReadAllText("../csharp/examples/examples.json"));Check(examples.RootElement.GetProperty("diagnostics").GetArrayLength()==0&&examples.RootElement.GetProperty("operations").GetArrayLength()==8,"Source-bound installed example coverage");
         }
         using(var stream=typeof(Codecs).Assembly.GetManifestResourceStream("Suspect.ValidationProgram.json")!)
         using(var document=JsonDocument.Parse(stream))

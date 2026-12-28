@@ -272,6 +272,7 @@ pub(super) fn plan_with_capabilities(
         codec_roots.sort();
         codec_roots.dedup();
     }
+    let retries = p::plan_retries(&contract, options.sdk_defaults.as_ref())?;
     let mut schema_closure = wire.codec_schema_closure().to_vec();
     if !incoming.is_empty() {
         // The effective closure is recomputed over the merged roots once, so
@@ -790,6 +791,7 @@ pub(super) fn plan_with_capabilities(
         credential_env,
         pagination,
         oauth,
+        retries,
         stream_semantics,
         incoming,
         protocol: wire,

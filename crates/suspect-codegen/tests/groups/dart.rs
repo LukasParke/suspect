@@ -20,7 +20,11 @@ mod dart_oauth;
 mod dart_pagination;
 #[path = "../dart_protocol.rs"]
 mod dart_protocol;
+#[path = "../dart_retries.rs"]
+mod dart_retries;
 #[path = "../dart_sdk.rs"]
 mod dart_sdk;
 #[path = "../dart_stream_typed.rs"]
 mod dart_stream_typed;
+#[path = "../support/retries.rs"]
+mod retries;

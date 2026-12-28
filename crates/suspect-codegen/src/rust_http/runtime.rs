@@ -2,7 +2,7 @@
 //!
 //! Credentials and servers are caller-owned. Each operation owns its exchange;
 //! dropping a pending call or an item stream drops the response body. The runtime
-//! starts no tasks, performs no retries and infers no acquisition or paging loops.
+//! starts no tasks and infers no acquisition or paging loops.
 
 #![forbid(unsafe_code)]
 
@@ -11,6 +11,7 @@ mod errors;
 mod media;
 mod parameters;
 mod parts;
+mod retry;
 mod security;
 mod servers;
 mod stream;
@@ -31,7 +32,7 @@ pub use security::{Credential, CredentialProvider, Credentials};
 pub use stream::{Framing, ItemStream, encode_items};
 
 use crate::{JsonLimits, JsonValue};
-use std::{fmt, future::Future};
+use std::{fmt, future::Future, task::Poll, time::Duration};
 
 const MAX_EMPTY_CHUNKS: usize = 1_024;
 const POLL_SLACK: usize = 4_096;
@@ -43,6 +44,7 @@ pub type BoxError = Box<dyn std::error::Error + Send + Sync + 'static>;
 
 /// An already validated single outgoing request. Debug omits URL/header/body
 /// values because query and cookie credentials are also sensitive runtime data.
+#[derive(Clone)]
 pub struct Request {
     pub method: &'static str,
     pub url: String,
@@ -71,7 +73,7 @@ pub struct TransportResponse<B> {
 pub trait ResponseBody: Send {
     fn next_chunk(&mut self) -> impl Future<Output = Result<Option<Vec<u8>>, BoxError>> + Send;
 }
-/// One request and a pull-based response; adapters must not retry, redirect or
+/// One request and a pull-based response; adapters must not redirect or
 /// prebuffer an entire response. No executor is required by the core runtime.
 pub trait Transport: Send + Sync {
     type Body: ResponseBody;
@@ -79,6 +81,12 @@ pub trait Transport: Send + Sync {
         &self,
         request: Request,
     ) -> impl Future<Output = Result<TransportResponse<Self::Body>, BoxError>> + Send;
+
+    /// Waits this long and answers `true`. Timeouts and retries need the timer of
+    /// your executor, so a transport without this method has neither.
+    fn delay(&self, _duration: Duration) -> impl Future<Output = bool> + Send {
+        std::future::ready(false)
+    }
 }
 
 /// Explicit runtime selection and lower resource limits.
@@ -106,6 +114,12 @@ pub struct ClientOptions {
     /// Replaces the SDK identity token in the automatic attribution header:
     /// `<name>` or `<name>/<version>` of RFC 9110 tokens.
     pub application_id: Option<String>,
+    /// How long a call may take, with its retries and the whole body. For a
+    /// stream, until it starts. Default 30 seconds; `None` sets no limit.
+    pub timeout: Option<Duration>,
+    /// How often a failed call is repeated, up to 10. `None` uses the SDK's
+    /// default. Only calls that are safe to send twice are repeated.
+    pub max_retries: Option<u32>,
 }
 impl Default for ClientOptions {
     fn default() -> Self {
@@ -122,6 +136,8 @@ impl Default for ClientOptions {
             max_error_capture_bytes: DEFAULT_CAPTURE_BYTES,
             user_agent: None,
             application_id: None,
+            timeout: Some(Duration::from_secs(30)),
+            max_retries: None,
         }
     }
 }
@@ -269,6 +285,59 @@ impl<T: Transport> Client<T> {
         parameters: &[ParameterValue],
         body: Option<PreparedBody>,
     ) -> Result<Exchange<T::Body>, SdkError> {
+        self.timed(op, self.exchange(op, parameters, body)).await
+    }
+    /// Ends a call that takes longer than the client allows.
+    async fn timed<R>(
+        &self,
+        op: &'static Operation,
+        call: impl Future<Output = Result<R, SdkError>>,
+    ) -> Result<R, SdkError> {
+        let Some(limit) = self.options.timeout else {
+            return call.await;
+        };
+        let mut call = std::pin::pin!(call);
+        let mut delay = std::pin::pin!(self.transport.delay(limit));
+        let mut waiting = true;
+        std::future::poll_fn(move |context| {
+            if let Poll::Ready(outcome) = call.as_mut().poll(context) {
+                return Poll::Ready(outcome);
+            }
+            if waiting {
+                match delay.as_mut().poll(context) {
+                    Poll::Ready(true) => {
+                        return Poll::Ready(Err(SdkError::new(
+                            SdkErrorKind::Timeout,
+                            op.source,
+                            op.source,
+                            format!("the call took longer than {limit:?}"),
+                        )));
+                    }
+                    Poll::Ready(false) => waiting = false,
+                    Poll::Pending => {}
+                }
+            }
+            Poll::Pending
+        })
+        .await
+    }
+    async fn exchange(
+        &self,
+        op: &'static Operation,
+        parameters: &[ParameterValue],
+        body: Option<PreparedBody>,
+    ) -> Result<Exchange<T::Body>, SdkError> {
+        let retries = match (op.retries, self.options.max_retries) {
+            (_, Some(chosen)) if chosen > retry::MAX => {
+                return Err(representation_error(
+                    op.source,
+                    op.source,
+                    "max_retries must be at most 10",
+                ));
+            }
+            (None, _) => 0,
+            (Some(default), chosen) => chosen.unwrap_or(default),
+        };
         let limits = self.limits(op)?;
         let base = servers::resolve(op, &self.options)?;
         let mut path = op.path_template.to_string();
@@ -361,14 +430,14 @@ impl<T: Transport> Client<T> {
         }
         check_headers(op.source, op.source, &headers, op.limits.header, false)?;
         let url = servers::assemble(op, &base, &path, &query)?;
+        let request = Request {
+            method: op.method,
+            url,
+            headers,
+            body: body.map(|v| v.bytes),
+        };
         let response = self
-            .transport
-            .send(Request {
-                method: op.method,
-                url,
-                headers,
-                body: body.map(|v| v.bytes),
-            })
+            .repeat(request, retries)
             .await
             .map_err(|cause| {
                 SdkError::new(
@@ -409,7 +478,37 @@ impl<T: Transport> Client<T> {
         parameters: &[ParameterValue],
         body: Option<PreparedBody>,
     ) -> Result<RawResponse, SdkError> {
-        self.open(op, parameters, body).await?.read().await
+        self.timed(op, async {
+            self.exchange(op, parameters, body).await?.read().await
+        })
+        .await
+    }
+    /// Sends the request again while that is safe and likely to help.
+    async fn repeat(
+        &self,
+        request: Request,
+        retries: u32,
+    ) -> Result<TransportResponse<T::Body>, BoxError> {
+        let started = std::time::Instant::now();
+        for attempt in 0..retries {
+            let outcome = self.transport.send(request.clone()).await;
+            // Asking again does not help when the credentials could not be renewed.
+            if outcome.as_ref().is_err_and(|error| error.is::<SdkError>()) {
+                return outcome;
+            }
+            let Some(wait) = retry::delay(attempt, outcome.as_ref().ok()) else {
+                return outcome;
+            };
+            if self
+                .options
+                .timeout
+                .is_some_and(|limit| started.elapsed() + wait >= limit)
+                || !self.transport.delay(wait).await
+            {
+                return outcome;
+            }
+        }
+        self.transport.send(request).await
     }
 }
 

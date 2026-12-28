@@ -115,7 +115,8 @@ fn configured_options() -> GenerationOptions {
     GenerationOptions {
         sdk_defaults: Some(
             serde_json::from_value::<SdkDefaults>(json!({
-                "version":"v1","pagination":"auto",
+                "version":"v1",
+                "retries": {"max": 0},"pagination":"auto",
                 "oauth":{"schemes":{
                     "service":{
                         "client_id_env":"SDK_OAUTH_TEST_CLIENT_ID",
@@ -169,6 +170,7 @@ fn discovery_options() -> GenerationOptions {
         sdk_defaults: Some(
             serde_json::from_value::<SdkDefaults>(json!({
                 "version":"v1",
+                "retries": {"max": 0},
                 "oauth":{"schemes":{
                     "identity":{
                         "client_id_env":"SDK_OAUTH_DISCOVERY_ID",
@@ -251,7 +253,8 @@ fn discovery_schemes_emit_the_discovery_engine() {
 fn sdk_defaults_compile_the_oauth_plan_into_the_v3_plan_only() {
     let contract = contract();
     let defaults: SdkDefaults =
-        serde_json::from_value(json!({"version":"v1","oauth":"auto"})).unwrap();
+        serde_json::from_value(json!({"version":"v1", "retries": {"max": 0},"oauth":"auto"}))
+            .unwrap();
     let plan = rust_http::plan_http_v3(
         contract.clone(),
         &selection(&contract),
@@ -286,7 +289,8 @@ fn sdk_defaults_compile_the_oauth_plan_into_the_v3_plan_only() {
         rust_http::HttpConfig {
             sdk_defaults: Some(
                 serde_json::from_value(json!({
-                    "version":"v1","oauth":"auto"
+                    "version":"v1",
+                    "retries": {"max": 0},"oauth":"auto"
                 }))
                 .unwrap(),
             ),
@@ -302,7 +306,8 @@ fn sdk_defaults_compile_the_oauth_plan_into_the_v3_plan_only() {
         rust_http::HttpConfig {
             sdk_defaults: Some(
                 serde_json::from_value(json!({
-                    "version":"v1","oauth":"off"
+                    "version":"v1",
+                    "retries": {"max": 0},"oauth":"off"
                 }))
                 .unwrap(),
             ),
@@ -487,6 +492,7 @@ fn schemes_without_executable_flows_emit_nothing() {
             sdk_defaults: Some(
                 serde_json::from_value::<SdkDefaults>(json!({
                     "version":"v1",
+                    "retries": {"max": 0},
                     "oauth":{"schemes":{"legacy":{}}}
                 }))
                 .unwrap(),
@@ -529,6 +535,7 @@ fn authorization_code_only_schemes_emit_the_pkce_runtime() {
         sdk_defaults: Some(
             serde_json::from_value::<SdkDefaults>(json!({
                 "version":"v1",
+                "retries": {"max": 0},
                 "oauth":{"schemes":{"legacy":{"client_id_env":"SDK_OAUTH_TEST_PUBLIC_ID"}}}
             }))
             .unwrap(),
@@ -2041,6 +2048,7 @@ fn code_only_options() -> GenerationOptions {
         sdk_defaults: Some(
             serde_json::from_value::<SdkDefaults>(json!({
                 "version":"v1",
+                "retries": {"max": 0},
                 "oauth":{"schemes":{"userOAuth":{
                     "client_id_env":"SDK_REPLAY_CLIENT_ID",
                     "client_secret_env":"SDK_REPLAY_CLIENT_SECRET"

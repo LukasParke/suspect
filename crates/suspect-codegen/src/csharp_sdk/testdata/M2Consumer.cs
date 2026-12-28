@@ -289,13 +289,14 @@ static class Probe
         using var archive = ZipFile.OpenRead(package);
         string Read(string path) { using var stream = archive.GetEntry(path)!.Open(); using var reader = new StreamReader(stream); return reader.ReadToEnd(); }
         var native = XDocument.Parse(Read("lib/net8.0/Suspect.Csharp.M2.xml")).Descendants("member").Select(e => (string)e.Attribute("name")!).ToHashSet();
-        using var reference = JsonDocument.Parse(Read("docs/reference.json")); var html = string.Concat(archive.Entries.Where(e=>e.FullName.StartsWith("docs/",StringComparison.Ordinal)&&e.FullName.EndsWith(".html",StringComparison.Ordinal)).OrderBy(e=>e.FullName,StringComparer.Ordinal).Select(e=>Read(e.FullName)));
+        using var reference = JsonDocument.Parse(File.ReadAllText("../csharp/docs/reference.json")); var html = string.Concat(Directory.GetFiles("../csharp/docs","*.html",SearchOption.AllDirectories).OrderBy(file=>file,StringComparer.Ordinal).Select(file=>File.ReadAllText(file)));
         foreach (var symbol in reference.RootElement.GetProperty("symbols").EnumerateArray())
         {
             Check(native.Contains(symbol.GetProperty("xmlId").GetString()!), "Native compiler documentation identity: " + symbol.GetProperty("xmlId"));
             Check(html.Contains("id=\"" + symbol.GetProperty("id").GetString() + "\""), "Browsable native symbol anchor");
         }
-        Check(archive.GetEntry("examples/Program.cs") is not null && archive.GetEntry("examples/examples.json") is not null, "Packaged executable samples and provenance");
+        Check(File.Exists("../csharp/examples/Program.cs") && File.Exists("../csharp/examples/examples.json"), "Generated executable samples and provenance");
+        Check(!archive.Entries.Any(e => e.FullName.StartsWith("docs/", StringComparison.Ordinal) || e.FullName.StartsWith("examples/", StringComparison.Ordinal)), "Repository-only files stay out of the installed package");
     }
 }
 

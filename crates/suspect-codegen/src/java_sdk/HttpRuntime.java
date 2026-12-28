@@ -5,7 +5,10 @@ import java.net.*;
 import java.net.http.*;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.DateTimeException;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
@@ -106,7 +109,9 @@ public final class HttpRuntime implements AutoCloseable {
             public Builder securityAlternative(int value){choices.securityAlternative(value);return this;}
             /** Default Accept header. @param value header @return builder */
             public Builder accept(String value){choices.accept(value);return this;}
-            /** Whole call/stream deadline. @param value duration @return builder */
+            /** How often a failed call is sent again when that is safe; see the README. @param value 0 through 10 @return builder */
+            public Builder maxRetries(int value){choices.maxRetries(value);return this;}
+            /** Deadline of a whole call with its retries, and of a stream. @param value duration @return builder */
             public Builder timeout(Duration value){timeout=Objects.requireNonNull(value);return this;}
             /** Total response/stream byte ceiling. @param value bytes @return builder */
             public Builder maxResponseBytes(int value){maxResponseBytes=value;return this;}
@@ -136,6 +141,8 @@ public final class HttpRuntime implements AutoCloseable {
     record Operation(JsonObject wire) {
         String source(){return Protocol.source(wire);}
         String method(){return text(wire,"method");}
+        /** Repetitions after the first attempt. A call that isn't safe to send twice has none. */
+        int retries(RequestOptions call,RequestOptions client){JsonValue value=get(wire,"retries");return value==JsonNull.INSTANCE?0:call.maxRetries!=null?call.maxRetries:client.maxRetries!=null?client.maxRetries:(int)number(value);}
     }
     record Parameter(int index,JsonValue value) {}
     record Prepared(List<Parameter> parameters,WireValue body) {}
@@ -224,7 +231,7 @@ public final class HttpRuntime implements AutoCloseable {
         final CompletableFuture<T> result=new CompletableFuture<>();final Set<Future<?>> tasks=ConcurrentHashMap.newKeySet();final AtomicBoolean released=new AtomicBoolean();
         volatile CompletableFuture<HttpResponse<Received>> sending;volatile Received received;volatile HttpResponse.BodySubscriber<Received> subscriber;volatile Selection selection;volatile ScheduledFuture<?> timer;volatile boolean transferred;volatile int responseStatus;
         volatile EventStream<?> eventStream;volatile SdkException terminalFailure;
-        final Duration timeout;
+        final Duration timeout;final long started=System.nanoTime();volatile int attempts;
         Exchange(Operation op,RequestOptions request,Function<ModelCodec.Context,Prepared> prepare,Function<RawResponse,T> decode){this.op=op;this.request=request;this.prepare=prepare;this.decode=decode;timeout=request.timeout==null?options.timeout:request.timeout;
             result.whenComplete((v,e)->{if(result.isCancelled()){terminalFailure=error("cancelled");abortBody(terminalFailure);release();}else if(!transferred)release();});}
         void start(){try{timer=deadlines.schedule(()->abort("timeout"),timeout.toNanos(),TimeUnit.NANOSECONDS);if(released.get()){timer.cancel(false);return;}task(workers.submit(this::send));}catch(RejectedExecutionException e){abort("closed");}}
@@ -233,7 +240,11 @@ public final class HttpRuntime implements AutoCloseable {
             try{
                 if(released.get())return;
                 ModelCodec.Context c=new ModelCodec.Context(options.codecLimits.withJson(options.codecLimits.json().withOutputBytes(Math.min(options.maxRequestBytes,options.codecLimits.json().maxOutputBytes()))));
-                Prepared prepared=prepare.apply(c);HttpRequest outgoing=request(op,prepared,request,c,timeout);if(released.get())return;
+                Prepared prepared=prepare.apply(c);HttpRequest outgoing=request(op,prepared,request,c,timeout);if(!released.get())attempt(outgoing);
+            }catch(RuntimeException error){result.completeExceptionally(classify(error,false));}
+        }
+        void attempt(HttpRequest outgoing){
+            try{
                 HttpResponse.BodyHandler<Received> handler=info->{
                     responseStatus=info.statusCode();Selection selected=select(op,info,options);selection=selected;
                     if(selected.stream()){
@@ -246,6 +257,7 @@ public final class HttpRuntime implements AutoCloseable {
                 sending=sent;if(released.get())cancel(sent);
                 sent.whenComplete((response,error)->{
                     if(released.get())return;
+                    long wait=again(response,error);if(wait>=0){repeat(outgoing,response,wait);return;}
                     if(error!=null){result.completeExceptionally(classify(error,true));return;}
                     received=response.body();
                     try{task(workers.submit(()->{
@@ -255,6 +267,17 @@ public final class HttpRuntime implements AutoCloseable {
                     }));}catch(RejectedExecutionException failure){abort("closed");}
                 });
             }catch(RuntimeException error){result.completeExceptionally(classify(error,false));}
+        }
+        /** Nanoseconds to wait before the next attempt, or -1 when this outcome is final. */
+        long again(HttpResponse<Received> response,Throwable error){
+            if(attempts>=op.retries(request,options.choices))return -1;
+            if(error!=null){Throwable cause=unwrap(error);if(responseStatus!=0||!(cause instanceof IOException)||cause instanceof HttpTimeoutException||cause instanceof SocketTimeoutException)return -1;}
+            long wait=retryDelay(attempts,response);return wait<timeout.toNanos()-(System.nanoTime()-started)?wait:-1;
+        }
+        void repeat(HttpRequest outgoing,HttpResponse<Received> response,long wait){
+            attempts++;if(response!=null)response.body().stop(null);received=null;subscriber=null;selection=null;responseStatus=0;
+            try{task(deadlines.schedule(()->{if(!released.get())try{task(workers.submit(()->attempt(outgoing)));}catch(RejectedExecutionException e){abort("closed");}},wait,TimeUnit.NANOSECONDS));}
+            catch(RejectedExecutionException e){abort("closed");}
         }
         SdkException error(String kind){return error(kind,"");}
         SdkException error(String kind,String detail){Received data=received;return new SdkException(kind,op.source(),responseStatus,data==null?new byte[0]:data.capture(options.maxCaptureBytes),data!=null&&(!data.complete()||data.size()>options.maxCaptureBytes),"","",detail);}
@@ -269,6 +292,19 @@ public final class HttpRuntime implements AutoCloseable {
         void abortBody(SdkException failure){EventStream<?> stream=eventStream;if(stream!=null)stream.abort(failure);Received body=received;if(body!=null)body.stop(failure);cancel(sending);for(Future<?> task:tasks)cancel(task);}
         void abort(String kind){if(released.get())return;terminalFailure=error(kind);result.completeExceptionally(terminalFailure);abortBody(terminalFailure);release();}
         void release(){if(!released.compareAndSet(false,true))return;pending.remove(this);if(timer!=null)timer.cancel(false);if(received instanceof StreamBuffer stream)stream.stop(null);cancel(sending);for(Future<?> task:tasks)if(result.isCompletedExceptionally())cancel(task);tasks.clear();}
+    }
+    /** The wait before the next attempt, or -1 when the outcome is final. No response is a failed connection. */
+    private static long retryDelay(int attempts,HttpResponse<?> response){
+        if(response!=null){
+            if(!Set.of(408,429,500,502,503,504).contains(response.statusCode()))return -1;
+            String stated=response.headers().firstValue("retry-after").orElse("").trim();Duration wait=null;
+            if(stated.matches("[0-9]+"))wait=Duration.ofSeconds(stated.length()>9?Integer.MAX_VALUE:Integer.parseInt(stated));
+            else if(!stated.isEmpty())try{wait=Duration.between(Instant.now(),DateTimeFormatter.RFC_1123_DATE_TIME.parse(stated,Instant::from));}catch(DateTimeException ignored){}
+            // A server that asks for more than a minute gets its answer to the caller.
+            if(wait!=null&&!wait.isNegative())return wait.compareTo(Duration.ofMinutes(1))>0?-1:wait.toNanos();
+        }
+        // Half to all of 0.5, 1, 2, 4 and then 8 seconds: clients that failed together don't come back together.
+        long limit=Duration.ofMillis(500L<<Math.min(attempts,4)).toNanos();return ThreadLocalRandom.current().nextLong(limit/2,limit+1);
     }
     private static void cancel(Future<?> value){if(value!=null)try{if(!value.isDone())value.cancel(true);}catch(RuntimeException ignored){}}
 

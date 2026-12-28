@@ -119,12 +119,12 @@ impl CodecPlan {
 /// `default-features = false` leaves models and codecs without any dependency.
 pub(crate) fn cargo_manifest(package_name: &str, version: &str, http: bool) -> String {
     let features = if http {
-        "http = [\"dep:url\"]\nreqwest-rustls = [\"http\", \"dep:reqwest\", \"reqwest/rustls-tls\"]\n"
+        "http = [\"dep:url\"]\nreqwest-rustls = [\"http\", \"dep:reqwest\", \"reqwest/rustls-tls\", \"dep:tokio\"]\n"
     } else {
         ""
     };
     let dependencies = if http {
-        "url = { version = \"2.5.8\", optional = true }\nreqwest = { version = \"0.12.28\", optional = true, default-features = false }\n"
+        "url = { version = \"2.5.8\", optional = true }\nreqwest = { version = \"0.12.28\", optional = true, default-features = false }\ntokio = { version = \"1\", optional = true, default-features = false, features = [\"time\"] }\n"
     } else {
         ""
     };

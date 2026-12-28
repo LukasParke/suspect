@@ -13,6 +13,7 @@ suspect gen sdk examples/contract-testing/petstore.openapi.yaml \
 Add `--defaults FILE` (or configure `sdk_defaults` in a `suspect gen session`
 file) to enable the `sdk_defaults` v1 generation policy: one stable
 environment-variable convention for credentials, automatic pagination helpers,
+automatic retries,
 a versioned attribution header on every request, and an explicit OAuth
 lifecycle policy. Absent fields resolve to documented defaults, unknown fields
 are errors, and every accepted value participates in the generation
@@ -64,6 +65,10 @@ field of a `suspect gen session` configuration:
         "getReport": false
       },
       "page_size": 100
+    },
+    "retries": {
+      "max": 2,
+      "operations": { "createReport": true, "getNextJob": false }
     },
     "oauth": {
       "mode": "auto",
@@ -318,6 +323,32 @@ generated only for operations the planner actually paginated.
 Every backend has native behavioral tests that compile and execute the emitted
 helpers where a toolchain exists on the host.
 
+## Timeouts and retries
+
+Every call has a deadline: 30 seconds unless the client sets another one. It
+covers the whole call, including the waits between attempts and reading the
+body. For a stream, see the package's own guide: some languages stop the clock
+once the stream has started, others count its whole lifetime.
+
+With `sdk_defaults`, a client repeats a failed call by itself, twice at most:
+
+| | Rule |
+| --- | --- |
+| Which calls | `GET`, `HEAD`, `OPTIONS`, `TRACE`, `PUT`, `DELETE` and `QUERY`, which may be sent twice (RFC 9110, section 9.2.2). `retries.operations` adds or removes single operations by `operationId`. |
+| After what | A connection that failed, or status 408, 429, 500, 502, 503 or 504. Never after a timeout or a cancellation, and never once a response has started. |
+| How long it waits | What `Retry-After` says, as seconds or a date. Otherwise 0.5, 1, 2, 4, then 8 seconds, each shortened at random by up to half. |
+| When it gives up | After `retries.max` repetitions, when `Retry-After` asks for more than 60 seconds, or when the wait does not fit in the deadline. The caller gets the last answer. |
+
+`operations` is where you correct a contract's methods. Set a `GET` that changes
+something on the server to `false`, and a `POST` that can be sent twice, for
+example because it carries an idempotency key, to `true`. An `operationId` that
+the contract does not have is an error, `sdk-retries-operation-unknown`.
+
+`max` takes 0 to 10; 0 leaves retries off until a client asks for them. A client
+can always choose its own number (`maxRetries`, `max_retries` or `MaxRetries`),
+but it never repeats an operation that is not safe to send twice. Without
+`sdk_defaults` the setting exists and starts at 0.
+
 ## OAuth lifecycle
 
 ### Compiled descriptors
@@ -398,9 +429,9 @@ provider itself attached, it performs exactly **one coordinated refresh**
 and exactly **one replay** of the request with the fresh token, preserving
 method, URL and body while regenerating headers through the normal attach path.
 The second response is surfaced whatever it is: a second 401 reaches the caller
-as the declared error, and the overall budget is one refresh plus one replay,
-never nested with other retry policies
-([ADR 0025](../adr/0025-one-http-exchange-per-call.md)). Attaches for
+as the declared error, and the budget is one refresh plus one replay for each
+attempt; [automatic retries](#timeouts-and-retries) never react to a 401
+([ADR 0046](../adr/0046-clients-repeat-only-what-is-safe.md)). Attaches for
 **stream-protected requirements are never replayed**, because delivered stream
 data prevents a transparent restart, and lifecycle endpoints are never
 replayed; a failed refresh surfaces as the typed authentication failure instead

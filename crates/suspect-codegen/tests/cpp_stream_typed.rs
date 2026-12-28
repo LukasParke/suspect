@@ -291,7 +291,14 @@ fn control_operations_without_discrimination_emit_nothing() {
 #[test]
 fn sdk_defaults_neither_enable_nor_disable_typed_stream_emission() {
     let with_defaults = GenerationOptions {
-        sdk_defaults: Some(SdkDefaults::v1()),
+        sdk_defaults: Some(SdkDefaults {
+            // Automatic retries are described in the README.
+            retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                max: 0,
+                ..Default::default()
+            },
+            ..SdkDefaults::v1()
+        }),
         ..GenerationOptions::default()
     };
     let mut configured = generate_document(stream_document(), &with_defaults);

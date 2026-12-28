@@ -130,6 +130,7 @@ pub(super) fn plan(
         })?;
     let credential_env =
         crate::credential_env::plan_with_defaults(&contract, &protocol, config.credential_env.as_ref(), config.sdk_defaults.as_ref())?;
+    let retries = w::plan_retries(&contract, config.sdk_defaults.as_ref())?;
     let pagination_outcome = match config.sdk_defaults.as_ref() {
         Some(defaults) => Some(w::plan_pagination(&contract, &protocol, Some(defaults))?),
         None => None,
@@ -610,6 +611,7 @@ pub(super) fn plan(
         credential_env,
         pagination,
         oauth,
+        retries,
         stream_events: super::stream_events::StreamEventsPlan {
             semantics: stream_semantics,
             operations: stream_events,

@@ -329,6 +329,7 @@ pub struct Plan {
     protocol: wire::ProtocolPlan,
     examples: ExamplePlan,
     credential_env: Option<crate::credential_env::CredentialEnvPlan>,
+    retries: crate::http_protocol::RetryPlan,
     pagination: Option<pagination::PaginationPlan>,
     oauth: Option<wire::OAuthPlan>,
     /// The compiled, infallible typed-stream semantics and the lowered

@@ -591,7 +591,7 @@ fn installed_scoped_sdk_models_types_examples_and_wire() {
         let result=format!("{}{}",String::from_utf8_lossy(&output.stdout),String::from_utf8_lossy(&output.stderr));std::fs::write(dir.join(format!("types-negative-{i}.log")),&result).unwrap();
         assert!(!output.status.success()&&result.contains("Ruby::")&&!result.contains("UnknownConstant"),"negative type witness did not run: {snippet}\n{result}");
     }
-    for file in ruby_sdk::emit_sdk(
+    let files = ruby_sdk::emit_sdk(
         &plan,
         &PackageConfig {
             name: "ruby-schema-v2-gate".into(),
@@ -600,15 +600,6 @@ fn installed_scoped_sdk_models_types_examples_and_wire() {
             namespace: "RubySchemaV2".into(),
         },
     )
-    .unwrap()
-    {
-        let relative = file.path.strip_prefix("ruby/").unwrap();
-        if !relative.ends_with(".gemspec") {
-            assert_eq!(
-                std::fs::read(installed.join(relative)).unwrap(),
-                file.content.as_bytes(),
-                "installed artifact was modified: {relative}"
-            );
-        }
-    }
+    .unwrap();
+    crate::installed::assert_installed(&installed, "ruby/", &files, crate::installed::not_in_gem);
 }

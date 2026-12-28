@@ -28,6 +28,7 @@ pub struct SdkPlan {
     /// Allocated protocol symbols.
     pub surface: Surface,
     credential_env: Option<crate::credential_env::CredentialEnvPlan>,
+    pub(super) retries: crate::http_protocol::RetryPlan,
     pagination: Option<crate::http_protocol::PaginationOutcome>,
     oauth: Option<crate::http_protocol::OAuthPlan>,
     /// Compiled typed-stream semantics, carried from the infallible shared
@@ -201,6 +202,7 @@ pub(in crate::php_sdk) fn plan_sdk_mode(
         )?),
         None => None,
     };
+    let retries = crate::http_protocol::plan_retries(&contract, config.sdk_defaults.as_ref())?;
     // Compiled typed-stream semantics are infallible and unconditional: they
     // record the declared event kinds, payload codecs, sentinel and completion
     // policies for every operation stream media. Emission stays conditional on
@@ -411,6 +413,7 @@ pub(in crate::php_sdk) fn plan_sdk_mode(
         credential_env,
         pagination,
         oauth,
+        retries,
         stream_semantics,
         incoming,
         incoming_receipts,

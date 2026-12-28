@@ -20,7 +20,11 @@ mod cpp_oauth;
 mod cpp_pagination;
 #[path = "../cpp_protocol.rs"]
 mod cpp_protocol;
+#[path = "../cpp_retries.rs"]
+mod cpp_retries;
 #[path = "../cpp_sdk.rs"]
 mod cpp_sdk;
 #[path = "../cpp_stream_typed.rs"]
 mod cpp_stream_typed;
+#[path = "../support/retries.rs"]
+mod retries;

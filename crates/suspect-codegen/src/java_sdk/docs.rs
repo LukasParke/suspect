@@ -722,7 +722,7 @@ pub(crate) fn readme(plan: &SdkPlan) -> String {
         }
         text.push('\n');
     }
-    text.push_str(include_str!("readme-runtime.md"));
+    text.push_str(&include_str!("readme-runtime.md").replace("{{retries}}", &plan.retries.guide("maxRetries")));
     text
 }
 pub(crate) fn reference(plan: &SdkPlan) -> String {

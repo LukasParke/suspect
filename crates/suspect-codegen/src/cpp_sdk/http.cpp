@@ -1,4 +1,8 @@
 #include "@PACKAGE@/protocol.hpp"
+#include <condition_variable>
+#include <cstdio>
+#include <mutex>
+#include <random>
 
 namespace @NAMESPACE@ {
 namespace {
@@ -60,6 +64,8 @@ Settings settings(const ClientOptions& client,const CallOptions& call,const Sour
     if(client.timeout.count()<=0||client.timeout.count()>86'400'000||timeout.count()<=0||timeout>client.timeout)
         http_fail(SdkError::Kind::Configuration,source,"timeout must be positive, at most a day and no larger than client timeout");
     result.transfer.stop=call.stop;result.transfer.deadline=std::chrono::steady_clock::now()+timeout;
+    result.max_retries=call.max_retries?call.max_retries:client.max_retries;
+    if(result.max_retries.value_or(0)>10)http_fail(SdkError::Kind::Configuration,source,"max_retries must be from 0 to 10");
     result.control().check(source);
     if(client.server_url && client.server_url->size()>result.max_request_bytes)http_fail(SdkError::Kind::ResourceLimit,source,"server URL exceeds request ceiling");
     if(client.document_url && client.document_url->size()>result.max_request_bytes)http_fail(SdkError::Kind::ResourceLimit,source,"document URL exceeds request ceiling");
@@ -136,10 +142,54 @@ void bound_metadata(ResponseMetadata& value,const TransportOptions& options){
     value.headers.resize(count);
     if(value.content_type.size()>options.max_header_bytes)value.content_type.resize(options.max_header_bytes);
 }
-Result<HttpExchange,SdkError> open_exchange(const std::shared_ptr<const Transport>& transport,const HttpRequest& request,const Settings& settings,const Source& source){
-    using R=Result<HttpExchange,SdkError>;
+// `Retry-After` is a number of seconds or a date in the future.
+static Presence<std::chrono::seconds> retry_after(const Headers& headers){
+    for(const auto& [name,raw]:headers){
+        if(lower_ascii(name)!="retry-after")continue;
+        const auto first=raw.find_first_not_of(" \t");if(first==std::string::npos)return std::nullopt;
+        const auto value=raw.substr(first,raw.find_last_not_of(" \t")-first+1);
+        if(value.find_first_not_of("0123456789")==std::string::npos)return std::chrono::seconds(value.size()>9?999'999'999:std::stol(value));
+        // `Sun, 06 Nov 1994 08:49:37 GMT`, the only form that servers may send.
+        int day=0,year=0,hour=0,minute=0,second=0,end=0;char month[4]{};
+        if(std::sscanf(value.c_str(),"%*3[A-Za-z], %2d %3[A-Za-z] %4d %2d:%2d:%2d GMT%n",&day,month,&year,&hour,&minute,&second,&end)!=6||static_cast<std::size_t>(end)!=value.size())return std::nullopt;
+        const auto place=std::string_view("JanFebMarAprMayJunJulAugSepOctNovDec").find(month);if(place==std::string_view::npos||place%3)return std::nullopt;
+        const std::chrono::year_month_day date{std::chrono::year{year},std::chrono::month{static_cast<unsigned>(place/3+1)},std::chrono::day{static_cast<unsigned>(day)}};
+        if(!date.ok())return std::nullopt;
+        const auto wait=std::chrono::sys_days{date}+std::chrono::hours{hour}+std::chrono::minutes{minute}+std::chrono::seconds{second}-std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+        if(wait.count()<0)return std::nullopt;
+        return std::chrono::duration_cast<std::chrono::seconds>(wait);
+    }
+    return std::nullopt;
+}
+// The wait before the next attempt, or absent when the outcome is final.
+static Presence<std::chrono::milliseconds> retry_delay(unsigned attempt,const Result<HttpExchange,TransportError>& outcome){
+    if(outcome){
+        const auto status=outcome.value().status;
+        if(status!=408&&status!=429&&status!=500&&status!=502&&status!=503&&status!=504)return std::nullopt;
+        // A server that asks for more than a minute gets its answer to the caller.
+        if(const auto wait=retry_after(outcome.value().headers))return *wait>std::chrono::minutes(1)?Presence<std::chrono::milliseconds>{}:Presence<std::chrono::milliseconds>{*wait};
+    }else{
+        const auto& error=outcome.error();
+        if((error.kind!=TransportError::Kind::Network&&error.kind!=TransportError::Kind::Tls)||error.response||error.cause)return std::nullopt;
+    }
+    // Half to all of 0.5, 1, 2, 4 and then 8 seconds: clients that failed together don't come back together.
+    const int limit=500<<std::min(attempt,4u);std::random_device random;
+    return std::chrono::milliseconds(std::uniform_int_distribution<int>(limit/2,limit)(random));
+}
+Result<HttpExchange,SdkError> open_exchange(const std::shared_ptr<const Transport>& transport,const HttpRequest& request,const Settings& settings,const Operation& operation){
+    using R=Result<HttpExchange,SdkError>;const auto& source=operation.source;
     if(!transport)http_fail(SdkError::Kind::Configuration,source,"client transport is absent");settings.control().check(source);
-    auto opened=[&]()->Result<HttpExchange,TransportError>{try{return transport->open(request,settings.transfer);}catch(...){TransportError error;error.message="injected transport threw";error.cause=std::current_exception();return Result<HttpExchange,TransportError>::failure(std::move(error));}}();
+    auto send=[&]()->Result<HttpExchange,TransportError>{try{return transport->open(request,settings.transfer);}catch(...){TransportError error;error.message="injected transport threw";error.cause=std::current_exception();return Result<HttpExchange,TransportError>::failure(std::move(error));}};
+    auto opened=send();
+    const auto allowed=operation.retries?settings.max_retries.value_or(*operation.retries):0u;
+    for(unsigned attempt=0;attempt<allowed;++attempt){
+        const auto wait=retry_delay(attempt,opened);
+        if(!wait||*wait>=settings.transfer.deadline-std::chrono::steady_clock::now())break;
+        if(opened)opened.value().close();
+        std::mutex mutex;std::condition_variable_any wake;std::unique_lock lock(mutex);
+        wake.wait_for(lock,settings.transfer.stop,*wait,[]{return false;});
+        settings.control().check(source);opened=send();
+    }
     if(!opened){auto error=std::move(opened).error();if(error.response)bound_metadata(*error.response,settings.transfer);return R::failure(transport_error(std::move(error),source));}
     auto result=std::move(opened).value();
     auto fail=[&](SdkError::Kind kind,const char* message){SdkError error;error.kind=kind;error.source=source;error.message=message;ResponseMetadata retained;retained.status=result.status;retained.headers=std::move(result.headers);bound_metadata(retained,settings.transfer);error.response=std::move(retained);if(result.body)result.body->close();return R::failure(std::move(error));};
@@ -189,7 +239,7 @@ Result<HttpResponse,SdkError> collect(HttpExchange response,const Settings& sett
     }
     return R::success(std::move(result));
 }
-Result<HttpResponse,SdkError> exchange(const std::shared_ptr<const Transport>& transport,const HttpRequest& request,const Settings& settings,const Source& source){auto opened=open_exchange(transport,request,settings,source);if(!opened)return Result<HttpResponse,SdkError>::failure(std::move(opened).error());return collect(std::move(opened).value(),settings,source);}
+Result<HttpResponse,SdkError> exchange(const std::shared_ptr<const Transport>& transport,const HttpRequest& request,const Settings& settings,const Operation& operation){auto opened=open_exchange(transport,request,settings,operation);if(!opened)return Result<HttpResponse,SdkError>::failure(std::move(opened).error());return collect(std::move(opened).value(),settings,operation.source);}
 SdkError codec_error(const Operation& operation,CodecError error,Presence<ResponseMetadata> response){
     SdkError result;result.kind=response?SdkError::Kind::ResponseDecoding:SdkError::Kind::RequestRepresentation;
     if(!response&&error.kind==CodecError::Kind::Validation)result.kind=SdkError::Kind::RequestValidation;

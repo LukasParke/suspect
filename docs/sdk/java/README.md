@@ -157,9 +157,9 @@ exceptions cannot replace primary resource failures or cancellation.
 `close()` releases owned HTTP, worker and deadline resources and terminates
 in-flight calls. Injected clients retain caller ownership and must disable
 redirects, cookies and implicit authentication. SDK-owned transports also
-disable environment proxy selection. The SDK adds no retries
-([ADR 0025](../../adr/0025-one-http-exchange-per-call.md)); pagination helpers are
-generated only under an `sdk_defaults` pagination policy.
+disable environment proxy selection. Automatic retries follow the
+[SDK generation guide](../../guide/sdk-generation.md#timeouts-and-retries);
+pagination helpers are generated only under an `sdk_defaults` pagination policy.
 
 ### Native protocol surface
 

@@ -258,7 +258,7 @@ pub(super) fn media(m: &PlannedMedia, plan: &HttpPlan) -> Value {
 
 pub(super) fn operation(op: &PlannedOperation, plan: &HttpPlan) -> Value {
     json!({"ID":op.operation_id,"Method":op.wire.method().as_str(),"Path":op.wire.path(),"Source":at(&op.source),
-        "MaxRequest":plan.config.max_request_bytes,"MaxResponse":plan.config.max_response_bytes,"MaxPart":plan.config.max_part_bytes,"MaxItem":plan.config.max_stream_item_bytes,
+        "MaxRequest":plan.config.max_request_bytes,"MaxResponse":plan.config.max_response_bytes,"MaxPart":plan.config.max_part_bytes,"MaxItem":plan.config.max_stream_item_bytes,"Retries":plan.retries.of(&op.wire),
         "Servers":op.wire.servers().candidates().iter().map(server).collect::<Vec<_>>(),
         "Security":op.wire.security().alternatives().iter().map(|a|json!({"Source":at(a.source().source()),"Requirements":a.requirements().iter().map(requirement).collect::<Vec<_>>()})).collect::<Vec<_>>(),
         "Parameters":op.parameters.iter().map(|p|json!({"Name":p.wire.name(),"Location":location(p.wire.location()),"Required":p.wire.required(),"Source":at(p.wire.source().use_site().source()),"Codec":codec(p.wire.codec(),plan),"Serial":serialization(p.wire.serialization()),"QueryForm":query_form(p.wire.content_media(),plan)})).collect::<Vec<_>>(),

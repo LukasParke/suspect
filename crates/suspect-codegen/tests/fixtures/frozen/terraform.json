@@ -1,5 +1,5 @@
 {
-  "go/README.md": "ce63e55f04f86432a158ce9e9657d95518a887513f4dc299335b042caf58133c",
+  "go/README.md": "64a7b4e6dc4191d43ed61a4bd0641d80984c1957529ae5a745882fd5eba8113b",
   "go/attribution.go": "6f7154b01b69f544559e1a36f6676cf6dd7de0e34129cb55158b27c56246f7ec",
   "go/codec-plan.json": "b8f42524d1be05a9d99cf7c874139c9f6645fb205731bf724ff53a06a9d2c3a0",
   "go/codec_runtime.go": "ca199ef81feb83d51664e91248570c6c179d019719ba8e7b1986ec764c5b6711",
@@ -37,13 +37,13 @@
   "go/http_media.go": "0b2718c1f4251fa1d47562d6a48d56ee9219d33886891760e702a8363d2803cc",
   "go/http_parameters.go": "3b4cb1851006e0c106c7819d69d9e03ee8c2c5c552a28a21945c3c495dd5bf47",
   "go/http_parts.go": "f717045c56d0b9304bf107ca58eff86f1fe52977831c08be8c6487963b45d7a1",
-  "go/http_runtime.go": "f63e8d7adc46261a84c0031c06501d564e84f0b0998a7058a9b12f99d0978fbf",
+  "go/http_runtime.go": "4c8ebd8eb00ec08162e9c8f2188c6f36588ad0a5b5b0478606c1b9a6b943ef10",
   "go/http_security.go": "42faab0c3290b4d49701100b39ac56493efc2d98940a66503b991654e668de2b",
   "go/http_stream.go": "747470b9221e874a544d146f1ef0354deb1e3fd6c1cc7999fd437c7985f72cbc",
   "go/json.go": "01268210b38cd0e7755c532761c11b8ccc5db222b6b65d6a032c906893a8bbff",
   "go/model-manifest.json": "0c6763d363945e3c9610742942aa65be97cec358a30784a0795e35d225514dce",
   "go/models.go": "b8b94427fcc3a00dccc275b81aba1811eba9ec4cd0d6f3a2420e3b8e0d9580ac",
-  "go/operations.go": "beda30475369b2e515213afd78524b890364b1e22b35dfd0bf9b8141d67df54d",
+  "go/operations.go": "7f39c1786ca9d8adbdc87265e5ccbbbefb26b301a1f4ca3f571f6838a5a211c2",
   "go/validation.go": "d9bd4a069ee4ec25be02d00fb68be7c85648fd184ea4c4bb4e9b20577773c7cc",
   "go/validation_number.go": "eec30252a0893979d7e6f96cb5294ec6c6ae14593d29bcb42c33c528f1f645c4",
   "go/validation_pattern.go": "1935596dfa4c5d39f44d109c6a01d3cee9360c6d2ad5d7f95fdad1fc21500b4a",
@@ -58,11 +58,11 @@
   "terraform/examples/data-sources/record/main.tf": "4bac3b4da13a4acc7aae122fcfa0239dd3fafedfa5fc2c82c6a9e6e86d05e464",
   "terraform/examples/resources/record/main.tf": "d2d420b5080e1fd368ddf264c4c7a878947012db4b3ab72ff8e04ee279f242cf",
   "terraform/go.mod": "47bb87294d4d4c958b6656649f475e30cb79e9d0e330ba47fd57f4f865410978",
-  "terraform/go.sum": "3af24533d5e729ae0a002a9503ac7a306d69faf545fd2bdbcfacc9b5c5c5867f",
+  "terraform/go.sum": "a64fd4a260fe161a7f68c4ddd6e74674c2adbed9a0a35927170c4b894de91c3f",
   "terraform/lifecycle-mapping.json": "60dec4d4d7d808c6b40de0b8c007f189f5349e593d660ed1bee82ef339300e74",
   "terraform/main.go": "7c7158542cc806e0fb39f220186bc80fdf6aea257459ce2b7b204333df0ea7e0",
   "terraform/provider/data_source_record.go": "97f72917926cf00efee9da3b2b6e6dfec1cd4f31edc10ddc51ca31854394c318",
   "terraform/provider/provider.go": "733fe57dc7aed70bf7b2e535e0a4671c8a072ead83096f33fc8ef033f6a57ba4",
   "terraform/provider/resource_record.go": "8dd5d9722f9bb81cb61f8e6cb6aa639113346d9a996ae7d4123d54da0d463dee",
-  "terraform/source-bindings.json": "222e87f5a6c8e5f732695b3dd095ddbce2bd1a5c74d03caaac23ac1fc7d269bf"
+  "terraform/source-bindings.json": "23e77d91ff7a9328fa8ccfffad7ed65438baf024d3b28facb7578aa20dffebb4"
 }

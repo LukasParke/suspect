@@ -51,6 +51,8 @@ class Operation:
         self.wire: dict[str, Any] = plan()['protocol']['operations'][index]
         self.binding: dict[str, Any] = plan()['bindings'][index]
         self.source = location(self.binding['source'])
+        # Default repetitions after a failure, or None for a call that must be sent once.
+        self.retries: int | None = self.binding['retries']
         self.max_request_bytes: int = plan()['limits']['request']
         self.max_response_bytes: int = plan()['limits']['response']
         self.max_part_bytes: int = plan()['limits']['part']

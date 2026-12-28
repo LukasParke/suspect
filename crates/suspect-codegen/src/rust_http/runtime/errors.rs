@@ -7,6 +7,8 @@ pub enum SdkErrorKind {
     RequestValidation,
     RequestRepresentation,
     Transport,
+    /// The call took longer than `ClientOptions::timeout`.
+    Timeout,
     ResourceLimit,
     UnexpectedResponse,
     ResponseDecoding,

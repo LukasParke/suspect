@@ -44,6 +44,10 @@ pub struct SdkDefaults {
     /// fingerprints and captures stay byte-identical.
     #[serde(default, skip_serializing_if = "OAuthDefaults::is_default")]
     pub oauth: OAuthDefaults,
+    /// Automatic repetition of failed calls; omitted resolves to the
+    /// documented default, which serialization skips like the OAuth section.
+    #[serde(default, skip_serializing_if = "RetryDefaults::is_default")]
+    pub retries: RetryDefaults,
 }
 
 impl Default for SdkDefaults {
@@ -53,6 +57,7 @@ impl Default for SdkDefaults {
             env_prefix: None,
             pagination: PaginationDefaults::default(),
             oauth: OAuthDefaults::default(),
+            retries: RetryDefaults::default(),
         }
     }
 }
@@ -74,6 +79,7 @@ impl SdkDefaults {
             env_prefix: self.env_prefix.clone(),
             pagination: self.pagination.clone(),
             oauth: self.oauth.clone(),
+            retries: self.retries.clone(),
         }
     }
 
@@ -101,7 +107,8 @@ impl SdkDefaults {
             }
         }
         self.pagination.validate()?;
-        self.oauth.validate()
+        self.oauth.validate()?;
+        self.retries.validate()
     }
 }
 
@@ -117,6 +124,8 @@ impl<'de> Deserialize<'de> for SdkDefaults {
             pagination: PaginationDefaults,
             #[serde(default)]
             oauth: OAuthDefaults,
+            #[serde(default)]
+            retries: RetryDefaults,
         }
         let raw = Raw::deserialize(deserializer)?;
         let defaults = Self {
@@ -124,9 +133,55 @@ impl<'de> Deserialize<'de> for SdkDefaults {
             env_prefix: raw.env_prefix,
             pagination: raw.pagination,
             oauth: raw.oauth,
+            retries: raw.retries,
         };
         defaults.validate().map_err(de::Error::custom)?;
         Ok(defaults)
+    }
+}
+
+/// How often a generated client repeats a failed call by itself. It only
+/// repeats operations that are safe to send twice: those with an idempotent
+/// method (RFC 9110, section 9.2.2), adjusted by `operations`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetryDefaults {
+    /// Repetitions after the first attempt, 0..=10. A client can set its own.
+    #[serde(default = "RetryDefaults::default_max")]
+    pub max: u8,
+    /// Whether an operation is safe to send twice, by `operationId`, where its
+    /// method says something else.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub operations: BTreeMap<String, bool>,
+}
+
+impl Default for RetryDefaults {
+    fn default() -> Self {
+        Self {
+            max: Self::default_max(),
+            operations: BTreeMap::new(),
+        }
+    }
+}
+
+impl RetryDefaults {
+    const fn default_max() -> u8 {
+        2
+    }
+
+    /// Whether the section equals the documented default.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if self.max > 10 {
+            return Err("sdk_defaults.retries.max must be 0..=10".into());
+        }
+        self.operations
+            .keys()
+            .try_for_each(|name| validate_operation_name(name))
     }
 }
 
@@ -730,9 +785,12 @@ pub struct SdkDefaultsDescriptor {
     /// See [`SdkDefaults::oauth`].
     #[serde(default, skip_serializing_if = "OAuthDefaults::is_default")]
     pub oauth: OAuthDefaults,
+    /// See [`SdkDefaults::retries`].
+    #[serde(default, skip_serializing_if = "RetryDefaults::is_default")]
+    pub retries: RetryDefaults,
 }
 
-fn diagnostic(
+pub(crate) fn diagnostic(
     contract: &Contract,
     location: Option<&SourceLocation>,
     code: &'static str,

@@ -142,6 +142,10 @@ fn oauth_options() -> GenerationOptions {
     GenerationOptions {
         sdk_defaults: Some(SdkDefaults {
             oauth: oauth_config(),
+            retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                max: 0,
+                ..Default::default()
+            },
             ..SdkDefaults::v1()
         }),
         ..GenerationOptions::default()
@@ -154,6 +158,10 @@ fn off_options() -> GenerationOptions {
             oauth: OAuthDefaults {
                 mode: OAuthMode::Off,
                 ..oauth_config()
+            },
+            retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                max: 0,
+                ..Default::default()
             },
             ..SdkDefaults::v1()
         }),
@@ -285,6 +293,10 @@ fn policy_without_usable_schemes_or_off_mode_is_byte_identical() {
     let empty = GenerationOptions {
         sdk_defaults: Some(SdkDefaults {
             oauth: OAuthDefaults::default(),
+            retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                max: 0,
+                ..Default::default()
+            },
             ..SdkDefaults::v1()
         }),
         ..GenerationOptions::default()
@@ -316,6 +328,10 @@ fn plan_carries_the_compiled_selection_only_when_configured() {
             namespace: "oauth_cpp".into(),
             sdk_defaults: Some(SdkDefaults {
                 oauth: oauth_config(),
+                retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                    max: 0,
+                    ..Default::default()
+                },
                 ..SdkDefaults::v1()
             }),
             ..Default::default()
@@ -905,6 +921,10 @@ fn discovery_options() -> GenerationOptions {
                     ),
                 ]),
                 ..OAuthDefaults::default()
+            },
+            retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                max: 0,
+                ..Default::default()
             },
             ..SdkDefaults::v1()
         }),
@@ -1501,6 +1521,10 @@ fn code_only_options() -> GenerationOptions {
                 )]),
                 ..OAuthDefaults::default()
             },
+            retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                max: 0,
+                ..Default::default()
+            },
             ..SdkDefaults::v1()
         }),
         ..GenerationOptions::default()
@@ -1545,8 +1569,8 @@ fn replaying_credentials_emit_conditionally_with_stream_protection() {
     }
     // The plain JSON operation's requirement is absent: its attaches replay.
     assert!(!oauth.contains("~1widgets/get"));
-    // The replay budget: exactly one refresh plus one replay, never nested.
-    assert!(oauth.contains("one refresh plus one replay, never nested"));
+    // The replay budget: exactly one refresh plus one replay for each attempt.
+    assert!(oauth.contains("one refresh plus one replay, for each attempt"));
     assert!(oauth.contains("if (!owner_->replayable(presented)) return response;"));
     assert!(oauth.contains("if (owner_->lifecycle(request.url)) return response;"));
 

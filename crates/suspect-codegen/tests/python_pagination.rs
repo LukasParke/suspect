@@ -111,7 +111,16 @@ fn client_file(files: &[OutFile]) -> &OutFile {
 
 #[test]
 fn sdk_defaults_emit_pagination_iterators_and_plain_generation_stays_unchanged() {
-    let files = generate(fixture(), Some(SdkDefaults::v1()));
+    let files = generate(
+        fixture(),
+        Some(SdkDefaults {
+            retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                max: 0,
+                ..Default::default()
+            },
+            ..SdkDefaults::v1()
+        }),
+    );
     let client = client_file(&files).content.clone();
     for (signature, count) in [
         (
@@ -197,6 +206,7 @@ fn sdk_defaults_emit_pagination_iterators_and_plain_generation_stays_unchanged()
 fn manual_has_more_mapping_emits_and_honors_the_false_stop_rule() {
     let defaults: SdkDefaults = serde_json::from_value(json!({
         "version": "v1",
+        "retries": {"max": 0},
         "pagination": {
             "operations": {
                 "listWidgets": {
@@ -285,7 +295,7 @@ fn checked(command: &mut Command, root: &Path, label: &str) {
 
 /// An interpreter able to import httpx: plain `python3` first, then this
 /// repository's native Python tools environment, then nothing.
-fn httpx_interpreter() -> Option<PathBuf> {
+pub(crate) fn httpx_interpreter() -> Option<PathBuf> {
     fn imports_httpx(python: &Path) -> bool {
         Command::new(python)
             .arg("-c")
@@ -483,7 +493,16 @@ print("pagination behavior verified")
 #[test]
 fn native_pagination_walks_stops_and_stalls_over_a_stubbed_transport() {
     let root = tempfile::tempdir().unwrap();
-    let files = generate(fixture(), Some(SdkDefaults::v1()));
+    let files = generate(
+        fixture(),
+        Some(SdkDefaults {
+            retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                max: 0,
+                ..Default::default()
+            },
+            ..SdkDefaults::v1()
+        }),
+    );
     write_files(&files, root.path()).unwrap();
 
     // Every emitted Python file must at least be valid bytecode.
@@ -520,6 +539,7 @@ fn native_pagination_walks_stops_and_stalls_over_a_stubbed_transport() {
 fn page_size_fallback_supplies_the_first_page_limit_only() {
     let defaults: SdkDefaults = serde_json::from_value(json!({
         "version": "v1",
+        "retries": {"max": 0},
         "pagination": {"mode": "auto", "page_size": 5}
     }))
     .unwrap();

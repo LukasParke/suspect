@@ -179,6 +179,7 @@ pub struct SdkPlan {
     credentials: BTreeMap<String, String>,
     credential_bindings: Vec<protocol::PlannedCredential>,
     credential_env: Option<crate::credential_env::CredentialEnvPlan>,
+    retries: crate::http_protocol::RetryPlan,
     /// Compiled pagination selection over the admitted protocol plan, when a
     /// policy is configured and at least one operation is emittable.
     pagination: Option<pagination::PaginationPlan>,
@@ -719,6 +720,7 @@ pub fn plan_sdk(
     // pagination helpers; the runtime file is emitted only for usable schemes,
     // so no-policy output stays byte-identical. Its fixed API names are
     // reserved before operation allocation, mirroring the Go backend.
+    let retries = crate::http_protocol::plan_retries(&contract, config.sdk_defaults.as_ref())?;
     let oauth = oauth::plan(
         &contract,
         &wire,
@@ -872,6 +874,7 @@ pub fn plan_sdk(
         stream_events,
         incoming,
         oauth,
+        retries,
         protocol: wire,
         config,
         models,

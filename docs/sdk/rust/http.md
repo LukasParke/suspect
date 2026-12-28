@@ -95,7 +95,8 @@ read.
 | `serde-json` | Optional `serialize`/`deserialize` functions on each codec for `#[serde(with = ...)]`, running the validated codec ([ADR 0018](../../adr/0018-no-serde-derives-in-generated-rust.md)) |
 
 `Client::with_transport` accepts a native transport. `ClientOptions` holds an
-explicit server override and lower response/capture limits. The source HTTPS
+explicit server override, lower response/capture limits, the timeout and the number of
+automatic retries ([SDK generation guide](../../guide/sdk-generation.md#timeouts-and-retries)). The source HTTPS
 server and its path prefix are the defaults; an explicit local HTTP server is
 available to consumers and tests. Request URL/body and actual streamed response
 bytes are bounded. Content-Length is not used as a substitute for counting bytes.

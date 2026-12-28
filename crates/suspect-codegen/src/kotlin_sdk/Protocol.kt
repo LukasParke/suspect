@@ -336,6 +336,8 @@ internal fun typedHeaders(plans:List<JsonValue>, raw:Map<String,List<String>>):M
 internal object ProtocolRuntime {
     suspend fun prepare(op:JsonObject,input:PreparedInput,credentials:Map<String,ProtocolCredential>,options:ClientOptions,call:RequestOptions,control:CallContext__ENV_MODE_DECL__):HttpRequest {
         call.responseMedia?.let{protocolMedia(it,true)}
+        // A call that isn't safe to send twice states no repetitions.
+        control.retries=if(op.optional("retries")==null)0 else call.maxRetries?:options.maxRetries?:op.number("retries")
         val budget=ProtocolBudget(options.maxRequestBytes,control::check);val server=protocolServer(op,options,call,budget)
         val paths=linkedMapOf<String,String>();val query=mutableListOf<String>();val cookies=mutableListOf<String>();val headers=linkedMapOf<String,String>()
         for((index,raw)in op.array("parameters").withIndex()) {

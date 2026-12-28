@@ -109,7 +109,7 @@ pub(crate) fn render(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>
         format!("{resources}/validation-program.json"),
         serde_json::to_string(plan.program()).expect("checked program"),
     );
-    let protocol = crate::shared_json::data(&plan.protocol().runtime_data());
+    let protocol = crate::shared_json::data(&plan.retries.program(plan.protocol()));
     if protocol.len() > 32 * 1024 * 1024 {
         return Err(vec![super::plan_diag(
             plan.contract(),

@@ -481,19 +481,53 @@ final class Protocol
         $url=rtrim($server,'/').$path.($query===[]?'':'?'.implode('&',$query));
         if(strlen($url)>$options->maxRequestBytes||($body!==null&&strlen($body)>$options->maxRequestBytes)){throw new SdkError('resource_limit','request exceeds byte ceiling');}
         Wire::headers($headers,$options->maxHeaderBytes);Wire::serverOrigin($url);
-        $request=new HttpRequest(self::text($operation,'method'),$url,$headers,$body,$call->remainingMilliseconds(),$call->maxResponseBytes,$options->maxHeaderBytes,$call->maxCaptureBytes,$call->control);
-        if($stream){
-            if(!$transport instanceof StreamTransport){throw new SdkError('transport','this operation requires an explicit StreamTransport');}
-            try{$opened=$transport->open($request);}catch(SdkError $e){throw $e;}catch(\Throwable $e){throw new SdkError('transport','stream transport failed',previous:$e);}
-            try{$call->check();Wire::headers($opened->headers,$options->maxHeaderBytes);Wire::contentEncoding(new HttpResponse($opened->status,$opened->headers,''),$call->maxCaptureBytes);return $opened;}
-            catch(\Throwable $e){try{$opened->close();}catch(\Throwable $cleanup){}throw $e;}
+        if($stream&&!$transport instanceof StreamTransport){throw new SdkError('transport','this operation requires an explicit StreamTransport');}
+        $retries=self::optional($operation,'retries');
+        $allowed=$retries===null?0:($requestOptions->maxRetries??$options->maxRetries??$retries->asNumber()->toInt());
+        for($attempt=0;;++$attempt){
+            $request=new HttpRequest(self::text($operation,'method'),$url,$headers,$body,$call->remainingMilliseconds(),$call->maxResponseBytes,$options->maxHeaderBytes,$call->maxCaptureBytes,$call->control);
+            $failure=null;$response=null;
+            try{$response=$stream&&$transport instanceof StreamTransport?$transport->open($request):$transport->send($request);}
+            catch(SdkError $error){$failure=$error;}
+            catch(\Throwable $error){$failure=new SdkError('transport',$stream?'stream transport failed':'custom transport failed',previous:$error);}
+            $wait=$attempt<$allowed?self::retryDelay($attempt,$failure??$response):null;
+            if($wait===null||$wait>=$call->remainingMilliseconds()){
+                if($response===null){throw $failure??new SdkError('transport','the transport returned no response');}
+                break;
+            }
+            if($response instanceof StreamResponse){$response->close();}
+            $call->pause($wait);
         }
-        try{$response=$transport->send($request);}
-        catch(SdkError $error){throw $error;}
-        catch(\Throwable $error){throw new SdkError('transport','custom transport failed',previous:$error);}
+        if($response instanceof StreamResponse){
+            try{$call->check();Wire::headers($response->headers,$options->maxHeaderBytes);Wire::contentEncoding(new HttpResponse($response->status,$response->headers,''),$call->maxCaptureBytes);return $response;}
+            catch(\Throwable $e){try{$response->close();}catch(\Throwable $cleanup){}throw $e;}
+        }
         try{$call->check();}catch(SdkError $error){throw $error->withCapture($response->capture($call->maxCaptureBytes,true));}
         if(strlen($response->body)>$call->maxResponseBytes||$response->headerBytes>$options->maxHeaderBytes){throw new SdkError('resource_limit','response exceeds byte ceiling',$response->capture($call->maxCaptureBytes,true));}
         Wire::contentEncoding($response,$call->maxCaptureBytes);
         return $response;
+    }
+    /** Milliseconds before the next attempt, or null when the outcome is final. */
+    private static function retryDelay(int $attempt,SdkError|HttpResponse|StreamResponse|null $outcome):?int
+    {
+        if($outcome instanceof SdkError){
+            // Without a response the connection failed. An Error is a mistake in a custom
+            // transport, and an AuthException means that the credentials could not be renewed.
+            $cause=$outcome->getPrevious();
+            if($outcome->kind!=='transport'||$outcome->response!==null||$cause instanceof \Error||$cause!==null&&is_a($cause,'__NAMESPACE__\\AuthException')){return null;}
+        }elseif($outcome!==null){
+            if(!in_array($outcome->status,[408,429,500,502,503,504],true)){return null;}
+            $stated=trim($outcome->headerValues('retry-after')[0]??'');
+            if(preg_match('/\A[0-9]+\z/D',$stated)===1){$wait=strlen($stated)>9?PHP_INT_MAX:(int)$stated*1000;}
+            else{
+                $date=\DateTimeImmutable::createFromFormat('D, d M Y H:i:s \G\M\T',$stated,new \DateTimeZone('UTC'));
+                $wait=$date===false?-1:($date->getTimestamp()-time())*1000;
+            }
+            // A server that asks for more than a minute gets its answer to the caller.
+            if($wait>=0){return $wait<=60000?$wait:null;}
+        }
+        // Half to all of 0.5, 1, 2, 4 and then 8 seconds: clients that failed together don't come back together.
+        $limit=500<<min($attempt,4);
+        return random_int(intdiv($limit,2),$limit);
     }
 }

@@ -54,7 +54,7 @@ final class _Response {
 
 final class _WireOperation {
   const _WireOperation(this.source, this.method, this.path, this.servers,
-      this.security, this.parameters, this.responses);
+      this.security, this.parameters, this.responses, this.retries);
   final SchemaSource source;
   final String method;
   final String path;
@@ -62,6 +62,8 @@ final class _WireOperation {
   final List<List<_Requirement>> security;
   final List<_Parameter> parameters;
   final List<_Response> responses;
+  /// Repetitions after the first attempt; null when it isn't safe to send twice.
+  final int? retries;
   int response(int status) {
     var found = -1;
     var rank = 0;

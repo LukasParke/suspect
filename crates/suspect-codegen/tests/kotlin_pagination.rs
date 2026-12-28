@@ -112,7 +112,9 @@ fn generate_document(document: Value, options: &GenerationOptions) -> Vec<OutFil
 
 fn configured_options() -> GenerationOptions {
     GenerationOptions {
-        sdk_defaults: Some(serde_json::from_value(json!({"version":"v1"})).unwrap()),
+        sdk_defaults: Some(
+            serde_json::from_value(json!({"version":"v1","retries":{"max":0}})).unwrap(),
+        ),
         ..Default::default()
     }
 }
@@ -212,7 +214,10 @@ fn configured_emission_adds_no_files_and_the_client_gains_the_walkers() {
 fn policy_without_paginated_operations_leaves_everything_byte_identical() {
     let off = GenerationOptions {
         sdk_defaults: Some(
-            serde_json::from_value(json!({"version":"v1","pagination":"off"})).unwrap(),
+            serde_json::from_value(
+                json!({"version":"v1", "retries": {"max": 0},"pagination":"off"}),
+            )
+            .unwrap(),
         ),
         ..Default::default()
     };
@@ -376,6 +381,7 @@ fn manual_options() -> GenerationOptions {
         sdk_defaults: Some(
             serde_json::from_value(json!({
                 "version":"v1",
+                "retries": {"max": 0},
                 "pagination": {"mode":"auto","operations":{
                     "listRows": {
                         "pattern":"page-number",

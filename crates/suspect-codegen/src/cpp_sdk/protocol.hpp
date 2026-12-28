@@ -63,6 +63,8 @@ struct Operation {
     std::vector<Server> servers;
     std::vector<std::vector<Requirement>> security;
     std::vector<Media> accept;
+    /** Repetitions after the first attempt; absent when it isn't safe to send twice. */
+    Presence<unsigned> retries;
 };
 using CredentialValue = std::variant<std::reference_wrapper<const std::string>,
     std::reference_wrapper<const BasicCredentials>, std::reference_wrapper<const CredentialProvider>>;
@@ -88,6 +90,7 @@ struct Settings {
     std::size_t server_index = 0;
     std::map<std::string, std::string, std::less<>> variables;
     Presence<std::size_t> security_alternative;
+    Presence<unsigned> max_retries;
     TransportOptions transfer;
     Control control() const { return {transfer.stop, transfer.deadline}; }
 };
@@ -114,9 +117,9 @@ struct PartRules {
 Settings settings(const ClientOptions&, const CallOptions&, const Source&);
 HttpRequest prepare_request(const Operation&, const std::vector<ParameterValue>&, Presence<EncodedBody>,
     const CredentialValues&, const Settings&, Context&);
-Result<HttpExchange, SdkError> open_exchange(const std::shared_ptr<const Transport>&, const HttpRequest&, const Settings&, const Source&);
+Result<HttpExchange, SdkError> open_exchange(const std::shared_ptr<const Transport>&, const HttpRequest&, const Settings&, const Operation&);
 Result<HttpResponse, SdkError> collect(HttpExchange exchange, const Settings&, const Source&);
-Result<HttpResponse, SdkError> exchange(const std::shared_ptr<const Transport>&, const HttpRequest&, const Settings&, const Source&);
+Result<HttpResponse, SdkError> exchange(const std::shared_ptr<const Transport>&, const HttpRequest&, const Settings&, const Operation&);
 std::string lower_ascii(std::string_view);
 bool header_name(std::string_view);
 bool header_value(std::string_view);

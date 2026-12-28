@@ -637,6 +637,7 @@ pub fn plan_http(
     if !errors.is_empty() {
         return Err(errors);
     }
+    let retries = protocol::plan_retries(&contract, config.sdk_defaults.as_ref())?;
     // Compiled pagination policy: SDK defaults are required, and a policy
     // failure is a plan failure like every other diagnostic.
     let pagination = match config.sdk_defaults.as_ref() {
@@ -1128,6 +1129,7 @@ pub fn plan_http(
             &paginated,
             &oauth_schemes,
             &stream_events,
+            &retries,
         ),
     });
     if !paginated.is_empty() {
@@ -1165,6 +1167,7 @@ pub fn plan_http(
             directional,
             first_request.as_ref(),
             &stream_events,
+            &retries,
         ),
     });
     files.push(OutFile {

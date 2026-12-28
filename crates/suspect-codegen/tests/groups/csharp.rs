@@ -20,7 +20,11 @@ mod csharp_pagination;
 mod csharp_positional;
 #[path = "../csharp_protocol.rs"]
 mod csharp_protocol;
+#[path = "../csharp_retries.rs"]
+mod csharp_retries;
 #[path = "../csharp_sdk.rs"]
 mod csharp_sdk;
 #[path = "../csharp_stream_typed.rs"]
 mod csharp_stream_typed;
+#[path = "../support/retries.rs"]
+mod retries;

@@ -22,6 +22,7 @@ mod parameters;
 mod planner;
 mod resource;
 mod responses;
+mod retries;
 mod security;
 mod servers;
 mod shapes;
@@ -45,6 +46,7 @@ pub use oauth::{
 pub use pagination::plan as plan_pagination;
 pub use pagination::{OperationPagination, PaginationOutcome, SinglePageExplanation};
 pub use planner::plan;
+pub use retries::{RetryPlan, plan as plan_retries};
 pub use stream_plan::plan as plan_stream_semantics;
 pub use stream_plan::{
     EventPayload, FrameRules, InvalidPayloadPolicy, SentinelEvidence, SentinelPolicy,

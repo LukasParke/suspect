@@ -319,11 +319,12 @@ OIDC discovery metadata are retained.
 
 Bearer/basic/API-key attachment is explicit. OAuth/OIDC hooks accept caller
 credentials; they do not acquire tokens, refresh them, perform discovery, select
-flows, infer bearer token types, retry requests, or infer business authorization.
+flows, infer bearer token types, or infer business authorization.
 Token acquisition, refresh, discovery and the single 401 replay exist only in
 the opt-in `sdk_defaults` OAuth lifecycle, planned separately by
 `http_protocol::oauth` ([SDK generation guide](../guide/sdk-generation.md#oauth-lifecycle)).
-Conflicting conjunctive attachments are refused rather than overwritten.
+Automatic retries of failed calls are planned by `http_protocol::retries` under the
+same policy. Conflicting conjunctive attachments are refused rather than overwritten.
 
 ### Parameters and media
 

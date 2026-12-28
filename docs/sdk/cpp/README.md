@@ -205,7 +205,8 @@ of the outer response's lifetime.
 - TLS 1.2 or newer, peer verification and hostname verification are mandatory.
   `CurlOptions` allows explicit CA bundle/directory configuration.
 - Redirects, ambient proxies, netrc, cookie persistence, referer generation,
-  decompression and automatic retries/replay are disabled.
+  decompression and transport retries are disabled. The client repeats failed calls
+  only as described in the [SDK generation guide](../../guide/sdk-generation.md#timeouts-and-retries).
 - Server declarations/overrides support HTTP and HTTPS. URL/query construction
   uses exact RFC3986 escaping and incremental size checks.
 - `CallOptions::stop` accepts a native stop token. `Cancellation` requests stop on

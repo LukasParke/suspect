@@ -263,6 +263,7 @@ fn plan_with_codecs(
         config.credential_env.as_ref(),
         config.sdk_defaults.as_ref(),
     )?;
+    let retries = wire::plan_retries(&contract, config.sdk_defaults.as_ref())?;
     // Pagination is compiled only by the canonical v3 path with configured
     // defaults; v1/v2 plans keep `None` and their emission stays byte-identical.
     let pagination_outcome = if pagination && config.sdk_defaults.is_some() {
@@ -641,6 +642,7 @@ fn plan_with_codecs(
         .transpose()?
         .unwrap_or_default();
     Ok(HttpPlan {
+        retries,
         contract,
         protocol,
         operations,

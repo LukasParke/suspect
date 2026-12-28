@@ -551,9 +551,10 @@ fn client_code(
     let op_source = super::protocol_metadata::source(&op.source);
     let _ = write!(
         code,
-        "        let stream = try await open(request, source: {op_source})\n        {response_decl} response = HTTPResponse(status: stream.status, headers: stream.headers, body: Data())\n        do {{\n            let responseIndex = try HTTPResponseRule.select(response, from: {metadata}.responses, source: {op_source}, capture: Self.maxCaptureBytes)\n",
+        "        let stream = try await open(request, source: {op_source}{retries})\n        {response_decl} response = HTTPResponse(status: stream.status, headers: stream.headers, body: Data())\n        do {{\n            let responseIndex = try HTTPResponseRule.select(response, from: {metadata}.responses, source: {op_source}, capture: Self.maxCaptureBytes)\n",
         response_decl = if mutable { "var" } else { "let" },
         metadata = op.metadata_name,
+        retries = super::protocol_emit::retries(plan, op),
     );
     if has_failures {
         let _ = writeln!(

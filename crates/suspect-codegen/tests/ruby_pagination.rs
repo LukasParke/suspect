@@ -107,7 +107,13 @@ fn generate(options: &GenerationOptions) -> Vec<OutFile> {
 
 fn configured_options() -> GenerationOptions {
     GenerationOptions {
-        sdk_defaults: Some(SdkDefaults::v1()),
+        sdk_defaults: Some(SdkDefaults {
+            retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                max: 0,
+                ..Default::default()
+            },
+            ..SdkDefaults::v1()
+        }),
         ..Default::default()
     }
 }
@@ -215,6 +221,7 @@ fn configured_emission_extends_only_the_generated_client_and_signatures() {
 fn manual_has_more_mapping_emits_and_honors_the_false_stop_rule() {
     let defaults: SdkDefaults = serde_json::from_value(json!({
         "version": "v1",
+        "retries": {"max": 0},
         "pagination": {
             "operations": {
                 "listWidgets": {
@@ -253,7 +260,8 @@ fn policy_without_paginated_operations_emits_nothing_new() {
     let off = GenerationOptions {
         sdk_defaults: Some(
             serde_json::from_value(json!({
-                "version":"v1","pagination":"off"
+                "version":"v1",
+                "retries": {"max": 0},"pagination":"off"
             }))
             .unwrap(),
         ),
