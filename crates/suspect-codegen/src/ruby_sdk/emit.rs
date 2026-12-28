@@ -32,12 +32,6 @@ fn literal(v: &Value) -> String {
         _ => format!("Json.parse({})", q(&v.to_string())),
     }
 }
-fn exact(v: &impl serde::Serialize) -> String {
-    format!(
-        "Json.parse({}, max_bytes: 16 * 1024 * 1024, max_work: 128 * 1024 * 1024)",
-        q(&serde_json::to_string(v).unwrap())
-    )
-}
 fn list(v: impl IntoIterator<Item = String>) -> String {
     format!("[{}]", v.into_iter().collect::<Vec<_>>().join(", "))
 }
@@ -281,6 +275,7 @@ pub(super) fn package(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
     for name in [
         "policy",
         "json",
+        "plan",
         "program_guard",
         "resource_guard",
         "validation",
@@ -355,6 +350,7 @@ pub(super) fn package(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
     add(format!("lib/{req}.rb"), entry);
     for (name, code) in [
         ("json", include_str!("json.rb")),
+        ("plan", include_str!("plan.rb")),
         ("program_guard", include_str!("program_guard.rb")),
         ("resource_guard", include_str!("resource_guard.rb")),
         ("validation", include_str!("validation.rb")),
@@ -406,14 +402,25 @@ pub(super) fn package(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
     );
     add(
         format!("lib/{req}/validation-program.json"),
-        serde_json::to_string(plan.program()).unwrap() + "\n",
+        crate::json_rows::write(
+            &serde_json::to_value(plan.program()).unwrap(),
+            &["nodes", "roots"],
+        ),
     );
     add(
         format!("lib/{req}/http-protocol.json"),
-        crate::shared_json::data(&plan.retries.program(plan.protocol())) + "\n",
+        crate::json_rows::write_shared(
+            &plan.retries.program(plan.protocol()),
+            &["operations"],
+        ),
     );
     let mut program = format!(
-        "# frozen_string_literal: true\nmodule {ns}\n  # @api private\n  module Internal\n    PROGRAM = load_program(::File.binread(::File.join(__dir__, 'validation-program.json'), 16 * 1024 * 1024 + 1))\n    PROTOCOL = restore_shared(::File.read(::File.join(__dir__, 'http-protocol.json'), encoding: 'UTF-8'))\n    SCHEMA_INDICES = {{\n"
+        "# frozen_string_literal: true\nmodule {ns}\n  # @api private\n  module Internal\n    PROGRAM = shipped_program\n    PROTOCOL = Protocol.new(read_plan('http-protocol.json'))\n    BEARER_CREDENTIALS = [{}].freeze\n    SCHEMA_INDICES = {{\n",
+        bearer_credentials(plan)
+            .into_iter()
+            .map(q)
+            .collect::<Vec<_>>()
+            .join(", ")
     );
     for root in &plan.program().roots {
         writeln!(
@@ -424,8 +431,9 @@ pub(super) fn package(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
         )
         .unwrap();
     }
-    program.push_str("    }.freeze\n  end\nend\n");
+    program.push_str("    }.freeze\n    ROOTS = SCHEMA_INDICES.values.to_h { |index| [index, true] }.freeze\n  end\nend\n");
     add(format!("lib/{req}/program.rb"), program);
+    add(format!("lib/{req}/native-plan.json"), native_plan(plan));
     add(format!("lib/{req}/models.rb"), models(plan, ns));
     add(format!("lib/{req}/wire_models.rb"), wire_models(plan, ns));
     add(format!("lib/{req}/client.rb"), client(plan, ns));
@@ -545,92 +553,93 @@ fn attribution_constants(plan: &SdkPlan, ns: &str) -> String {
     out.push_str("  end\nend\n");
     out
 }
-fn models(plan: &SdkPlan, ns: &str) -> String {
-    let mut out = format!(
-        "# frozen_string_literal: true\nmodule {ns}\n  # @api private\n  module Internal\n    SHAPES = freeze_tree({{\n"
-    );
+/// The native form of each schema, and of each part and header class, for
+/// `Internal::SHAPES` and `Internal.record`.
+fn native_plan(plan: &SdkPlan) -> String {
+    let mut shapes = Vec::new();
     for s in plan.models().symbols() {
-        write!(
-            out,
-            "      {} => {{source: {}, ",
-            s.schema_index,
-            q(&src(&s.source))
-        )
-        .unwrap();
-        match &s.shape {
-            ModelShape::Json | ModelShape::RefinedJson => out.push_str("kind: :json"),
-            ModelShape::Dynamic { initial_target, initial_resource, anchor, candidates } => write!(out,
-                "kind: :dynamic, initial_target: {initial_target}, initial_resource: {initial_resource}, anchor: {}, candidates: {}",
-                anchor.as_ref().map_or("nil".into(), |name| q(name)), list(candidates.iter().map(usize::to_string))
-            ).unwrap(),
-            ModelShape::Literal(_) => out.push_str("kind: :literal"),
-            ModelShape::Never => out.push_str("kind: :never"),
-            ModelShape::Alias(i) => write!(out, "kind: :alias, target: {i}").unwrap(),
-            ModelShape::Scalar(k) => write!(
-                out,
-                "kind: :scalar, types: {}",
-                list(k.iter().map(|k| q(match k {
+        if shapes.len() <= s.schema_index {
+            shapes.resize(s.schema_index + 1, Value::Null);
+        }
+        let mut shape = match &s.shape {
+            ModelShape::Json | ModelShape::RefinedJson => json!({"kind":"json"}),
+            ModelShape::Dynamic {
+                initial_target,
+                initial_resource,
+                anchor,
+                candidates,
+            } => json!({
+                "kind":"dynamic","initial_target":initial_target,"initial_resource":initial_resource,
+                "anchor":anchor,"candidates":candidates,
+            }),
+            ModelShape::Literal(_) => json!({"kind":"literal"}),
+            ModelShape::Never => json!({"kind":"never"}),
+            ModelShape::Alias(target) => json!({"kind":"alias","target":target}),
+            ModelShape::Scalar(kinds) => json!({
+                "kind":"scalar","types":kinds.iter().map(|kind| match kind {
                     ScalarKind::Null => "null",
                     ScalarKind::Boolean => "boolean",
                     ScalarKind::Integer => "integer",
                     ScalarKind::Number => "number",
                     ScalarKind::String => "string",
-                })))
-            )
-            .unwrap(),
+                }).collect::<Vec<_>>(),
+            }),
             ModelShape::Array {
                 items,
                 prefix,
                 nullable,
-            } => write!(
-                out,
-                "kind: :array, items: {}, prefix: {}, nullable: {nullable}",
-                items.map_or("nil".into(), |i| i.to_string()),
-                list(prefix.iter().map(usize::to_string))
-            )
-            .unwrap(),
+            } => json!({"kind":"array","items":items,"prefix":prefix,"nullable":nullable}),
             ModelShape::Union {
                 branches,
                 exclusive,
-            } => write!(
-                out,
-                "kind: :union, branches: {}, exclusive: {exclusive}",
-                list(branches.iter().map(usize::to_string))
-            )
-            .unwrap(),
+            } => json!({"kind":"union","branches":branches,"exclusive":exclusive}),
             ModelShape::Object {
                 fields,
                 extras,
                 nullable,
-            } => {
-                write!(
-                    out,
-                    "kind: :object, nullable: {nullable}, extras: {}, fields: [",
-                    match extras {
-                        ExtraFields::Closed => ":closed".into(),
-                        ExtraFields::Json => ":json".into(),
-                        ExtraFields::Scoped { .. } => ":json".into(),
-                        ExtraFields::Typed(i) => i.to_string(),
-                    }
-                )
-                .unwrap();
-                for f in fields {
-                    write!(
-                        out,
-                        "{{wire: {}, ivar: {}, target: {}, required: {}}},",
-                        q(&f.wire_name),
-                        q(&format!("@{}", f.name)),
-                        f.schema_index,
-                        f.required
-                    )
-                    .unwrap();
-                }
-                out.push(']');
-            }
-        }
-        out.push_str("},\n");
+            } => json!({
+                "kind":"object","nullable":nullable,
+                "extras":match extras {
+                    ExtraFields::Closed => json!("closed"),
+                    ExtraFields::Json | ExtraFields::Scoped { .. } => json!("json"),
+                    ExtraFields::Typed(target) => json!(target),
+                },
+                "fields":fields.iter().map(|f| json!({
+                    "wire":f.wire_name,"ivar":format!("@{}", f.name),
+                    "target":f.schema_index,"required":f.required,
+                })).collect::<Vec<_>>(),
+            }),
+        };
+        shape["source"] = src(&s.source).into();
+        shapes[s.schema_index] = shape;
     }
-    out.push_str("    })\n  end\n  # RBS type-alias namespace.\n  module Types; end\n  # Native JSON keyword models.\n  module Models\n");
+    let records: Vec<_> = plan
+        .records()
+        .iter()
+        .map(|r| {
+            let (kind, wire) = match &r.binding {
+                RecordBinding::Headers(headers) => ("headers", json!(headers)),
+                RecordBinding::Media(media) => ("media", json!(media)),
+            };
+            json!({
+                "class":r.name,"kind":kind,"wire":wire,"additional":r.additional.is_some(),
+                "fields":r.fields.iter().map(|f| json!({
+                    "wire":f.wire_name,"ivar":format!("@{}", f.name),
+                    "required":f.required,"source":src(&f.source),
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    crate::json_rows::write(
+        &json!({"records":records,"shapes":shapes}),
+        &["records", "shapes"],
+    )
+}
+
+fn models(plan: &SdkPlan, ns: &str) -> String {
+    let mut out = format!(
+        "# frozen_string_literal: true\nmodule {ns}\n  # @api private\n  module Internal\n    NATIVE = native_plan\n    SHAPES = NATIVE.fetch('shapes')\n  end\n  # RBS type-alias namespace.\n  module Types; end\n  # Native JSON keyword models.\n  module Models\n"
+    );
     for s in plan.models().symbols() {
         let ModelShape::Object { fields, extras, .. } = &s.shape else {
             continue;
@@ -767,29 +776,13 @@ fn wire_models(plan: &SdkPlan, ns: &str) -> String {
         }
         out.push_str("        validate!\n      end\n    end\n");
     }
-    out.push_str("  end\n  # @api private\n  module Internal\n    RECORDS = {\n");
-    for r in plan.records() {
-        let (kind, wire) = match &r.binding {
-            RecordBinding::Headers(h) => ("headers", exact(h)),
-            RecordBinding::Media(m) => ("media", exact(m)),
-        };
-        writeln!(out,"      {} => {{class: Models::{}, kind: :{kind}, wire: {wire}, additional: {}, fields: [",q(&record_key(r)),r.name,r.additional.is_some()).unwrap();
-        for f in &r.fields {
-            writeln!(
-                out,
-                "        {{wire: {}, ivar: {}, required: {}, source: {}}},",
-                q(&f.wire_name),
-                q(&format!("@{}", f.name)),
-                f.required,
-                q(&src(&f.source))
-            )
-            .unwrap();
-        }
-        out.push_str("      ]},\n");
-    }
     out.push_str(
-        "    }\n    RECORDS.each_value { |r| freeze_tree(r) }\n    RECORDS.freeze\n  end\nend\n",
+        "  end\n  # @api private\n  module Internal\n    # Positions in the records of native-plan.json.\n    RECORDS = {\n",
     );
+    for (index, record) in plan.records().iter().enumerate() {
+        writeln!(out, "      {} => {index},", q(&record_key(record))).unwrap();
+    }
+    out.push_str("    }.freeze\n  end\nend\n");
     out
 }
 const OPTIONS: &[&str] = &[
@@ -868,13 +861,13 @@ fn client(plan: &SdkPlan, ns: &str) -> String {
         out.push_str(&super::stream_events::classes(events));
     }
     out.push_str("  # @api private\n  module Internal\n    OPERATIONS = [\n");
-    for (i, op) in plan.operations().iter().enumerate() {
+    for op in plan.operations() {
         let stream = op.responses.iter().any(|r| {
             r.media
                 .iter()
                 .any(|m| matches!(m.value_type, NativeType::Stream(_)))
         });
-        writeln!(out,"      {{id: {}, source: {}, wire: PROTOCOL['operations'][{i}], streaming: {stream}, responses: {{",q(&op.operation_id),q(&src(&op.source))).unwrap();
+        writeln!(out,"      {{id: {}, source: {}, streaming: {stream}, responses: {{",q(&op.operation_id),q(&src(&op.source))).unwrap();
         for r in &op.responses {
             writeln!(
                 out,
@@ -1375,14 +1368,7 @@ fn examples(plan: &SdkPlan, p: &PackageConfig) -> String {
         calls.push(format!("  client.{}({args})", op.method_name));
     }
     writeln!(out,"class ContractExampleTransport\n  attr_reader :calls\n  def initialize\n    @calls = []\n    @responses = {{{}}}\n  end\n  def exchange(request:, context:)\n    context.check!\n    @calls << request.operation_id\n    status, media, bytes = @responses.fetch(request.operation_id)\n    yield {ns}::WireResponse.new(status: status, headers: {{'Content-Type' => media}}, body: bytes)\n  end\nend",responses.join(", ")).unwrap();
-    let auth = plan
-        .operations()
-        .iter()
-        .flat_map(|op| op.wire.security().alternatives())
-        .flat_map(|a| a.requirements())
-        .filter(|r| matches!(r.credential(), wire::CredentialHook::Bearer { .. }))
-        .map(|r| r.name())
-        .collect::<BTreeSet<_>>()
+    let auth = bearer_credentials(plan)
         .into_iter()
         .map(|n| format!("{} => 'example-token'", q(n)))
         .collect::<Vec<_>>()
@@ -1655,4 +1641,15 @@ fn operations(plan: &SdkPlan) -> String {
         out.push('\n');
     }
     out
+}
+
+/// The names of the credentials that are sent as bearer tokens.
+fn bearer_credentials(plan: &SdkPlan) -> BTreeSet<&str> {
+    plan.operations()
+        .iter()
+        .flat_map(|op| op.wire.security().alternatives())
+        .flat_map(|alternative| alternative.requirements())
+        .filter(|r| matches!(r.credential(), wire::CredentialHook::Bearer { .. }))
+        .map(|requirement| requirement.name())
+        .collect()
 }

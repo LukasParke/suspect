@@ -258,8 +258,10 @@ pub(super) fn package(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile> 
     }
     files.insert(format!("{prefix}protocol-plan.json"), {
         let mut binding = protocol_binding(plan, package);
-        binding["protocol"] = plan.protocol.runtime_data();
-        plan_file(&binding)
+        // The clients read the operations, so they are a member of their own.
+        binding["protocol"] = Value::Null;
+        binding["operations"] = plan.protocol.runtime_data()["operations"].take();
+        crate::json_rows::write_shared(&binding, &["bindings", "groups", "models", "operations"])
     });
     files.insert(format!("{prefix}_client.py"), client(plan));
     if let Some(module) = super::client_parameters::module(plan) {
@@ -415,32 +417,6 @@ fn protocol_binding(plan: &HttpPlan, package: &PackageConfig) -> Value {
         metadata["credentialEnv"] = json!(policy);
     }
     metadata
-}
-
-/// The plan that `_registry.py` reads: the shared form, with the parts of the
-/// document as members, so that an operation can be read without the others.
-fn plan_file(binding: &Value) -> String {
-    let (key, shared, value) = crate::shared_json::parts(binding);
-    let resolve = |mut value: Value| {
-        while let Some(entry) = value.get(&key).and_then(Value::as_u64) {
-            value = shared[usize::try_from(entry).unwrap()].clone();
-        }
-        value
-    };
-    let Value::Object(mut document) = resolve(value) else {
-        unreachable!("a plan has members")
-    };
-    let mut protocol = resolve(document.remove("protocol").expect("protocol"));
-    document.insert("operations".into(), protocol["operations"].take());
-    for part in document.values_mut() {
-        *part = resolve(part.take());
-    }
-    document.insert("key".into(), key.clone().into());
-    document.insert("shared".into(), shared.clone().into());
-    crate::json_rows::write(
-        &document.into(),
-        &["bindings", "groups", "models", "operations", "shared"],
-    )
 }
 
 fn group_code(plan: &HttpPlan, group: &PlannedGroup) -> String {

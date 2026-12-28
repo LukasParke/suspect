@@ -505,6 +505,7 @@ fn ruby_consumers_eliminate_unrelated_operations() {
             &[
                 "elimination_fixture/policy",
                 "elimination_fixture/json",
+                "elimination_fixture/plan",
                 "elimination_fixture/program_guard",
                 "elimination_fixture/resource_guard",
                 "elimination_fixture/validation",

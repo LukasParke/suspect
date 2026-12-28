@@ -44,6 +44,32 @@ pub(crate) fn write(document: &Value, split: &[&str]) -> String {
     format!("{{\n{}\n}}\n", members.join(",\n"))
 }
 
+/// Writes `document` like [`write`], and states each repeated part once: the
+/// members `key` and `shared` have the meaning of [`crate::shared_json`]. A
+/// reader finds the members of the document next to them, not under `value`.
+#[must_use]
+pub(crate) fn write_shared(document: &Value, split: &[&str]) -> String {
+    let (key, shared, value) = crate::shared_json::parts(document);
+    // A member that occurs twice is a reference itself, which has no entries.
+    let resolve = |mut value: Value| {
+        while let Some(entry) = value.get(&key).and_then(Value::as_u64) {
+            value = shared[usize::try_from(entry).expect("an entry number")].clone();
+        }
+        value
+    };
+    let Value::Object(mut members) = value else {
+        unreachable!("a document has members")
+    };
+    for member in members.values_mut() {
+        *member = resolve(member.take());
+    }
+    members.insert("key".into(), key.clone().into());
+    members.insert("shared".into(), shared.clone().into());
+    let mut split = split.to_vec();
+    split.push("shared");
+    write(&members.into(), &split)
+}
+
 fn lines(value: &Value) -> String {
     let (open, close, entries): (_, _, Vec<String>) = match value {
         Value::Array(items) => ('[', ']', items.iter().map(Value::to_string).collect()),
@@ -65,6 +91,18 @@ fn lines(value: &Value) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_repeated_part_is_stated_once() {
+        let part = json!({"name":"X-Token","in":"header"});
+        let document = json!({"again":[part],"rows":[part, 1],"same":[part]});
+        let text: Value =
+            serde_json::from_str(&write_shared(&document, &["rows", "same"])).unwrap();
+        assert_eq!(text["shared"][0], part);
+        assert_eq!(text["rows"], json!([{"$":0}, 1]));
+        assert_eq!(text["again"], text["same"]);
+        assert!(text["same"].is_array());
+    }
 
     #[test]
     fn the_document_stays_the_same_json() {

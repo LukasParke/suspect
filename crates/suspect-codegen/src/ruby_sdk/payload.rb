@@ -89,7 +89,7 @@ module __NAMESPACE__
         result
       end
       def build_record(key, fields)
-        record = RECORDS.fetch(key)
+        record = Internal.record(key)
         model = record.fetch(:class).allocate
         record[:fields].each { |f| model.instance_variable_set(f[:ivar], fields.fetch(f[:wire], UNSET)) }
         if record[:additional]
@@ -99,7 +99,7 @@ module __NAMESPACE__
         model
       end
       def validate_record(value)
-        spec = RECORDS.fetch(value.class::RECORD_KEY)
+        spec = Internal.record(value.class::RECORD_KEY)
         if spec[:kind] == :headers
           encode_headers(spec[:wire], value)
         else
@@ -151,7 +151,7 @@ module __NAMESPACE__
       end
       def encode_headers(headers, value, managed: false)
         if value.is_a?(WireModel)
-          value = fields(value, RECORDS.fetch(value.class::RECORD_KEY))
+          value = fields(value, Internal.record(value.class::RECORD_KEY))
         end
         raise CodecError, 'part headers require a typed header model or string-keyed Hash' unless value.instance_of?(Hash)
         raise CodecError, 'duplicate case-insensitive part header' unless value.keys.map { |k| k.instance_of?(String) ? k.downcase : k }.uniq.length == value.length
@@ -240,7 +240,7 @@ module __NAMESPACE__
           raise CodecError, 'positional cardinality rejected' if min && value.length < min || max && value.length > max
           entries = value.each_with_index.map { |v, i| [i.to_s, parts[i] || (additional['kind'] == 'allowed' ? additional['part'] : (raise CodecError, 'extra positional part')), v] }
         else
-          values = fields(value, RECORDS.fetch(record_key('media', media['source'])))
+          values = fields(value, Internal.record(record_key('media', media['source'])))
           structure(rules, values)
           entries = values.keys.sort.map { |name| [name, part_descriptor(parts, additional, name), values[name]] }
         end

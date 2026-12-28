@@ -50,6 +50,7 @@ pub fn source_assets() -> &'static [(&'static str, &'static [u8])] {
         ("ruby_sdk/models.rs", include_bytes!("ruby_sdk/models.rs")),
         ("ruby_sdk/samples.rs", include_bytes!("ruby_sdk/samples.rs")),
         ("ruby_sdk/json.rb", include_bytes!("ruby_sdk/json.rb")),
+        ("ruby_sdk/plan.rb", include_bytes!("ruby_sdk/plan.rb")),
         (
             "ruby_sdk/resource_guard.rb",
             include_bytes!("ruby_sdk/resource_guard.rb"),
