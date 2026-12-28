@@ -101,3 +101,4 @@ index. Git preserves the history; gaps in numbers are expected.
 - [0040](0040-unique-items-groups-by-fingerprint.md) — `uniqueItems` compares only items that share a fingerprint
 - [0041](0041-a-step-is-counted-once.md) — A workflow step is counted once, and failed if any run of it failed
 - [0042](0042-packages-state-shared-data-once.md) — A generated package states shared data once and nothing about its origin machine
+- [0043](0043-objects-in-all-of-become-one-object.md) — An `allOf` that describes one object becomes that object before generation

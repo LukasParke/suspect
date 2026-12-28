@@ -82,12 +82,12 @@ pub enum OperationKind {
     Callback,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct HttpIndex {
     pub operations: Vec<OperationNode>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct OperationNode {
     pub source: SourceId,
     pub method: String,
