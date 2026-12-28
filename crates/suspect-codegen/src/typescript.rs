@@ -1388,6 +1388,25 @@ fn escape_prose(text: &str) -> String {
 
 // Source text is literal prose, not TSDoc tags, Markdown directives, HTML or
 // examples. A generated prefix prevents source indentation becoming a code block.
+/// JSON text as a JavaScript string constant. The engine only scans it, which
+/// makes it far cheaper to import than the same data as an object literal, and
+/// a member named `__proto__` stays an ordinary member.
+fn text_literal(json: &str) -> String {
+    let mut text = String::with_capacity(json.len() + 2);
+    text.push('\'');
+    for character in json.chars() {
+        match character {
+            '\\' => text.push_str("\\\\"),
+            '\'' => text.push_str("\\'"),
+            '\u{2028}' => text.push_str("\\u2028"),
+            '\u{2029}' => text.push_str("\\u2029"),
+            other => text.push(other),
+        }
+    }
+    text.push('\'');
+    text
+}
+
 fn declaration_comment(description: &str, source: &str, remarks: &str) -> String {
     let description = if description.trim().is_empty() {
         "No description is provided by the source schema."

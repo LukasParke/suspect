@@ -9,7 +9,7 @@ import { decodeHeaders, percentEncode, scalarText, scalarWire, serialize } from 
 import { parseUriReference } from './uri.js';
 
 export type { ApiResponse, AuthorizationCredential, BasicCredential, BinaryPart, CallOptions, Credential, CredentialContext, CredentialProvider, CredentialRequirement, DeclaredApiError, Fetch, LinkMetadata, Located, MediaBody, OAuthFlow, Part, Provenance, ReadonlyBytes, ReadonlyResponseData, ResponseDecodingError, SdkError, SdkFailureKind, ServerChoice, ServerPlan, SourceLocation, UnexpectedResponseError } from './http/types.js';
-export { freezeMetadata, isApiError, isDeclaredApiError, isSdkError } from './http/common.js';
+export { freezeMetadata, isApiError, isDeclaredApiError, isSdkError, once } from './http/common.js';
 export type { CredentialValue, Location } from './http/types.js';
 
 /** Runtime options; generated clients retain literal scheme names and narrower credential types. */

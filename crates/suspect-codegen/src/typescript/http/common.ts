@@ -305,6 +305,11 @@ export class BodyReader {
     }
 }
 
+/** Builds a value on first use and keeps it, so that importing the package builds nothing. */
+export function once<T extends object>(build: () => T): () => T {
+    let value: T | undefined;
+    return () => value ??= build();
+}
 /** Freeze source metadata and JSON error data without executing accessors. */
 export function freezeMetadata<T>(value: T): T {
     if (typeof value !== 'object' || value === null || value instanceof Uint8Array || JsonNumber.is(value)) return value;

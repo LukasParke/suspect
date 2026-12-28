@@ -134,9 +134,9 @@ fn discriminated_sse_operations_emit_typed_event_iterators() {
         "export interface StreamChatCompletion {",
         "readonly reason: 'sentinel' | 'eof';",
         "readonly usage: StreamChatEvent | null;",
-        "const streamChatEventsDescriptor = { operationId: \"streamChat\", source: streamChatSource, wire: Wires.streamChat, limits:",
+        "const streamChatEventsDescriptor = /* @__PURE__ */ once(() => ({ operationId: \"streamChat\", source: streamChatSource, wire: Wires.streamChat(), limits:",
         "export async function* streamChatEvents(client: ClientOptions, input: StreamChatInput = {}, call?: CallOptions): AsyncGenerator<StreamChatEvent, StreamChatCompletion, undefined> {",
-        "    const items = ((await executeOperation(streamChatEventsDescriptor, input, client, call)) as {",
+        "    const items = ((await executeOperation(streamChatEventsDescriptor(), input, client, call)) as {",
         // Declared envelope metadata (id) is exposed per event.
         "typed = { kind: event, data: item, id: item.id };",
         // The untyped direct call and its item codec stay exactly as before.

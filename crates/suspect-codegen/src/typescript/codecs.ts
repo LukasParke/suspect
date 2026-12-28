@@ -154,6 +154,18 @@ export function createCodec<T>(source: ValidationSource, symbolIndex: number, pr
     });
 }
 
+const symbolsRead = /* @__PURE__ */ new Map<string, Conversion>();
+/** @internal Reads the generated conversions one codec needs. Each is JSON text, read once per package. */
+export function readSymbols(texts: { readonly [index: number]: string }): ConversionProgram['symbols'] {
+    const symbols: Conversion[] = [];
+    for (const [index, text] of Object.entries(texts)) {
+        let symbol = symbolsRead.get(text);
+        if (symbol === undefined) symbolsRead.set(text, symbol = JSON.parse(text) as Conversion);
+        symbols[Number(index)] = symbol;
+    }
+    return symbols;
+}
+
 /** @internal Defers trusted generated conversion and validator tables until a codec is first called. */
 export function createLazyCodec<T>(factory: () => ModelCodec<T>): ModelCodec<T> {
     let codec: ModelCodec<T> | undefined;
