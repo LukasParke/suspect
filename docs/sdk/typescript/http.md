@@ -115,7 +115,7 @@ error. Every response branch preserves its actual model/status/media tuple.
 The package root exposes `createClient` and the `operations`, `models` and
 `codecs` namespaces. `/operations`, `/models`, `/codecs` and `/json` subpaths
 preserve module identities. Node 22.23.1, npm 10.9.8, TypeScript 5.9.3 and
-TypeDoc 0.28.15 are pinned. Source Markdown and native TypeDoc entrypoints derive
+TypeDoc 0.28.20 are pinned. Source Markdown and native TypeDoc entrypoints derive
 from the same plan; `http-manifest.json` records exact selected source identities.
 
 Native recording-server tests cover each declared status of these three

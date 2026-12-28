@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { browser } from '$app/environment';
-	import { page } from '$app/stores';
-	import { diagnostics, type DiagnosticRule } from '$lib/data';
+	import { browser } from '$app/env';
+	import { page } from '$app/state';
+	import { diagnostics, type DiagnosticRule } from '#lib/data.ts';
 
 	let search = $state('');
 	let selectedCheck = $state('all');
@@ -12,7 +12,7 @@
 
 	$effect(() => {
 		if (!browser) return;
-		const q = $page.url.searchParams.get('q');
+		const q = page.url.searchParams.get('q');
 		if (q) search = q;
 	});
 

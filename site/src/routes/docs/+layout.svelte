@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { page } from '$app/stores';
-	import { docHref, docsMeta } from '$lib/data';
+	import { page } from '$app/state';
+	import { docHref, docsMeta } from '#lib/data.ts';
 
 	let { children } = $props();
 	let drawerOpen = $state(false);
@@ -26,7 +26,7 @@
 			<a
 				href="/docs"
 				class="side-home"
-				class:active={$page.url.pathname === '/docs'}
+				class:active={page.url.pathname === '/docs'}
 				onclick={() => (drawerOpen = false)}
 			>
 				Documentation Home
@@ -46,7 +46,7 @@
 									{href}
 									class="side-link"
 									class:nested={item.isNested}
-									class:active={$page.url.pathname === href}
+									class:active={page.url.pathname === href}
 									onclick={() => (drawerOpen = false)}
 								>
 									{item.title}

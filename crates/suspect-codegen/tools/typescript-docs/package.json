@@ -12,8 +12,8 @@
     "build": "node build.mjs"
   },
   "devDependencies": {
-    "parse5": "8.1.0",
-    "typedoc": "0.28.15",
+    "parse5": "8.1.1",
+    "typedoc": "0.28.20",
     "typescript": "5.9.3"
   }
 }

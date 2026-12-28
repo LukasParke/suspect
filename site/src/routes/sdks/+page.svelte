@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { sdkMatrix } from '$lib/data';
+	import { sdkMatrix } from '#lib/data.ts';
 
 	let selectedProfile = $state(sdkMatrix.nativeProfiles[0]?.profile ?? 'typescript-http');
 	let specPath = $state('openapi.yaml');

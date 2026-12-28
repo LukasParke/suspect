@@ -1,6 +1,6 @@
 import { error } from '@sveltejs/kit';
-import docsPagesRaw from '$lib/generated/docs-pages.json';
-import { docsMeta, type DocPage } from '$lib/data';
+import docsPagesRaw from '#lib/generated/docs-pages.json';
+import { docsMeta, type DocPage } from '#lib/data.ts';
 import type { EntryGenerator, PageServerLoad } from './$types';
 
 const docsPages = docsPagesRaw as Record<string, DocPage>;

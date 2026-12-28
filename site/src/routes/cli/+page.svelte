@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { browser } from '$app/environment';
-	import { page } from '$app/stores';
-	import { cliData } from '$lib/data';
+	import { browser } from '$app/env';
+	import { page } from '$app/state';
+	import { cliData } from '#lib/data.ts';
 
 	let search = $state('');
 	let selectedGroup = $state('All');
@@ -10,7 +10,7 @@
 
 	$effect(() => {
 		if (!browser) return;
-		const q = $page.url.searchParams.get('q');
+		const q = page.url.searchParams.get('q');
 		if (q) search = q;
 	});
 
