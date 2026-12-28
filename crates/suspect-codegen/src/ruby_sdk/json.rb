@@ -454,27 +454,6 @@ module __NAMESPACE__
       end
     end
 
-    # Puts back the parts that a generated file states once. An entry only
-    # refers to earlier entries. Restored parts are the same frozen objects.
-    def restore_shared(text)
-      document = metadata(text)
-      key, shared = document.fetch('key'), []
-      document.fetch('shared').each { |entry| shared << restore_part(entry, key, shared) }
-      restore_part(document.fetch('value'), key, shared)
-    end
-
-    def restore_part(value, key, shared)
-      case value
-      when Hash
-        return shared.fetch(value[key]) if value.key?(key)
-
-        value.transform_values { |child| restore_part(child, key, shared) }.freeze
-      when Array then value.map { |child| restore_part(child, key, shared) }.freeze
-      when Integer then JsonNumber.new(value.to_s)
-      else value.freeze
-      end
-    end
-
     # Normalized exact decimal. Exponent magnitude is never expanded.
     class Exact
       attr_reader :sign, :digits, :exponent

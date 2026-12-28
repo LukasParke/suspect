@@ -23,13 +23,15 @@ module __NAMESPACE__
   # One immutable source-bound codec. Raw JSON parsing happens before validation;
   # native object/union materialization happens only after source validation.
   class Codec
-    attr_reader :schema_index, :source
+    attr_reader :schema_index
 
     def initialize(schema_index)
       @schema_index = schema_index
-      @source = Internal::SHAPES.fetch(schema_index).fetch(:source)
       freeze
     end
+
+    # @return [String] where the schema is in the API description
+    def source = Internal::SHAPES.fetch(@schema_index).fetch(:source)
 
     # @param value [Object] exact JSON domain (string keys, no Float or UNSET)
     # @return [Object] the generated native model/union/scalar
@@ -42,7 +44,7 @@ module __NAMESPACE__
       value = Json.parse(text, max_bytes: max_bytes)
       Internal::CodecSession.new.decode(@schema_index, value, parsed: true)
     rescue JsonError => error
-      raise JsonError.new(error.message, source: @source, instance_path: error.instance_path), cause: error
+      raise JsonError.new(error.message, source: source, instance_path: error.instance_path), cause: error
     end
 
     # @return [Object] exact JSON-domain value, validated after native conversion

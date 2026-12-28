@@ -219,6 +219,14 @@ Focused target: `tests/ruby_document_servers.rs`:
 
 The schema-resource fence checks use explicit false options.
 
+## Start-up
+
+`validation-program.json`, `http-protocol.json` and `native-plan.json` have a line for
+each entry, and `plan.rb` parses an entry when a call first needs it. The files are
+ordinary JSON. The generator checks the validation program, so the gem doesn't check
+it again when it loads; `ProgramGuard` checks a program that a caller passes to
+`ValidationSession`.
+
 ## Scoped schema v2
 
 Ruby uses `OwnedCompiler::compile_v2` for closures that need the scoped

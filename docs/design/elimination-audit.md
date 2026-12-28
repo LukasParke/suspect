@@ -628,8 +628,9 @@ measuring `$LOADED_FEATURES`:
 - Recorded file-granular defeat: `models.rb`/`codecs.rb` group every schema's
   shape/codec data, so the extended codec consumer's loaded set grows to
   **103 561 B** and carries the unrelated schema's `"zeta-quantum"` marker.
-  Emitter-side fix (not applied here): split the shape/codec tables per
-  schema root so per-file granularity matches per-operation granularity.
+  Since then the shape table has moved to `native-plan.json`, which `plan.rb`
+  reads one entry at a time, so an unrelated schema costs a class and a codec
+  constant in `models.rb`, but no parsed table entries.
 
 ## Gate summary
 

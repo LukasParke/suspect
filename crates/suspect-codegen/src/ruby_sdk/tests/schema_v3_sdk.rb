@@ -10,6 +10,14 @@ rescue type => error
 else
   raise "expected #{type}"
 end
+# The package trusts its own program and reads a node when it is needed. That must
+# give what a full check of the same file gives.
+own = File.join(File.dirname($LOADED_FEATURES.grep(%r{/ruby_schema_v3/plan\.rb\z}).first), 'validation-program.json')
+checked = Internal.load_program(File.binread(own))
+assert(Internal::PROGRAM.keys.sort == checked.keys.sort)
+assert(Internal::PROGRAM['nodes'].to_a == checked['nodes'] && Internal::PROGRAM['nodes'].all?(&:frozen?))
+assert(Internal::PROGRAM.except('nodes', 'roots') == checked.except('nodes', 'roots'))
+assert(Internal::ROOTS.keys.sort == checked['roots'].map { |root| root['target'] }.sort)
 
 tree_json = '{"amount":9007199254740993.000000000000000001,"children":[{"amount":1e-400,"label":"leaf"}],"label":"root","note":null}'
 tree = Codecs::Strict.decode_json(tree_json)

@@ -277,9 +277,8 @@ module __NAMESPACE__
                    user_agent: UNSET, application_id: nil)
       raise ArgumentError, 'auth must be a string-keyed Hash' unless auth.instance_of?(Hash) && auth.keys.all? { |k| k.instance_of?(String) }
       @auth = auth.to_h { |key, value| [key.dup.freeze, value.instance_of?(String) ? value.dup.freeze : value] }.freeze
-      bearer_names = Internal::PROTOCOL['operations'].flat_map { |o| o['security']['alternatives'] || [] }.flat_map { |a| a['requirements'] }.select { |r| r['credential']['kind'] == 'bearer' }.map { |r| r['name'] }
       @auth.each do |name, value|
-        if bearer_names.include?(name) && (!value.instance_of?(String) || value.bytesize > Internal::POLICY[:max_header_bytes] || !/\A[A-Za-z0-9._~+\/-]+=*\z/n.match?(value.b))
+        if Internal::BEARER_CREDENTIALS.include?(name) && (!value.instance_of?(String) || value.bytesize > Internal::POLICY[:max_header_bytes] || !/\A[A-Za-z0-9._~+\/-]+=*\z/n.match?(value.b))
           raise ArgumentError, 'invalid RFC6750 bearer credential'
         end
       end
@@ -318,7 +317,7 @@ module __NAMESPACE__
 
     def call_operation(index, parameters, body, timeout:, cancellation:, max_response_bytes:, max_capture_bytes:,
                        content_type:, accept:, security:, server:, server_variables:, document_url:)
-      op = Internal::OPERATIONS.fetch(index)
+      op = Internal.operation(index)
       raise RequestError.new('client is closed', source: op[:source], operation_id: op[:id]) if @closed
       limit = Internal.bounded_limit(max_response_bytes.equal?(UNSET) ? @max_response_bytes : max_response_bytes, @max_response_bytes, 'max_response_bytes')
       capture = Internal.bounded_limit(max_capture_bytes.equal?(UNSET) ? [@max_capture_bytes, limit].min : max_capture_bytes, [@max_capture_bytes, limit].min, 'max_capture_bytes')
