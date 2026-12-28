@@ -3,6 +3,7 @@
 require 'json'
 require 'openssl'
 require 'socket'
+require 'strscan'
 
 module __NAMESPACE__
   # Base for SDK-owned failures. A message names the operation, the place and the
@@ -185,11 +186,16 @@ module __NAMESPACE__
         spend(text.bytesize)
         @text = text.dup.force_encoding(Encoding::UTF_8)
         raise JsonError, 'JSON input is not valid UTF-8' unless @text.valid_encoding?
-        @text.force_encoding(Encoding::BINARY)
         @at = 0
       end
 
       def read
+        # A correct document needs less than two steps for each byte.
+        if @work >= 2 * @text.bytesize + 1
+          value = QuickReader.new(@text, @max_depth).read
+          return value unless value.equal?(UNSET)
+        end
+        @text.force_encoding(Encoding::BINARY)
         value = value(0)
         whitespace
         fail_json('trailing JSON bytes') unless @at == @text.bytesize
@@ -330,6 +336,111 @@ module __NAMESPACE__
         result.force_encoding(Encoding::UTF_8)
         fail_json('invalid UTF-8 string') unless result.valid_encoding?
         result
+      end
+    end
+
+    # Reads a correct document with one match for each member. It doesn't say
+    # what is wrong with another one: {Reader} then starts again, and finds the
+    # reason and the place.
+    # @api private
+    class QuickReader
+      space = '[ \\t\\n\\r]*+'
+      plain = '"([^"\\\\\\x00-\\x1f]*+)"'
+      number = '-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?'
+      simple = "(?:#{plain}|(#{number})|(true)|(false)|null)"
+      # A key, and also its value and what follows if that is not a container.
+      MEMBER = /#{plain}#{space}:#{space}(?:#{simple}#{space}([,}])#{space})?/.freeze
+      SIMPLE = /#{simple}#{space}/.freeze
+      SPACE, COMMA, COLON, QUOTE = /#{space}/.freeze, /,#{space}/.freeze, /:#{space}/.freeze, /"/.freeze
+      OBJECT, OBJECT_END = /\{#{space}/.freeze, /\}#{space}/.freeze
+      ARRAY, ARRAY_END = /\[#{space}/.freeze, /\]#{space}/.freeze
+      # A string with escapes, where only pairs of surrogates are correct. A match
+      # takes a limited number of escapes, because the engine uses memory for each.
+      hex = '[0-9a-fA-F]'
+      escape = "\\\\(?:[\"\\\\/bfnrt]|u(?:[dD][89abAB]#{hex}{2}\\\\u[dD][c-fC-F]#{hex}{2}|(?![dD][89a-fA-F])#{hex}{4}))"
+      ESCAPES = /(?>(?:[^"\\\x00-\x1f]*+#{escape}){1,1000})/.freeze
+      STRING_END = /[^"\\\x00-\x1f]*+"/.freeze
+
+      def initialize(text, max_depth)
+        @input, @max_depth = ::StringScanner.new(text), max_depth
+      end
+
+      # @return [Object] the document, or UNSET if the strict reader has to look at it
+      def read
+        catch(:unread) do
+          @input.skip(SPACE)
+          value = value(0)
+          @input.eos? ? value : give_up
+        end
+      end
+
+      private
+
+      def give_up = throw(:unread, UNSET)
+
+      def value(depth)
+        if @input.skip(OBJECT) then object(depth)
+        elsif @input.skip(ARRAY) then array(depth)
+        elsif @input.skip(SIMPLE) then simple(1)
+        else string
+        end
+      end
+
+      # The value that the last match has in the four groups from this one.
+      def simple(group)
+        if (text = @input[group]) then text
+        elsif (token = @input[group + 1])
+          token.bytesize <= Internal::POLICY[:max_number_bytes] ? JsonNumber.new(token) : give_up
+        elsif @input[group + 2] then true
+        elsif @input[group + 3] then false
+        end
+      end
+
+      def object(depth)
+        result, count = {}, 0
+        return result if @input.skip(OBJECT_END)
+        give_up if depth >= @max_depth
+        loop do
+          if @input.skip(MEMBER)
+            key, following = @input[1], @input[6]
+          else
+            key, following = string, nil
+            give_up unless @input.skip(COLON)
+          end
+          count += 1
+          if following
+            result[key] = simple(2)
+            next if following == ','
+          else
+            result[key] = value(depth + 1)
+            next if @input.skip(COMMA)
+            give_up unless @input.skip(OBJECT_END)
+          end
+          # A repeated key leaves fewer entries than members.
+          return result.length == count ? result : give_up
+        end
+      end
+
+      def array(depth)
+        result = []
+        return result if @input.skip(ARRAY_END)
+        give_up if depth >= @max_depth
+        loop do
+          result << value(depth + 1)
+          next if @input.skip(COMMA)
+          return @input.skip(ARRAY_END) ? result : give_up
+        end
+      end
+
+      def string
+        start = @input.pos
+        give_up unless @input.skip(QUOTE)
+        nil while @input.skip(ESCAPES)
+        give_up unless @input.skip(STRING_END)
+        text = @input.string.byteslice(start, @input.pos - start)
+        @input.skip(SPACE)
+        # The standard library decodes the escapes, which are all correct here.
+        ::JSON.parse(text)
       end
     end
 

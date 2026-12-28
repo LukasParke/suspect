@@ -28,6 +28,21 @@ cases.each do |entry|
   assert(session.instance_variable_get(:@resource_identity) == 0, 'resource context was not restored')
   assert(session.instance_variable_get(:@active).empty?, 'cycle identities leaked')
 end
+# The quick check may give no answer, but never another one than the full engine.
+answers = Hash.new(0)
+cases.each do |entry|
+  program = Internal.load_program(Json.dump(entry.fetch('program'), max_bytes: 16 * 1024 * 1024, max_work: 128 * 1024 * 1024))
+  session = Internal::ValidationSession.new(program)
+  session.instance_variable_set(:@quick, Internal::QuickChecks.new(program.fetch('nodes')))
+  budget = session.instance_variable_get(:@steps)
+  answer = session.decide(entry['rootTarget'].to_i, Json.parse(entry.fetch('instanceJson')))
+  answers[answer] += 1
+  assert(answer.nil? || entry['expected'] != (answer ? 'Invalid' : 'Valid'), "#{entry['id']}: expected #{entry['expected']}, got #{answer}")
+  assert(session.instance_variable_get(:@findings).empty?, "#{entry['id']}: findings leaked")
+  assert(answer || session.instance_variable_get(:@steps) == budget, "#{entry['id']}: budget was used")
+end
+assert(answers[true] >= 1 && answers[false] >= 1, answers.inspect)
+
 def mutable(value) = Json.parse(Json.dump(value, max_bytes: 16 * 1024 * 1024))
 def bad_program(value)
   @malformed = (@malformed || 0) + 1

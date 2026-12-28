@@ -65,6 +65,7 @@ module __NAMESPACE__
       end
       def encode_codec(codec, value) = @codec.encode(Wire.codec_index(codec), value)
       def decode_codec(codec, value) = @codec.decode(Wire.codec_index(codec), value)
+      def decode_owned(codec, value) = @codec.decode_owned(Wire.codec_index(codec), value)
       def record_key(kind, source) = kind + ':' + Wire.binding_source(source)
       def fields(value, record)
         raise CodecError, 'expected the generated native part/header model' unless value.instance_of?(record.fetch(:class))
@@ -126,11 +127,11 @@ module __NAMESPACE__
         case rep.fetch('kind')
         when 'json'
           value = Json.parse(bytes)
-          rep['codec'] ? decode_codec(rep['codec'], value) : value
+          rep['codec'] ? decode_owned(rep['codec'], value) : value
         when 'text'
           text = bytes.dup.force_encoding(Encoding::UTF_8)
           value = Wire.text_value(text, rep.fetch('scalar'))
-          rep['codec'] ? decode_codec(rep['codec'], value) : value
+          rep['codec'] ? decode_owned(rep['codec'], value) : value
         when 'binary'
           raise ResourceLimitError, 'source binary byte ceiling exceeded' if bytes.bytesize > Wire.integer(rep['bytes']['max_bytes'])
           Bytes.new(bytes)
@@ -336,8 +337,8 @@ module __NAMESPACE__
                 when 'binary'
                   raise ResourceLimitError, 'source byte part ceiling exceeded' if bytes.bytesize > Wire.integer(rep['bytes']['max_bytes'])
                   Bytes.new(bytes)
-                when 'json' then decode_codec(rep['codec'], Json.parse(bytes, max_bytes: POLICY[:max_part_bytes]))
-                when 'text' then decode_codec(rep['codec'], Wire.text_value(bytes.dup.force_encoding(Encoding::UTF_8), rep['scalar']))
+                when 'json' then decode_owned(rep['codec'], Json.parse(bytes, max_bytes: POLICY[:max_part_bytes]))
+                when 'text' then decode_owned(rep['codec'], Wire.text_value(bytes.dup.force_encoding(Encoding::UTF_8), rep['scalar']))
                 when 'style' then decode_style_part(p, bytes.dup.force_encoding(Encoding::UTF_8))
                 else raise CodecError, 'unknown part representation'
                 end

@@ -34,6 +34,25 @@ end
 ['{}true', '[1,]', '{"a":1,"\u0061":2}', '"\ud800"', '"\udc00"', "\"\n\"", 'true false', '/*x*/null', '[true false]', '{"x":}', '\ufeffnull'].each { |text| reject(JsonError) { Json.parse(text) } }
 ["\xc0\xaf".b, "\xed\xa0\x80".b, "\xf4\x90\x80\x80".b, "\x80".b].each { |text| reject(JsonError) { Json.parse(text) } }
 assert(Json.parse('"\uD83D\uDE00"') == '😀')
+# The quick reader reads the same as the strict one, or leaves the document to it.
+strict = Json::QuickReader.instance_method(:read)
+[
+  ' { "a" : [ 1 , -0.0 , 1E+3 , true , false , null , "" , { } , [ ] ] } ', '{"\u0061\n":"é😀\/\"\\\\u0041","b":{"c":[[1],[{}]]}}',
+  '"' + 'a\n\u0000\ud83d\ude00' * 3000 + '"', "[#{'1,' * 3000}1]", '[' * 128 + ']' * 128, '-0', "\t0.5e-7\r\n",
+  '{"a":1,"\u0061":2}', '"\ud83d\u0041"', '["\udc00"]', '{"a" 1}', '{"a":1,}', '{"a":1', '[1 2]', '{1:2}', '"\x"', "\"\t\"", '1' * 4097, '', ' '
+].each do |text|
+  read = lambda do
+    Json.parse(text)
+  rescue JsonError => error
+    error.message
+  end
+  quick = read.call
+  Json::QuickReader.define_method(:read) { UNSET }
+  assert(quick == read.call && quick.inspect == read.call.inspect, "the readers differ for #{text[0, 40]}")
+ensure
+  Json::QuickReader.define_method(:read, strict)
+end
+assert(!Json::QuickReader.new('{"a":[1.50]}', 128).read.equal?(UNSET))
 assert(Json.dump({'😀' => "e\u0301"}).encoding == Encoding::UTF_8)
 assert(Json.parse('"\u0000"') == "\0")
 assert(Json.parse('1e999999999999999999999999999999999999999999').token == '1e999999999999999999999999999999999999999999')

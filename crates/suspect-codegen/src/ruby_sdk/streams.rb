@@ -176,7 +176,7 @@ module __NAMESPACE__
         @items += 1
         raise ResourceLimitError.new('stream item count ceiling exceeded', kind: :resource_limit, source: @source) if @items > POLICY[:max_stream_items]
         index = Wire.codec_index(@descriptor['item_codec'])
-        yield @codec.decode(index, value)
+        yield @codec.decode_owned(index, value)
       rescue CodecError, JsonError => error
         raise ResponseError.new('stream item does not satisfy its source codec', kind: :response_decoding, source: error.source || @source, operation_id: @context.operation_id), cause: error
       end

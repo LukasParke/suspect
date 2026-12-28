@@ -26,6 +26,21 @@ cases.each do |entry|
   assert(finding.instance_path == entry['instancePath'], "#{entry['id']}: wrong instance path #{finding.instance_path}") if entry['instancePath']
 end
 
+# The quick check may give no answer, but never another one than the full engine.
+answers = Hash.new(0)
+cases.each do |entry|
+  program = Internal.load_program(Json.dump(entry.fetch('program'), max_bytes: 16 * 1024 * 1024, max_work: 128 * 1024 * 1024))
+  session = Internal::ValidationSession.new(program)
+  session.instance_variable_set(:@quick, Internal::QuickChecks.new(program.fetch('nodes')))
+  budget = session.instance_variable_get(:@steps)
+  answer = session.decide(program.fetch('roots').first.fetch('target'), Json.parse(entry.fetch('instanceJson')))
+  answers[answer] += 1
+  assert(answer.nil? || entry['expected'] != (answer ? 'Invalid' : 'Valid'), "#{entry['id']}: expected #{entry['expected']}, got #{answer}")
+  assert(session.instance_variable_get(:@findings).empty?, "#{entry['id']}: findings leaked")
+  assert(answer || session.instance_variable_get(:@steps) == budget, "#{entry['id']}: budget was used")
+end
+assert(answers[true] >= 5 && answers[false] >= 5, answers.inspect)
+
 def mutable(program) = Json.parse(Json.dump(program, max_bytes: 16 * 1024 * 1024))
 def guard_reject(program)
   rejects(EvaluationFailure) { Internal.load_program(Json.dump(program, max_bytes: 16 * 1024 * 1024)) }

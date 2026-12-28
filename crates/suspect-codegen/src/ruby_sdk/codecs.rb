@@ -42,7 +42,7 @@ module __NAMESPACE__
     # @return [Object] the generated native model/union/scalar
     def decode_json(text, max_bytes: Internal::POLICY[:max_response_bytes])
       value = Json.parse(text, max_bytes: max_bytes)
-      Internal::CodecSession.new.decode(@schema_index, value, parsed: true)
+      Internal::CodecSession.new.decode_owned(@schema_index, value, parsed: true)
     rescue JsonError => error
       raise JsonError.new(error.message, source: source, instance_path: error.instance_path), cause: error
     end
@@ -58,6 +58,106 @@ module __NAMESPACE__
 
   # @api private
   module Internal
+    module_function
+
+    def quick_models = @quick_models ||= QuickModels.new
+
+    # Converts a document that matches its schema, without paths or budgets.
+    #
+    # Each schema becomes a lambda when a value first needs it. The full
+    # conversion takes over from the start if a value isn't as expected, or if the
+    # package was generated with a small budget, which counts each step.
+    class QuickModels
+      UNUSUAL = ::Object.new.freeze
+
+      def initialize
+        @readers = {}
+        @enabled = POLICY.fetch(:max_conversion_steps) >= 1 << 20 && POLICY.fetch(:max_json_depth) >= 64
+      end
+
+      # @return [Object] the native value, or UNUSUAL if only the full conversion can tell
+      def decode(index, value, validation)
+        return UNUSUAL unless @enabled && validation.decide(index, value)
+        catch(UNUSUAL) { self[index].call(value, validation) }
+      rescue SystemStackError
+        UNUSUAL
+      end
+
+      private
+
+      def [](index)
+        @readers[index] ||= reader(index, SHAPES.fetch(index))
+      end
+
+      def give_up = throw(UNUSUAL, UNUSUAL)
+
+      def reader(index, shape)
+        case shape.fetch(:kind)
+        when :json, :literal, :scalar, :dynamic then ->(value, _validation) { value }
+        when :alias
+          target = shape.fetch(:target)
+          ->(value, validation) { self[target].call(value, validation) }
+        when :union then union(shape)
+        when :array then array(shape)
+        when :object then object(index, shape)
+        else ->(_value, _validation) { give_up }
+        end
+      end
+
+      def union(shape)
+        branches, exclusive = shape.fetch(:branches), shape.fetch(:exclusive)
+        lambda do |value, validation|
+          chosen = nil
+          branches.each do |branch|
+            answer = validation.decide(branch, value)
+            give_up if answer.nil? || answer && chosen
+            chosen = branch if answer
+            break if chosen && !exclusive
+          end
+          chosen ? self[chosen].call(value, validation) : give_up
+        end
+      end
+
+      def array(shape)
+        prefix, items = shape.fetch(:prefix), shape[:items]
+        lambda do |value, validation|
+          next nil if value.nil?
+          give_up unless value.instance_of?(Array)
+          if prefix.empty?
+            items ? value.map { |item| self[items].call(item, validation) } : value
+          else
+            value.each_with_index.map do |item, i|
+              target = prefix[i] || items
+              target ? self[target].call(item, validation) : item
+            end
+          end
+        end
+      end
+
+      def object(index, shape)
+        fields = shape.fetch(:fields).to_h { |field| [field.fetch(:wire), [field.fetch(:ivar), field.fetch(:target)]] }
+        # A copy of this has each member absent.
+        empty = MODEL_CLASSES.fetch(index).allocate
+        fields.each_value { |ivar, _| empty.instance_variable_set(ivar, UNSET) }
+        extras = shape.fetch(:extras)
+        lambda do |value, validation|
+          next nil if value.nil?
+          give_up unless value.instance_of?(Hash)
+          model = empty.dup
+          others = {}
+          value.each do |name, item|
+            ivar, target = fields[name]
+            if ivar then model.instance_variable_set(ivar, self[target].call(item, validation))
+            elsif extras == :json then others[name] = item
+            elsif extras != :closed then others[name] = self[extras].call(item, validation)
+            end
+          end
+          model.extra_fields = others unless extras == :closed
+          model
+        end
+      end
+    end
+
     # All native conversion visits and copied bytes share this per-call budget.
     class CodecSession
       def initialize
@@ -86,6 +186,13 @@ module __NAMESPACE__
         wire = parsed ? value : copy_json(index, value, '', 0)
         @validation.check(index, wire)
         decode_node(index, wire, '', 0)
+      end
+
+      # Decodes a value that nothing else holds, such as a parsed body. Its parts
+      # move into the result without a copy.
+      def decode_owned(index, value, parsed: false)
+        native = Internal.quick_models.decode(index, value, @validation)
+        native.equal?(QuickModels::UNUSUAL) ? decode(index, value, parsed: parsed) : native
       end
 
       def guarded(index, value, path)

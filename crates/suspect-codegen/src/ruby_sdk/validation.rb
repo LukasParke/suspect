@@ -50,6 +50,7 @@ module __NAMESPACE__
         @program, @nodes, @limits = program, program.fetch('nodes'), program.fetch('limits')
         @roots = shipped ? ROOTS : program.fetch('roots').to_h { |root| [root.fetch('target'), true] }
         @steps, @equalities, @numeric = @limits.fetch('maxEvaluationSteps'), @limits.fetch('maxEqualitySteps'), @limits.fetch('maxEvaluationSteps')
+        @quick = shipped ? Internal.shipped_checks : nil
         @findings, @active, @depth = [], {}, 0
         @numbers = {}
         @resource_context = @v3 ? program.fetch('resourceContext') : nil
@@ -76,6 +77,7 @@ module __NAMESPACE__
 
       def check(index, value)
         selected!(index)
+        return nil if decide(index, value)
         @findings = []
         valid = evaluate(index, value, '')
         raise(@findings.first || ValidationError.new('source schema rejected the value', source: Internal.location(@nodes.fetch(index).fetch('source')))) unless valid
@@ -84,7 +86,7 @@ module __NAMESPACE__
 
       def matches?(index, value, path = '')
         selected!(index)
-        trial(index, value, path)
+        decide(index, value) || trial(index, value, path)
       end
 
       def selected!(index)

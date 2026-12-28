@@ -511,6 +511,7 @@ fn ruby_consumers_eliminate_unrelated_operations() {
                 "elimination_fixture/validation",
                 "elimination_fixture/validation_v2",
                 "elimination_fixture/validation_v3",
+                "elimination_fixture/validation_quick",
                 "elimination_fixture/program",
                 "elimination_fixture/codecs",
                 "elimination_fixture/models",

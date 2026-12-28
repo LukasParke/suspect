@@ -60,6 +60,10 @@ pub fn source_assets() -> &'static [(&'static str, &'static [u8])] {
             include_bytes!("ruby_sdk/validation_v3.rb"),
         ),
         (
+            "ruby_sdk/validation_quick.rb",
+            include_bytes!("ruby_sdk/validation_quick.rb"),
+        ),
+        (
             "ruby_sdk/program_guard.rb",
             include_bytes!("ruby_sdk/program_guard.rb"),
         ),
