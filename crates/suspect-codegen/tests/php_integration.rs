@@ -234,7 +234,10 @@ fn public_backend_and_snapshot_use_the_same_composer_namespace_and_symbols() {
             ("codec-to-value", &node.codecs.to_value),
         ] {
             let record = model(&snapshot, node.source.pointer(), role);
-            assert_eq!(record.name, format!("Acme\\WidgetsSdk\\Codecs::{method}"));
+            assert_eq!(
+                record.name,
+                format!("Acme\\WidgetsSdk\\{}::{method}", node.codecs.class)
+            );
             assert_eq!(record.descriptor.as_ref().unwrap()["member"], *method);
         }
     }
@@ -743,7 +746,10 @@ fn aliases_and_unions_capture_phpdoc_changes_and_actual_codec_names() {
         "codec-decode",
     );
     assert_eq!(old.name, new.name);
-    assert_eq!(old.name, "Acme\\WidgetsSdk\\Codecs::decodeListAlias");
+    assert_eq!(
+        old.name,
+        "Acme\\WidgetsSdk\\ListAliasCodecs::decodeListAlias"
+    );
     assert_eq!(
         old.descriptor.as_ref().unwrap()["returns"]["native"],
         "array"

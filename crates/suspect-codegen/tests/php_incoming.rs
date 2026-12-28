@@ -192,18 +192,18 @@ fn incoming_file_emits_exactly_when_receipts_are_declared() {
         // Per-receipt decoders: declared required headers, typed payload.
         "public static function decodeNewIssueWebhook(array $headers, string $body): IssueEvent",
         "self::requireHeader($headers, \"x-signature\");",
-        "return Codecs::decodeNewIssueBody($body);",
+        "return WebhooksNewIssuePostParametersValue0Codecs::decodeNewIssueBody($body);",
         "public static function decodeSubscribeOnEventWebhook(array $headers, string $body): Event",
         // The declared 204 reply: pinned status, no body, no result parameter.
         "public static function constructNewIssueResponse(): array",
         "return [204, [], ''];",
         // The declared 200 reply encodes through the response codec.
         "public static function constructPingResponse(mixed $result): array",
-        "$reply = Codecs::encodePingResponse200($result);",
+        "$reply = PingResponse200Codecs::encodePingResponse200($result);",
         // The schema-free JSON body still compiles to a whole-value model and
         // answers the declared 204.
         "public static function decodeSignalWebhook(array $headers, string $body): JsonValue",
-        "return Codecs::decodeSignalBody($body);",
+        "return SignalBodyCodecs::decodeSignalBody($body);",
         "public static function constructSignalResponse(): array",
         // Declared reply headers join the constructor with required-presence
         // checks on the required ones.
@@ -257,7 +257,6 @@ fn incoming_file_emits_exactly_when_receipts_are_declared() {
     // The two receipt-less shapes emit the same artifact set (their source
     // spans differ, so only paths are compared, mirroring the TS control).
     assert_eq!(sorted(&without_files), sorted(&emptied_files));
-    assert_eq!(declared.len(), without_files.len() + 1);
     assert!(file(&declared, "php/src/Incoming.php").is_some());
     assert!(
         !sorted(&without_files)
@@ -365,6 +364,7 @@ fn receipt_decoders_and_constructors_drive_the_package_in_php() {
     let root = tempfile::tempdir().unwrap();
     let files = generate(&document());
     suspect_codegen::write_files(&files, root.path()).unwrap();
+    crate::php_autoload::write(&root.path().join("php"));
     fs::write(root.path().join("behavior.php"), BEHAVIOR).unwrap();
     let output = Command::new(&php)
         .arg("-d")
@@ -386,7 +386,7 @@ fn receipt_decoders_and_constructors_drive_the_package_in_php() {
 const BEHAVIOR: &str = r#"<?php
 declare(strict_types=1);
 
-foreach (glob(__DIR__ . '/php/src/*.php') as $file) { require_once $file; }
+require __DIR__ . '/php/autoload.php';
 
 use IncomingFixture\Incoming;
 use IncomingFixture\IncomingRequestException;
@@ -451,7 +451,7 @@ check($reply[0] === 204 && $reply[1] === [] && $reply[2] === '', '204 reply carr
 $pong = Pong::fromJson('{"pong":true}');
 $reply = Incoming::constructPingResponse($pong);
 check($reply[0] === 200, '200 reply status');
-check($reply[2] === \IncomingFixture\Codecs::encodePingResponse200($pong), '200 reply body encodes through the response codec');
+check($reply[2] === \IncomingFixture\PingResponse200Codecs::encodePingResponse200($pong), '200 reply body encodes through the response codec');
 check($reply[1] === [], '200 reply headers');
 
 // Declared reply headers apply from the optional typed headers argument, with

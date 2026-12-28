@@ -2,7 +2,7 @@
 declare(strict_types=1);
 require __DIR__ . '/vendor/autoload.php';
 
-use FixtureSdk\{Absent, AdverseRoot, AdverseRootTypedMap, Codecs, JsonNumber, JsonValue, JsonError, ValidationError, Long, Short};
+use FixtureSdk\{Absent, AdverseRoot, AdverseRootCodecs, AdverseRootTypedMap, ClosedCodecs, MixedValueCodecs, JsonNumber, JsonValue, JsonError, ValidationError, Long, Short};
 function check(bool $condition, string $message): void { if (!$condition) { throw new RuntimeException($message); } }
 /** @param Closure(): mixed $action */
 function invalid(Closure $action): void
@@ -40,7 +40,7 @@ $long->name = 'x'; invalid(static fn () => $root->toJson());
 // Although the serialized value would satisfy Short, a Long instance cannot
 // silently change to the other public native carrier during encoding.
 $root->union = new Short(name: 'x'); $long->name = 'long';
-$root->mixedValue = Codecs::decodeMixedValue('{"name":"long"}');
+$root->mixedValue = MixedValueCodecs::decodeMixedValue('{"name":"long"}');
 check($root->mixedValue instanceof Long && str_contains($root->toJson(), '"mixed":{"name":"long"}'), 'object after literal union arm');
 $root->parentValue = new Long(name: 'long'); invalid(static fn () => $root->toJson());
 $root->parentValue->extra['second'] = JsonValue::null();
@@ -53,9 +53,9 @@ $root->arrayUnion = []; // Exactly one branch accepts an empty list.
 $root->fooBar = 'dash'; $root->fooBar2 = 'underscore'; $root->value0 = 'zero'; $root->thisValue = 'this';
 $encoded = $root->toJson();
 check(str_contains($encoded, '"foo-bar":"dash"') && str_contains($encoded, '"foo_bar":"underscore"') && str_contains($encoded, '"0":"zero"'), 'collision-safe source names');
-invalid(static fn () => Codecs::decodeClosed('{"name":"x","unexpected":1}'));
+invalid(static fn () => ClosedCodecs::decodeClosed('{"name":"x","unexpected":1}'));
 foreach (['true', 'false', '1', '1.0', '"one"', 'null'] as $text) {
-    if ($text === 'false') { invalid(static fn () => Codecs::decodeAdverseRootLiteral($text)); }
-    else { check(Codecs::encodeAdverseRootLiteral(Codecs::decodeAdverseRootLiteral($text)) === $text, 'literal round trip'); }
+    if ($text === 'false') { invalid(static fn () => AdverseRootCodecs::decodeAdverseRootLiteral($text)); }
+    else { check(AdverseRootCodecs::encodeAdverseRootLiteral(AdverseRootCodecs::decodeAdverseRootLiteral($text)) === $text, 'literal round trip'); }
 }
 echo 'adversarial native presence, mixed literals/unions, branch+parent validation, maps and source names passed', PHP_EOL;

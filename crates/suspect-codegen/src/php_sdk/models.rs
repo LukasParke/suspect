@@ -40,14 +40,30 @@ pub enum Initializer {
 /// Actual allocated codec methods; compatibility adapters never infer these from PHP text.
 #[derive(Debug, Clone)]
 pub struct CodecSymbols {
-    /// `Codecs::decode*(string $json)`: parse and validate JSON text.
+    /// The class with these methods, such as `PetCodecs`: one for each named
+    /// schema, shared by the schemas written inside it.
+    pub class: String,
+    /// `decode*(string $json)`: parse and validate JSON text.
     pub decode: String,
-    /// `Codecs::encode*($value): string`: validate and serialize.
+    /// `encode*($value): string`: validate and serialize.
     pub encode: String,
-    /// `Codecs::from*(JsonValue $value)`: validate and convert a parsed value.
+    /// `from*(JsonValue $value)`: validate and convert a parsed value.
     pub from_value: String,
-    /// `Codecs::to*($value): JsonValue`: validate and convert to a JSON value.
+    /// `to*($value): JsonValue`: validate and convert to a JSON value.
     pub to_value: String,
+}
+
+impl CodecSymbols {
+    pub(crate) fn call_from_value(&self) -> String {
+        self.call(&self.from_value)
+    }
+    pub(crate) fn call_to_value(&self) -> String {
+        self.call(&self.to_value)
+    }
+    /// A method with its class, as PHP calls it.
+    pub(crate) fn call(&self, method: &str) -> String {
+        format!("{}::{method}", self.class)
+    }
 }
 
 /// The generated constructor of an object model class.
@@ -139,6 +155,27 @@ pub struct ModelPlan {
 }
 
 impl ModelPlan {
+    /// The schemas of each component, operation and shared parameter or
+    /// response, the outermost first. PHP reads and compiles a whole file at a
+    /// time, so each group has files of its own: a call loads what it uses.
+    pub(super) fn groups(&self) -> Vec<Vec<SchemaId>> {
+        let mut groups = BTreeMap::<(String, String), Vec<SchemaId>>::new();
+        for id in self.nodes.keys() {
+            let owner = id.pointer().splitn(5, '/').take(4).collect::<Vec<_>>();
+            groups
+                .entry((id.document().to_string(), owner.join("/")))
+                .or_default()
+                .push(id.clone());
+        }
+        groups
+            .into_values()
+            .map(|mut group| {
+                group.sort_by_key(|id| id.pointer().len());
+                group
+            })
+            .collect()
+    }
+
     /// Render a native PHP type or a PHPStan/Psalm-compatible PHPDoc type.
     pub fn type_name(&self, id: &SchemaId, phpdoc: bool) -> String {
         self.ty(id, phpdoc, &mut BTreeSet::new(), &mut BTreeMap::new())
@@ -638,6 +675,7 @@ fn plan_inner(
                 && types.is_empty()
                 && literals.as_ref().is_some_and(|l| l.contains(&Value::Null));
         let codecs = CodecSymbols {
+            class: String::new(),
             decode: format!("decode{name}"),
             encode: format!("encode{name}"),
             from_value: format!("from{name}"),
@@ -661,6 +699,12 @@ fn plan_inner(
         );
     }
     let mut plan = ModelPlan { nodes };
+    for group in plan.groups() {
+        let class = allocate(&format!("{}Codecs", plan.nodes[&group[0]].name), used);
+        for id in group {
+            plan.nodes.get_mut(&id).expect("grouped node").codecs.class = class.clone();
+        }
+    }
     // Alias/union/list cycles without a nominal object cannot be expressed as
     // finite PHP type declarations. Productive recursive object fields are fine.
     fn height(
@@ -858,7 +902,6 @@ pub(crate) fn reserved_symbols() -> BTreeSet<String> {
         "JsonWriter",
         "JsonError",
         "Absent",
-        "Codecs",
         "CodecContext",
         "Validator",
         "ValidationSession",
@@ -899,7 +942,6 @@ pub(crate) fn reserved_symbols() -> BTreeSet<String> {
         "CurlStreamState",
         "CurlBody",
         "ItemStream",
-        "ProtocolData",
         "Parts",
     ]
     .iter()
@@ -1056,10 +1098,25 @@ pub(crate) fn member(value: &str) -> String {
 }
 
 pub(crate) fn allocate(base: &str, used: &mut BTreeSet<String>) -> String {
+    // The generated classes `ValidationNodes0`, `ValidationNodes1` and so on
+    // are known only after the names, so no other name may look like them.
+    let node_file = |name: &str| {
+        name.to_ascii_lowercase()
+            .strip_prefix("validationnodes")
+            .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
+    };
     let mut name = base.to_owned();
+    if node_file(&name) {
+        name.push_str("Model");
+    }
+    let base = name.clone();
     let mut suffix = 2;
-    while !used.insert(name.to_ascii_lowercase()) {
-        name = format!("{base}{suffix}");
+    while node_file(&name) || !used.insert(name.to_ascii_lowercase()) {
+        name = if node_file(&format!("{base}{suffix}")) {
+            format!("{base}Model{suffix}")
+        } else {
+            format!("{base}{suffix}")
+        };
         suffix += 1;
     }
     name

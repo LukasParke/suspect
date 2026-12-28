@@ -20,8 +20,7 @@ pub(super) fn package(plan: &SdkPlan) -> Vec<OutFile> {
         })
     };
     let context = Emitter { plan };
-    put("src/ProtocolModels.php", context.models());
-    put("src/ProtocolData.php", context.data());
+    context.models(&mut put);
     put("src/Client.php", context.client());
     // Compiled OAuth lifecycle exists only under configured SDK defaults with
     // at least one usable scheme; without them this contributes nothing at all.
@@ -87,8 +86,8 @@ impl Emitter<'_> {
         );
         writeln!(
             out,
-            "        $metadata = ProtocolData::{}();\n        $values = []; $payload = null;",
-            op.method
+            "        $metadata = {}::metadata();\n        $values = []; $payload = null;",
+            op.input
         )
         .unwrap();
         if !self.arguments(op, false).is_empty() {
@@ -105,13 +104,13 @@ impl Emitter<'_> {
             }
             writeln!(
                 out,
-                "            $values[{}] = Codecs::{}($input->{}, $context);",
+                "            $values[{}] = {}($input->{}, $context);",
                 php(&format!(
                     "{}:{}",
                     location(parameter.wire.location()),
                     parameter.wire.name()
                 )),
-                self.plan.models().nodes[&parameter.schema].codecs.to_value,
+                self.plan.models().nodes[&parameter.schema].codecs.call_to_value(),
                 parameter.name
             )
             .unwrap();
@@ -183,8 +182,8 @@ impl Emitter<'_> {
     fn encode(&self, payload: &Payload, value: &str) -> String {
         match payload {
             Payload::Schema(id) => format!(
-                "Codecs::{}({value}, $context)",
-                self.plan.models().nodes[id].codecs.to_value
+                "{}({value}, $context)",
+                self.plan.models().nodes[id].codecs.call_to_value()
             ),
             Payload::Text => format!("JsonValue::fromString({value})"),
             Payload::Json => format!("$context->json({value})"),
@@ -210,10 +209,10 @@ impl Emitter<'_> {
                 "server-sent-events"
             };
             return format!(
-                "new PayloadValue({}, {content_type}, Protocol::encodeItems({value}, static fn ({} $item): JsonValue => Codecs::{}($item, $context), {}, {}, $context, {max_bytes}))",
+                "new PayloadValue({}, {content_type}, Protocol::encodeItems({value}, static fn ({} $item): JsonValue => {}($item, $context), {}, {}, $context, {max_bytes}))",
                 php(&index.to_string()),
                 self.plan.models().type_name(id, false),
-                self.plan.models().nodes[id].codecs.to_value,
+                self.plan.models().nodes[id].codecs.call_to_value(),
                 php(framing),
                 stream.max_item_bytes()
             );
@@ -234,8 +233,8 @@ impl Emitter<'_> {
     fn decode(&self, payload: &Payload, value: &str) -> String {
         match payload {
             Payload::Schema(id) => format!(
-                "Codecs::{}({value}, $context)",
-                self.plan.models().nodes[id].codecs.from_value
+                "{}({value}, $context)",
+                self.plan.models().nodes[id].codecs.call_from_value()
             ),
             Payload::Json => value.into(),
             Payload::Text => format!("{value}->asString()"),
@@ -285,21 +284,12 @@ impl Emitter<'_> {
         args.sort_by_key(|(_, _, required)| !*required);
         args
     }
-    fn data(&self) -> String {
-        let mut out = self.head();
-        out.push_str(
-            "/** Immutable admitted protocol metadata. @internal */\nfinal class ProtocolData {\n",
-        );
-        for op in self.plan.operations() {
-            writeln!(out,"    public static function {}(): JsonValue {{\n        /** @var JsonValue|null $value */\n        static $value = null;\n        return $value ??= JsonValue::parse({});\n    }}",op.method,php_data(&self.plan.retries.operation_data(&op.wire).to_string())).unwrap();
-        }
-        out.push_str("}\n");
-        out
-    }
-    fn models(&self) -> String {
-        let mut out = self.head();
+    /// One file for each form or multipart body, and one for each operation with
+    /// its input, results and errors. PHP reads a whole file at a time.
+    fn models(&self, put: &mut impl FnMut(&str, String)) {
         let mut emitted = BTreeSet::new();
         for object in &self.plan.surface.objects {
+            let mut out = self.head();
             for part in object.parts.iter().chain(object.extra.iter()) {
                 if part.wrapper.is_some() {
                     if emitted.insert(part.headers.name.clone()) {
@@ -309,8 +299,10 @@ impl Emitter<'_> {
                 }
             }
             out.push_str(&self.body_class(object));
+            put(&format!("src/Bodies/{}.php", object.name), out);
         }
         for op in self.plan.operations() {
+            let mut out = self.head();
             doc(
                 &mut out,
                 &format!(
@@ -344,7 +336,8 @@ impl Emitter<'_> {
                 )
                 .unwrap();
             }
-            out.push_str("    ) {}\n}\n");
+            out.push_str("    ) {}\n");
+            writeln!(out,"    /** What the API description says about the operation. @internal */\n    public static function metadata(): JsonValue\n    {{\n        /** @var JsonValue|null $value */\n        static $value = null;\n        return $value ??= JsonValue::parse({});\n    }}\n}}",php_data(&self.plan.retries.operation_data(&op.wire).to_string())).unwrap();
             let metadata_type = error_metadata_type(op);
             doc_tags(
                 &mut out,
@@ -419,8 +412,8 @@ impl Emitter<'_> {
                 };
                 writeln!(out,"    /** @param {} $body\n     * @param list<Link> $links\n     */\n    public function __construct(public {}{} $body, {}{metadata_type} $response, public {}{} $headers, public {}array $links = []) {{ {} }}\n}}",self.ty(&response.payload,true),if response.success{""}else{"readonly "},self.ty(&response.payload,false),if response.success{"public "}else{""},if response.success{""}else{"readonly "},response.headers.name,if response.success{""}else{"readonly "},if response.success{""}else{"parent::__construct($response);"}).unwrap();
             }
+            put(&format!("src/Operations/{}.php", op.input), out);
         }
-        out
     }
     fn headers(&self, headers: &HeaderObject) -> String {
         let mut out = format!(
@@ -470,7 +463,7 @@ impl Emitter<'_> {
             if field.wire.required() {
                 writeln!(out,"        if ($values{i} === []) {{ throw new JsonError('conversion', 'required response header absent'); }}").unwrap();
             }
-            writeln!(out,"        $field{i} = {}Codecs::{}(Protocol::header(JsonValue::parse({}), $values{i}, {}), $context);",if field.wire.required(){String::new()}else{format!("$values{i} === [] ? Absent::Value : ")},self.plan.models().nodes[&field.schema].codecs.from_value,php(&serde_json::to_string(&field.wire).unwrap()),php(scalar(self.plan,&field.schema))).unwrap();
+            writeln!(out,"        $field{i} = {}{}(Protocol::header(JsonValue::parse({}), $values{i}, {}), $context);",if field.wire.required(){String::new()}else{format!("$values{i} === [] ? Absent::Value : ")},self.plan.models().nodes[&field.schema].codecs.call_from_value(),php(&serde_json::to_string(&field.wire).unwrap()),php(scalar(self.plan,&field.schema))).unwrap();
         }
         writeln!(
             out,
@@ -493,7 +486,7 @@ impl Emitter<'_> {
                 )
                 .unwrap();
             }
-            writeln!(out,"            $value = Codecs::{}($this->{}, $context);\n            $headers[{}] = Protocol::parameter(JsonValue::parse({}), $value, 'header', {});",self.plan.models().nodes[&field.schema].codecs.to_value,field.name,php(field.wire.name()),php(&serde_json::to_string(&field.wire).unwrap()),php(field.wire.name())).unwrap();
+            writeln!(out,"            $value = {}($this->{}, $context);\n            $headers[{}] = Protocol::parameter(JsonValue::parse({}), $value, 'header', {});",self.plan.models().nodes[&field.schema].codecs.call_to_value(),field.name,php(field.wire.name()),php(&serde_json::to_string(&field.wire).unwrap()),php(field.wire.name())).unwrap();
             if !field.wire.required() {
                 out.push_str("        }\n");
             }
@@ -837,7 +830,7 @@ impl Emitter<'_> {
                     Payload::Stream(id)=>{
                         let wire::Representation::Stream{stream}=response.media.as_ref().unwrap().wire.representation() else{unreachable!()};
                         let framing=match stream.framing(){wire::StreamFraming::ServerSentEvents=>"server-sent-events",wire::StreamFraming::JsonLines=>"json-lines"};
-                        writeln!(out,"                $decoded = new ItemStream($response, {}, static fn (JsonValue $item): {} => Codecs::{}($item, new CodecContext($call->control)), $call, {}, {}, {}, {});",php(framing),self.plan.models().type_name(id,false),self.plan.models().nodes[id].codecs.from_value,stream.max_item_bytes(),php(&op.id),php(&format!("{}#{}",op.source.document(),op.source.pointer())),response.wire.max_body_bytes()).unwrap();
+                        writeln!(out,"                $decoded = new ItemStream($response, {}, static fn (JsonValue $item): {} => {}($item, new CodecContext($call->control)), $call, {}, {}, {}, {});",php(framing),self.plan.models().type_name(id,false),self.plan.models().nodes[id].codecs.call_from_value(),stream.max_item_bytes(),php(&op.id),php(&format!("{}#{}",op.source.document(),op.source.pointer())),response.wire.max_body_bytes()).unwrap();
                     }
                     payload=>{
                         let text=response.media.as_ref().is_some_and(|m|matches!(m.wire.representation(),wire::Representation::Text{..}));
@@ -1049,7 +1042,7 @@ impl Emitter<'_> {
 
 Required nullable fields still require a constructor argument. `Absent::Value` omits an optional input; native `null` is an explicit null only where its source codec admits it. Source defaults are guidance, never silently inserted. Model fields are mutable and are validated again before transmission. Source-required constant tags are readonly constructor-initialized fields. String enums use native PHP enum cases.
 
-Use `JsonNumber::fromString()` for exact decimals and unbounded integers. `toInt()` and `toDecimalString()` are explicit, checked conversions. Use `JsonValue` for an actual arbitrary JSON value. Checked `Codecs` methods and model `fromJson()`/`toJson()` methods preserve unknown-member and selected-union constraints.
+Use `JsonNumber::fromString()` for exact decimals and unbounded integers. `toInt()` and `toDecimalString()` are explicit, checked conversions. Use `JsonValue` for an actual arbitrary JSON value. The methods of the `…Codecs` classes, such as `PetCodecs::decodePet()`, and the model `fromJson()`/`toJson()` methods preserve unknown-member and selected-union constraints.
 
 Declared API errors carry a typed `body`, typed `headers`, source `links` and response metadata. Their constructor/PHPDoc narrows the inherited `ApiError::$response` union to the actual response kind. `SdkError` exposes a classification, operation/source identity, bounded capture and cause. Formatting omits payloads and causes. Exact status wins over range, then default; actual status determines success. A media mismatch never falls back to a less specific status. HEAD, 1xx, 204, 205 and 304 use `NoBody::Value`; undeclared content uses bounded `Bytes`. Undeclared statuses remain classified failures with bounded captures.
 
@@ -1089,7 +1082,7 @@ Standard generation has no compatibility profiles. `LegacyBinaryStringV1` is an 
             guide.push_str("\n## Indexed resources and dynamic validation\n\nThis package uses `suspect.validation.experimental.v3` / `oas31-jsonschema202012-resources-dynamic`. It includes the nine scoped applicators. Resource metadata keeps physical source identities separate from logical canonical/base/alias URIs. No source loading, URI acquisition or schema parsing occurs during validation.\n\nEach entered node selects its indexed resource, including a nested entry whose resource-root schema is not evaluated. Dynamic plain-name bindings search actually entered resources outermost first. Empty/pointer/static-anchor fallbacks remain static. Unentered candidates remain inert. Every return and trial restores resource scope; cycle keys include the exact ordered resource context. Work and annotation budgets remain shared and failures cannot be inverted into a match.\n\nDynamic JSON values keep a checked `JsonValue` carrier wherever no fixed native representation is proved. All public codecs validate the selected source root, so a model admitted through a base resource still needs the stricter root's codec when used independently. Ordinary source closures retain their established v1/v2 program when resources are not needed.\n");
         }
         if self.plan.program().version == "suspect.validation.experimental.v2" {
-            guide.push_str("\n## Scoped schema validation\n\nThis package uses `suspect.validation.experimental.v2` / `oas31-jsonschema202012-static-applicators`. Conditionals, dependent required names/schemas, contains bounds, pattern properties, property-name constraints and unevaluated properties/items run in the native checked validator. Each child starts with fresh evaluated-location sets; only the documented successful sets propagate. Trial failures share work/equality/numeric budgets and cannot turn into ordinary mismatches.\n\nDeclared object fields remain typed and mutable. Pattern-matched extras are retained as `array<array-key, JsonValue>` and every matching pattern plus the source additional-member policy is rechecked on encoding. Constraint-only/intersection shapes use a checked `JsonValue` carrier; positional arrays with scoped rules use `list<JsonValue>` when element types cannot be expressed faithfully. These values still pass the complete source codec on decode and encode.\n\nCall `Codecs::decode...` / `encode...` or the generated model methods for model-only use. Supplying a JSON-value carrier does not bypass source constraints. Resource/dynamic declarations use the separately checked v3 profile; v1/v2 envelopes reject v3 metadata and instructions.\n");
+            guide.push_str("\n## Scoped schema validation\n\nThis package uses `suspect.validation.experimental.v2` / `oas31-jsonschema202012-static-applicators`. Conditionals, dependent required names/schemas, contains bounds, pattern properties, property-name constraints and unevaluated properties/items run in the native checked validator. Each child starts with fresh evaluated-location sets; only the documented successful sets propagate. Trial failures share work/equality/numeric budgets and cannot turn into ordinary mismatches.\n\nDeclared object fields remain typed and mutable. Pattern-matched extras are retained as `array<array-key, JsonValue>` and every matching pattern plus the source additional-member policy is rechecked on encoding. Constraint-only/intersection shapes use a checked `JsonValue` carrier; positional arrays with scoped rules use `list<JsonValue>` when element types cannot be expressed faithfully. These values still pass the complete source codec on decode and encode.\n\nCall the `decode...` / `encode...` methods of a `…Codecs` class or the generated model methods for model-only use. Supplying a JSON-value carrier does not bypass source constraints. Resource/dynamic declarations use the separately checked v3 profile; v1/v2 envelopes reject v3 metadata and instructions.\n");
         }
         write!(guide,"\n## Generated ceilings\n\n| Policy | Ceiling |\n| --- | ---: |\n| Request bytes | {} |\n| Response bytes | {} |\n| Aggregate headers | {} |\n| Failure capture | {} |\n| Conversion depth | {} |\n| Conversion node visits | {} |\n| Conversion bytes | {} |\n| Protocol stream-item bytes | {} |\n\nActive explicit profiles: `{}`.\n",config.max_request_bytes,config.max_response_bytes,config.max_header_bytes,config.max_capture_bytes,config.max_depth,config.max_nodes,config.max_conversion_bytes,self.plan.surface.protocol.capabilities().limits().stream_item(),self.plan.surface.protocol.capabilities().profiles().iter().map(|p|p.name()).collect::<Vec<_>>().join(", ")).unwrap();
         if let Some(policy) = self.plan.credential_env() {
@@ -1173,7 +1166,7 @@ Standard generation has no compatibility profiles. `LegacyBinaryStringV1` is an 
                     .join(", ");
                 write!(out,"<p>Constructor: <code>new {}({args})</code>. Required fields precede optional fields; optional values default to <code>Absent::Value</code>.</p>",model.name).unwrap();
             }
-            write!(out,"<p>Exact codecs: <code>Codecs::{}</code>, <code>Codecs::{}</code>, <code>Codecs::{}</code>, <code>Codecs::{}</code>.</p>",model.codecs.decode,model.codecs.encode,model.codecs.from_value,model.codecs.to_value).unwrap();
+            write!(out,"<p>Exact codecs: <code>{}</code>, <code>{}</code>, <code>{}</code>, <code>{}</code>.</p>",model.codecs.call(&model.codecs.decode),model.codecs.call(&model.codecs.encode),model.codecs.call(&model.codecs.from_value),model.codecs.call(&model.codecs.to_value)).unwrap();
             match &model.shape {
                 super::models::Shape::Object { fields, .. } => {
                     out.push_str("<table><tr><th>Property</th><th>Wire name</th><th>Type</th><th>Source guidance</th></tr>");
@@ -1273,7 +1266,7 @@ Standard generation has no compatibility profiles. `LegacyBinaryStringV1` is an 
                 "responses":op.responses.iter().map(|r|json!({"source":id(&r.source),"status":r.status_key,"type":r.name,"success":r.success,"body":"body","metadata":"response"})).collect::<Vec<_>>()})).collect::<Vec<_>>(),
             "models":self.plan.models().nodes.values().map(|node|json!({"source":id(&node.source),"name":node.name,"type":self.plan.models().type_name(&node.source,false),"phpdocType":self.plan.models().type_name(&node.source,true),
                 "constructor":node.constructor.as_ref().map(|c|json!({"method":c.method,"parameters":c.parameters,"extras":c.extra_parameter})),
-                "codecs":{"decode":node.codecs.decode,"encode":node.codecs.encode,"fromValue":node.codecs.from_value,"toValue":node.codecs.to_value}})).collect::<Vec<_>>(),
+                "codecClass":node.codecs.class,"codecs":{"decode":node.codecs.decode,"encode":node.codecs.encode,"fromValue":node.codecs.from_value,"toValue":node.codecs.to_value}})).collect::<Vec<_>>(),
             "protocolTypes":self.protocol_types(),"validatedNativeExamples":self.plan.core.samples.len(),"nativeRecipes":docs::availability(self),"exampleRoles":self.plan.core.examples.operations().iter().flat_map(|op|op.entries.iter().map(|e|format!("{:?}",e.role))).collect::<BTreeSet<_>>() });
         if let Some(policy) = self.plan.credential_env() {
             value["credentialEnv"] = json!({"policy":policy.semantic_descriptor(),"factory":{"owner":"Client","name":"fromEnv","static":true,"parameters":["transport","options"],"environmentRead":"factory-time","explicitConstructorUsesEnvironment":false}});
@@ -1559,10 +1552,10 @@ Standard generation has no compatibility profiles. `LegacyBinaryStringV1` is an 
                 );
                 writeln!(
                     out,
-                    "$value = {};\n$encoded = Codecs::{}($value);\nCodecs::{}($encoded);",
+                    "$value = {};\n$encoded = {}($value);\n{}($encoded);",
                     super::super::emit::docs::render_at(&sample.expression, ""),
-                    node.codecs.encode,
-                    node.codecs.decode
+                    node.codecs.call(&node.codecs.encode),
+                    node.codecs.call(&node.codecs.decode)
                 )
                 .unwrap();
             }

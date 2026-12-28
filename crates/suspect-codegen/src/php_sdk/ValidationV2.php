@@ -36,8 +36,9 @@ trait ScopedValidation
 
     private function evaluateScoped(int $index, JsonValue $value, string $path, int $depth): ValidationEvaluation
     {
-        if(!isset($this->nodes[$index])){$this->failure('',$path,'unknown instruction target');}
-        $node=$this->nodes[$index];$this->spend($node->source,$path);
+        $node=ValidationProgram::node($index);
+        if($node===null){$this->failure('',$path,'unknown instruction target');}
+        $this->spend($node->source,$path);
         if($depth>=RuntimeConfig::MAX_SCHEMA_DEPTH){$this->failure($node->source,$path,'evaluation depth/nonproductive recursion limit');}
         $entered=$this->enterResource($index,$node->source,$path);
         $identity=$index.':'.spl_object_id($value).':'.$this->resourceContext;

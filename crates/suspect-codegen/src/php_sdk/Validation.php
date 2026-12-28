@@ -113,8 +113,6 @@ final class ValidationSession
     use ScopedValidation;
     use ResourceValidation;
     private readonly bool $scoped;
-    /** @var list<ValidationNode> */
-    private readonly array $nodes;
     /** @var array<int, true> */
     private readonly array $roots;
     /** @var array<string, true> */
@@ -127,7 +125,6 @@ final class ValidationSession
     {
         $this->scoped=$this->profile(ValidationProgram::VERSION, ValidationProgram::PROFILE);
         $this->resources=$this->resourceMetadata(ValidationProgram::VERSION,ValidationProgram::class);
-        $this->nodes = ValidationProgram::nodes();
         $this->roots = array_fill_keys(ValidationProgram::roots(), true);
     }
     private function profile(string $version, string $profile): bool
@@ -166,8 +163,9 @@ final class ValidationSession
 
     private function evaluate(int $index, JsonValue $value, string $path, int $depth): ?ValidationError
     {
-        if (!isset($this->nodes[$index])) { $this->failure('', $path, 'unknown instruction target'); }
-        $node = $this->nodes[$index]; $this->spend($node->source, $path);
+        $node = ValidationProgram::node($index);
+        if ($node === null) { $this->failure('', $path, 'unknown instruction target'); }
+        $this->spend($node->source, $path);
         $identity = $index . ':' . spl_object_id($value);
         if ($depth >= RuntimeConfig::MAX_SCHEMA_DEPTH || isset($this->active[$identity])) {
             $this->failure($node->source, $path, 'evaluation depth/nonproductive recursion limit');

@@ -210,9 +210,9 @@ fn model(types: &mut Types<'_>, node: &Node) -> Option<Value> {
     let methods = json!([
         {"owner":qualified(namespace,&node.name),"name":"fromJson","static":true,"access":"public",
             "parameters":[parameter("json",scalar_type("string"),None)],"returns":types.signature(&node.source,true),
-            "target":format!("{}::{}",qualified(namespace,"Codecs"),node.codecs.decode)},
+            "target":format!("{}::{}",qualified(namespace,&node.codecs.class),node.codecs.decode)},
         {"owner":qualified(namespace,&node.name),"name":"toJson","static":false,"access":"public","parameters":[],
-            "returns":scalar_type("string"),"target":format!("{}::{}",qualified(namespace,"Codecs"),node.codecs.encode)}
+            "returns":scalar_type("string"),"target":format!("{}::{}",qualified(namespace,&node.codecs.class),node.codecs.encode)}
     ]);
     Some(match &node.shape {
         Shape::Object { fields, extras } => {
@@ -285,8 +285,8 @@ fn codec_records(plan: &Plan, types: &mut Types<'_>, node: &Node) -> Vec<NativeM
         ("codec-from-value", &node.codecs.from_value, "value", json_value.clone(), value.clone()),
         ("codec-to-value", &node.codecs.to_value, "value", value, json_value),
     ].into_iter().map(|(role,method,arg,input,returns)| NativeModel {
-        source:Location::at(plan.contract(),&node.source),name:format!("{}::{method}",qualified(namespace,"Codecs")),role:role.into(),
-        descriptor:Some(json!({"kind":"static-method","access":"public","owner":qualified(namespace,"Codecs"),"member":method,
+        source:Location::at(plan.contract(),&node.source),name:format!("{}::{method}",qualified(namespace,&node.codecs.class)),role:role.into(),
+        descriptor:Some(json!({"kind":"static-method","access":"public","owner":qualified(namespace,&node.codecs.class),"member":method,
             "parameters":[parameter(arg,input,None),context],"returns":returns,
             "validation":"source-schema-and-selected-native-carrier","sharedContextOptional":true,"validationVersion":plan.program().version,"validationProfile":plan.program().profile})),
     }).collect()
@@ -324,10 +324,10 @@ fn payload_codecs(plan: &Plan, payload: &php_sdk::protocol::Payload) -> Value {
         Payload::Schema(id) | Payload::Stream(id) => {
             let codecs = &plan.models().nodes[id].codecs;
             json!({"kind":if matches!(payload,Payload::Stream(_)){"per-item"}else{"schema"},
-                "fromValue":format!("{}::{}",qualified(namespace,"Codecs"),codecs.from_value),
-                "toValue":format!("{}::{}",qualified(namespace,"Codecs"),codecs.to_value),
-                "decode":format!("{}::{}",qualified(namespace,"Codecs"),codecs.decode),
-                "encode":format!("{}::{}",qualified(namespace,"Codecs"),codecs.encode)})
+                "fromValue":format!("{}::{}",qualified(namespace,&codecs.class),codecs.from_value),
+                "toValue":format!("{}::{}",qualified(namespace,&codecs.class),codecs.to_value),
+                "decode":format!("{}::{}",qualified(namespace,&codecs.class),codecs.decode),
+                "encode":format!("{}::{}",qualified(namespace,&codecs.class),codecs.encode)})
         }
         Payload::Object(name) => {
             json!({"kind":"parts","decode":format!("{}::fromParts",qualified(namespace,name)),"encode":format!("{}::toParts",qualified(namespace,name))})
@@ -424,7 +424,7 @@ fn operation(
         "parameters":[parameter("input",support_type(namespace,&op.input,false),no_input.then(||construct(namespace,&op.input))),parameter("options",support_type(namespace,"RequestOptions",true),Some(null()))],
         "returns":result,"canCallWithoutInput":no_input,"throws":op.responses.iter().filter(|r|!r.success).map(|r|qualified(namespace,&r.name)).chain(std::iter::once(qualified(namespace,"SdkError"))).collect::<Vec<_>>()})
     };
-    let parameters=op.parameters.iter().map(|p|json!({"member":p.name,"wire":p.wire.name(),"model":types.signature(&p.schema,true),"type":types.signature(&p.schema,p.wire.required()),"required":p.wire.required(),"location":format!("{:?}",p.wire.location()),"initialization":if p.wire.required(){json!({"kind":"argument"})}else{absent(namespace)},"codec":format!("{}::{}",qualified(namespace,"Codecs"),plan.models().nodes[&p.schema].codecs.to_value)})).collect::<Vec<_>>();
+    let parameters=op.parameters.iter().map(|p|json!({"member":p.name,"wire":p.wire.name(),"model":types.signature(&p.schema,true),"type":types.signature(&p.schema,p.wire.required()),"required":p.wire.required(),"location":format!("{:?}",p.wire.location()),"initialization":if p.wire.required(){json!({"kind":"argument"})}else{absent(namespace)},"codec":qualified(namespace,&plan.models().nodes[&p.schema].codecs.call_to_value())})).collect::<Vec<_>>();
     let responses=op.responses.iter().map(|r|{
         let ty=payload_type(types,&r.payload);let response_type=if matches!(r.payload,php_sdk::protocol::Payload::Stream(_)){"StreamResponse"}else{"HttpResponse"};
         let mut metadata=support_type(namespace,response_type,false);

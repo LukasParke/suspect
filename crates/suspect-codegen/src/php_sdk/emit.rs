@@ -12,6 +12,10 @@ use suspect_schema::{OwnedProgram, ProgramInstruction, ProgramSource};
 #[path = "docs.rs"]
 pub(super) mod docs;
 
+/// How many instruction nodes share a file. PHP builds the nodes of a file at
+/// once, so a small number keeps out what a call doesn't check.
+const NODES_IN_A_FILE: usize = 64;
+
 pub(super) fn validation(program: &OwnedProgram, config: &PhpConfig) -> Vec<OutFile> {
     let runtime = RuntimeContext { program, config };
     let mut files: Vec<_> = [
@@ -38,6 +42,12 @@ pub(super) fn validation(program: &OwnedProgram, config: &PhpConfig) -> Vec<OutF
         path: "php/src/ValidationProgram.php".into(),
         content: runtime.validation_program(),
     });
+    for (index, nodes) in program.nodes.chunks(NODES_IN_A_FILE).enumerate() {
+        files.push(OutFile {
+            path: format!("php/src/Validation/ValidationNodes{index}.php"),
+            content: runtime.validation_nodes(index, nodes),
+        });
+    }
     files
 }
 
@@ -106,14 +116,19 @@ pub(super) fn model_assets(sdk: &super::Plan) -> Vec<OutFile> {
         .map(|(i, n)| ((n.source.document.clone(), n.source.pointer.clone()), i))
         .collect();
     let context = Context { plan, indices };
-    files.push(OutFile {
-        path: "php/src/Models.php".into(),
-        content: context.models(),
-    });
-    files.push(OutFile {
-        path: "php/src/Codecs.php".into(),
-        content: context.codecs(),
-    });
+    for group in plan.models.groups() {
+        let nodes = group.iter().map(|id| &plan.models.nodes[id]).collect::<Vec<_>>();
+        files.push(OutFile {
+            path: format!("php/src/Codecs/{}.php", nodes[0].codecs.class),
+            content: context.codecs(&nodes),
+        });
+        if let Some(content) = context.models(&nodes) {
+            files.push(OutFile {
+                path: format!("php/src/Models/{}.php", nodes[0].name),
+                content,
+            });
+        }
+    }
     files
 }
 
@@ -127,8 +142,13 @@ impl Context<'_> {
     fn index(&self, id: &SchemaId) -> usize {
         self.indices[&(id.document().to_string(), id.pointer().to_owned())]
     }
-    fn name(&self, id: &SchemaId) -> &str {
-        &self.plan.models.nodes[id].name
+    fn reader(&self, id: &SchemaId) -> String {
+        let node = &self.plan.models.nodes[id];
+        node.codecs.call(&format!("read{}", node.name))
+    }
+    fn writer(&self, id: &SchemaId) -> String {
+        let node = &self.plan.models.nodes[id];
+        node.codecs.call(&format!("write{}", node.name))
     }
     fn ty(&self, id: &SchemaId, doc: bool) -> String {
         self.plan.models.type_name(id, doc)
@@ -203,8 +223,63 @@ impl RuntimeContext<'_> {
     fn validation_program(&self) -> String {
         let p = self.program;
         let mut out = self.head();
-        writeln!(out, "/** Checked OwnedCompiler instruction graph; numeric literals are lossless. @internal */\nfinal class ValidationProgram\n{{\n    public const VERSION = {};\n    public const PROFILE = {};\n    /** @return list<int> */\n    public static function roots(): array {{ return [{}]; }}\n    /** @return list<ValidationNode> */\n    public static function nodes(): array\n    {{\n        /** @var list<ValidationNode>|null $nodes */\n        static $nodes = null;\n        if ($nodes !== null) {{ return $nodes; }}\n        return $nodes = [", php(p.version), php(p.profile), ints(p.roots.iter().map(|r| r.target))).unwrap();
-        for node in &p.nodes {
+        writeln!(out, "/** Checked OwnedCompiler instruction graph; numeric literals are lossless. @internal */\nfinal class ValidationProgram\n{{\n    public const VERSION = {};\n    public const PROFILE = {};\n    /** @return list<int> */\n    public static function roots(): array {{ return [{}]; }}\n    /** A node, from the file that has it. */\n    public static function node(int $index): ?ValidationNode\n    {{\n        /** @var array<int, list<ValidationNode>> $files */\n        static $files = [];\n        if ($index < 0) {{ return null; }}\n        $file = intdiv($index, {NODES_IN_A_FILE});\n        $files[$file] ??= match ($file) {{", php(p.version), php(p.profile), ints(p.roots.iter().map(|r| r.target))).unwrap();
+        for file in 0..p.nodes.len().div_ceil(NODES_IN_A_FILE) {
+            writeln!(out, "            {file} => ValidationNodes{file}::nodes(),").unwrap();
+        }
+        writeln!(out, "            default => [],\n        }};\n        return $files[$file][$index % {NODES_IN_A_FILE}] ?? null;\n    }}").unwrap();
+        if let Some(resources) = &p.resource_context {
+            out.push_str("    public static function resources(): ValidationResources {\n        /** @var ValidationResources|null $value */\n        static $value = null;\n        return $value ??= new ValidationResources([\n");
+            for resource in &resources.resources {
+                writeln!(
+                    out,
+                    "            new ValidationResource({}, {}, {}, {}, [{}], {}, [{}]),",
+                    php(&source(&resource.source)),
+                    php(resource.kind),
+                    php(&resource.canonical_uri),
+                    php(&resource.base_uri),
+                    strings(resource.aliases.iter()),
+                    resource
+                        .declaration_source
+                        .as_ref()
+                        .map_or("null".into(), |s| php(&source(s))),
+                    resource
+                        .dynamic_anchors
+                        .iter()
+                        .map(|(name, at, target)| format!(
+                            "[{}, {}, {target}]",
+                            php(name),
+                            php(&source(at))
+                        ))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+                .unwrap();
+            }
+            writeln!(
+                out,
+                "        ], [{}]);\n    }}",
+                resources
+                    .node_scopes
+                    .iter()
+                    .map(|(resource, root, address)| format!(
+                        "[{resource}, {}, {}]",
+                        php(&source(root)),
+                        php(address)
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+            .unwrap();
+        }
+        out.push_str("}\n");
+        out
+    }
+
+    fn validation_nodes(&self, index: usize, nodes: &[suspect_schema::ProgramNode]) -> String {
+        let mut out = self.head();
+        writeln!(out, "/** Part of the checked instruction graph. @internal */\nfinal class ValidationNodes{index}\n{{\n    /** @return list<ValidationNode> */\n    public static function nodes(): array\n    {{\n        return [").unwrap();
+        for node in nodes {
             writeln!(
                 out,
                 "            new ValidationNode({}, [",
@@ -433,52 +508,7 @@ impl RuntimeContext<'_> {
             }
             out.push_str("            ]),\n");
         }
-        out.push_str("        ];\n    }\n");
-        if let Some(resources) = &p.resource_context {
-            out.push_str("    public static function resources(): ValidationResources {\n        /** @var ValidationResources|null $value */\n        static $value = null;\n        return $value ??= new ValidationResources([\n");
-            for resource in &resources.resources {
-                writeln!(
-                    out,
-                    "            new ValidationResource({}, {}, {}, {}, [{}], {}, [{}]),",
-                    php(&source(&resource.source)),
-                    php(resource.kind),
-                    php(&resource.canonical_uri),
-                    php(&resource.base_uri),
-                    strings(resource.aliases.iter()),
-                    resource
-                        .declaration_source
-                        .as_ref()
-                        .map_or("null".into(), |s| php(&source(s))),
-                    resource
-                        .dynamic_anchors
-                        .iter()
-                        .map(|(name, at, target)| format!(
-                            "[{}, {}, {target}]",
-                            php(name),
-                            php(&source(at))
-                        ))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )
-                .unwrap();
-            }
-            writeln!(
-                out,
-                "        ], [{}]);\n    }}",
-                resources
-                    .node_scopes
-                    .iter()
-                    .map(|(resource, root, address)| format!(
-                        "[{resource}, {}, {}]",
-                        php(&source(root)),
-                        php(address)
-                    ))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
-            .unwrap();
-        }
-        out.push_str("}\n");
+        out.push_str("        ];\n    }\n}\n");
         out
     }
 }
@@ -512,9 +542,11 @@ fn pattern_expression(program: &suspect_schema::PatternProgram) -> String {
 }
 
 impl Context<'_> {
-    fn models(&self) -> String {
+    /// The classes and enums among `nodes`, if there are any.
+    fn models(&self, nodes: &[&Node]) -> Option<String> {
         let mut out = self.head();
-        for node in self.plan.models.nodes.values() {
+        let head = out.len();
+        for node in nodes {
             let name = &node.name;
             match &node.shape {
                 Shape::Object { fields, extras } => {
@@ -603,25 +635,25 @@ impl Context<'_> {
                 _ => {}
             }
         }
-        out
+        (out.len() > head).then_some(out)
     }
 
     fn model_codecs(&self, out: &mut String, node: &Node) {
         let nullable = if node.nullable { "|null" } else { "" };
-        writeln!(out, "    /** Decode and validate the source schema; absence remains explicit. */\n    public static function fromJson(string $json): self{nullable} {{ return Codecs::decode{}($json); }}\n    /** Revalidate mutable native state and serialize exact tokens. */\n    public function toJson(): string {{ return Codecs::encode{}($this); }}", node.name, node.name).unwrap();
+        writeln!(out, "    /** Decode and validate the source schema; absence remains explicit. */\n    public static function fromJson(string $json): self{nullable} {{ return {}($json); }}\n    /** Revalidate mutable native state and serialize exact tokens. */\n    public function toJson(): string {{ return {}($this); }}", node.codecs.call(&node.codecs.decode), node.codecs.call(&node.codecs.encode)).unwrap();
     }
 
-    fn codecs(&self) -> String {
+    fn codecs(&self, nodes: &[&Node]) -> String {
         let mut out = self.head();
-        out.push_str("/** Source-indexed native codecs. Public encoders always revalidate mutable state. */\nfinal class Codecs\n{\n");
-        for node in self.plan.models.nodes.values() {
+        writeln!(out, "/** Codecs of {} and the schemas in it. Encoders always check the current values. */\nfinal class {}\n{{", nodes[0].name, nodes[0].codecs.class).unwrap();
+        for node in nodes {
             let id = &node.source;
             let name = &node.name;
             let ty = self.ty(id, false);
             let doc_ty = self.ty(id, true);
             let index = self.index(id);
             writeln!(out, "    /** Decode exact JSON from {}#{}.\n     * @return {doc_ty}\n     */\n    public static function decode{name}(string $json, ?CodecContext $context = null): {ty}\n    {{\n        $context ??= new CodecContext();\n        return self::from{name}(JsonValue::parse($json, new JsonLimits(control: $context->control)), $context);\n    }}\n    /** @param {doc_ty} $value */\n    public static function encode{name}({ty} $value, ?CodecContext $context = null): string\n    {{\n        $context ??= new CodecContext();\n        return self::to{name}($value, $context)->toJson(new JsonLimits(control: $context->control));\n    }}\n    /** @return {doc_ty} */\n    public static function from{name}(JsonValue $value, ?CodecContext $context = null): {ty}\n    {{\n        $context ??= new CodecContext();\n        $context->validation->check({index}, $value);\n        return self::read{name}($value, $context);\n    }}\n    /** @param {doc_ty} $value */\n    public static function to{name}({ty} $value, ?CodecContext $context = null): JsonValue\n    {{\n        $context ??= new CodecContext();\n        try {{ $json = self::write{name}($value, $context); }}\n        catch (\\Error $e) {{ throw new JsonError('conversion', 'invalid mutable native value', $e); }}\n        $context->validation->check({index}, $json);\n        return $json;\n    }}", comment_inline(&id.document().to_string()), comment_inline(id.pointer())).unwrap();
-            writeln!(out, "    /** @return {doc_ty} */\n    private static function read{name}(JsonValue $value, CodecContext $context): {ty}\n    {{\n        $context->enter();\n        try {{").unwrap();
+            writeln!(out, "    /** Converts a value that was checked. @internal\n     * @return {doc_ty} */\n    public static function read{name}(JsonValue $value, CodecContext $context): {ty}\n    {{\n        $context->enter();\n        try {{").unwrap();
             if node.nullable && !matches!(node.shape, Shape::Types(_)) {
                 out.push_str("            if ($value->kind === JsonKind::Null) { return null; }\n");
             }
@@ -646,7 +678,7 @@ impl Context<'_> {
                 })
                 .collect::<Vec<_>>()
                 .join("|");
-            writeln!(out, "    /** @param {unchecked} $value */\n    private static function write{name}({ty} $value, CodecContext $context): JsonValue\n    {{\n        $context->enter({object});\n        try {{").unwrap();
+            writeln!(out, "    /** Converts a value before it is checked. @internal\n     * @param {unchecked} $value */\n    public static function write{name}({ty} $value, CodecContext $context): JsonValue\n    {{\n        $context->enter({object});\n        try {{").unwrap();
             if node.nullable && !matches!(node.shape, Shape::Types(_)) {
                 out.push_str("            if ($value === null) { return JsonValue::null(); }\n");
             }
@@ -681,8 +713,8 @@ impl Context<'_> {
             .unwrap(),
             Shape::Ref(id) => writeln!(
                 out,
-                "            return self::read{}($value, $context);",
-                self.name(id)
+                "            return {}($value, $context);",
+                self.reader(id)
             )
             .unwrap(),
             Shape::Array { item } => {
@@ -691,7 +723,7 @@ impl Context<'_> {
                     out,
                     "                $items[] = {};",
                     item.as_ref()
-                        .map(|id| format!("self::read{}($item, $context)", self.name(id)))
+                        .map(|id| format!("{}($item, $context)", self.reader(id)))
                         .unwrap_or_else(|| "$context->json($item)".into())
                 )
                 .unwrap();
@@ -702,7 +734,7 @@ impl Context<'_> {
                 if !matches!(extras, Extras::Closed) {
                     let conversion = match extras {
                         Extras::Typed(id) => {
-                            format!("self::read{}($item, $context)", self.name(id))
+                            format!("{}($item, $context)", self.reader(id))
                         }
                         _ => "$context->json($item)".into(),
                     };
@@ -717,8 +749,8 @@ impl Context<'_> {
                 writeln!(out, "            return new {}(", node.name).unwrap();
                 for f in sorted_fields(fields) {
                     let decode = format!(
-                        "self::read{}($members[{}], $context)",
-                        self.name(&f.source),
+                        "{}($members[{}], $context)",
+                        self.reader(&f.source),
                         php(&f.wire)
                     );
                     writeln!(
@@ -750,8 +782,8 @@ impl Context<'_> {
                 for (i, id) in branches.iter().enumerate() {
                     writeln!(
                         out,
-                        "                {i} => self::read{}($value, $context),",
-                        self.name(id)
+                        "                {i} => {}($value, $context),",
+                        self.reader(id)
                     )
                     .unwrap();
                 }
@@ -796,8 +828,8 @@ impl Context<'_> {
             ),
             Shape::Ref(id) => writeln!(
                 out,
-                "            return self::write{}($value, $context);",
-                self.name(id)
+                "            return {}($value, $context);",
+                self.writer(id)
             )
             .unwrap(),
             Shape::Array { item } => {
@@ -811,7 +843,7 @@ impl Context<'_> {
                     out,
                     "                $items[] = {};",
                     item.as_ref()
-                        .map(|id| format!("self::write{}($item, $context)", self.name(id)))
+                        .map(|id| format!("{}($item, $context)", self.writer(id)))
                         .unwrap_or_else(|| "$context->json($item)".into())
                 )
                 .unwrap();
@@ -821,10 +853,10 @@ impl Context<'_> {
                 out.push_str("            $members = [];\n");
                 for f in fields {
                     let assignment = format!(
-                        "$context->bytes({}); $members[{}] = self::write{}($value->{}, $context);",
+                        "$context->bytes({}); $members[{}] = {}($value->{}, $context);",
                         f.wire.len(),
                         php(&f.wire),
-                        self.name(&f.source),
+                        self.writer(&f.source),
                         f.name
                     );
                     if f.required {
@@ -841,7 +873,7 @@ impl Context<'_> {
                 if !matches!(extras, Extras::Closed) {
                     let conversion = match extras {
                         Extras::Typed(id) => {
-                            format!("self::write{}($item, $context)", self.name(id))
+                            format!("{}($item, $context)", self.writer(id))
                         }
                         _ => "$context->json($item)".into(),
                     };
@@ -864,7 +896,7 @@ impl Context<'_> {
                         )
                         .unwrap();
                     }
-                    writeln!(out, "                try {{\n                    $candidate = self::write{}($value, $context);\n                    if ($context->validation->matches({}, $candidate)) {{ return $candidate; }}\n                }} catch (JsonError $e) {{ if ($e->kind !== 'conversion') {{ throw $e; }} }}\n                catch (\\TypeError $e) {{ /* Try the next native list/union representation. */ }}", self.name(id), self.index(id)).unwrap();
+                    writeln!(out, "                try {{\n                    $candidate = {}($value, $context);\n                    if ($context->validation->matches({}, $candidate)) {{ return $candidate; }}\n                }} catch (JsonError $e) {{ if ($e->kind !== 'conversion') {{ throw $e; }} }}\n                catch (\\TypeError $e) {{ /* Try the next native list/union representation. */ }}", self.writer(id), self.index(id)).unwrap();
                     if guard {
                         out.push_str("            }\n");
                     }

@@ -10,6 +10,8 @@ mod client_parameters;
 mod installed;
 #[path = "../php_attribution.rs"]
 mod php_attribution;
+#[path = "../support/php_autoload.rs"]
+mod php_autoload;
 #[path = "../php_client_parameters.rs"]
 mod php_client_parameters;
 #[path = "../php_credential_env.rs"]

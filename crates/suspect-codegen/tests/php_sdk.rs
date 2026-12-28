@@ -433,7 +433,7 @@ fn composer_installed_m2_native_package() {
         ),
         (
             "bad-enum",
-            "FixtureSdk\\Codecs::encodeStandardPayloadKind('standard');",
+            "FixtureSdk\\StandardPayloadCodecs::encodeStandardPayloadKind('standard');",
         ),
         (
             "required-omission",
@@ -814,8 +814,9 @@ fn native_shared_owned_program_vectors() {
         suspect_codegen::php_sdk::emit_validation(&program, &config()).unwrap(),
         &root,
     );
+    crate::php_autoload::write(&root.join("php"));
     let mut script = String::from(
-        "<?php\ndeclare(strict_types=1);\nnamespace FixtureSdk;\nforeach (glob(__DIR__ . '/php/src/*.php') as $file) { require_once $file; }\n",
+        "<?php\ndeclare(strict_types=1);\nnamespace FixtureSdk;\nrequire __DIR__ . '/php/autoload.php';\n",
     );
     let mut count = 0;
     for (i, case) in cases.iter().enumerate() {
@@ -1205,8 +1206,9 @@ fn native_exact_numeric_math_and_json_boundaries() {
         suspect_codegen::php_sdk::emit_validation(&compiled.program(), &config()).unwrap(),
         &root,
     );
+    crate::php_autoload::write(&root.join("php"));
     let mut script = String::from(
-        "<?php\ndeclare(strict_types=1);\nnamespace FixtureSdk;\nforeach (glob(__DIR__ . '/php/src/*.php') as $file) { require_once $file; }\nfunction check(bool $ok): void { if (!$ok) { throw new \\RuntimeException('independent exact arithmetic mismatch'); } }\n$cases = [\n",
+        "<?php\ndeclare(strict_types=1);\nnamespace FixtureSdk;\nrequire __DIR__ . '/php/autoload.php';\nfunction check(bool $ok): void { if (!$ok) { throw new \\RuntimeException('independent exact arithmetic mismatch'); } }\n$cases = [\n",
     );
     let mut state = 0x3678e9cabc1u64;
     let mut next = || {
@@ -1340,7 +1342,8 @@ fn native_resource_failures_survive_branches_and_conversion_trials() {
             suspect_codegen::php_sdk::emit_validation(&program, &config).unwrap(),
             &directory,
         );
-        script.push_str(&format!("foreach (glob(__DIR__ . '/case{index}/php/src/*.php') as $file) {{ require_once $file; }}\ntry {{ {namespace}\\Validator::validate({target}, {namespace}\\JsonValue::parse({})); throw new \\RuntimeException('incomplete evaluation became a result'); }} catch ({namespace}\\ValidationError $e) {{ if ($e->kind !== 'evaluation_failure' || !str_contains($e->source, '#/components/schemas/Root')) {{ throw $e; }} }}\n",php_literal(input)));
+        crate::php_autoload::write(&directory.join("php"));
+        script.push_str(&format!("require __DIR__ . '/case{index}/php/autoload.php';\ntry {{ {namespace}\\Validator::validate({target}, {namespace}\\JsonValue::parse({})); throw new \\RuntimeException('incomplete evaluation became a result'); }} catch ({namespace}\\ValidationError $e) {{ if ($e->kind !== 'evaluation_failure' || !str_contains($e->source, '#/components/schemas/Root')) {{ throw $e; }} }}\n",php_literal(input)));
     }
     // Decided enum membership and duplicate detection do not visit later
     // operands. This is distinct from schema composition's failure dominance.
@@ -1382,7 +1385,8 @@ fn native_resource_failures_survive_branches_and_conversion_trials() {
             suspect_codegen::php_sdk::emit_validation(&program, &configuration).unwrap(),
             &root.join(format!("case{index}")),
         );
-        script.push_str(&format!("foreach (glob(__DIR__ . '/case{index}/php/src/*.php') as $file) {{ require_once $file; }}\n$valid = true; try {{ {namespace}\\Validator::validate({target}, {namespace}\\JsonValue::parse({})); }} catch ({namespace}\\ValidationError $error) {{ if ($error->kind !== 'invalid') {{ throw $error; }} $valid = false; }} if ($valid !== {}) {{ throw new \\RuntimeException('unvisited operand changed the outcome'); }}\n", php_literal(input), valid));
+        crate::php_autoload::write(&root.join(format!("case{index}/php")));
+        script.push_str(&format!("require __DIR__ . '/case{index}/php/autoload.php';\n$valid = true; try {{ {namespace}\\Validator::validate({target}, {namespace}\\JsonValue::parse({})); }} catch ({namespace}\\ValidationError $error) {{ if ($error->kind !== 'invalid') {{ throw $error; }} $valid = false; }} if ($valid !== {}) {{ throw new \\RuntimeException('unvisited operand changed the outcome'); }}\n", php_literal(input), valid));
     }
     let document = api_document(
         json!({"Root":{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"generic":true}}}),
@@ -1398,8 +1402,9 @@ fn native_resource_failures_survive_branches_and_conversion_trials() {
     )
     .unwrap();
     write_files(bounded.render(), &root.join("conversion"));
+    crate::php_autoload::write(&root.join("conversion/php"));
     script.push_str(r#"
-foreach (glob(__DIR__ . '/conversion/php/src/*.php') as $file) { require_once $file; }
+require __DIR__ . '/conversion/php/autoload.php';
 $part = SharedBudget\JsonValue::fromString(str_repeat('x', 60));
 $native = new SharedBudget\Root(name: 'ok', generic: SharedBudget\JsonValue::fromObject(['a' => $part, 'b' => $part, 'c' => $part]));
 try { $native->toJson(); throw new \RuntimeException('generic JSON bypassed shared conversion bytes'); }
