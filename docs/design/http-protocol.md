@@ -302,7 +302,8 @@ policy ([ADR 0035](../adr/0035-one-server-url-policy.md)): a source-declared ser
 its scheme, so a declared plain `http` server is honored; a caller override is `https`,
 or plain `http` only to `localhost`, `127.0.0.1` or `[::1]` unless the caller opts in on
 that client (Swift `allowHTTP`; `allowInsecureHttp`/`allow_insecure_http`/
-`AllowInsecureHTTP`/`AllowInsecureHttp` elsewhere); no userinfo, query or fragment;
+`AllowInsecureHTTP`/`AllowInsecureHttp` elsewhere) or the source declares an HTTP server
+for another machine ([ADR 0044](../adr/0044-plain-http-overrides-follow-the-source.md)); no userinfo, query or fragment;
 a valid port; a literal `.`/`..` segment in an absolute server URL is refused (only
 a relative reference is resolved, removing literal dot segments); percent-encoded
 octets are opaque and sent verbatim; malformed escapes, non-ASCII, controls and

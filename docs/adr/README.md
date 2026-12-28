@@ -102,3 +102,4 @@ index. Git preserves the history; gaps in numbers are expected.
 - [0041](0041-a-step-is-counted-once.md) — A workflow step is counted once, and failed if any run of it failed
 - [0042](0042-packages-state-shared-data-once.md) — A generated package states shared data once and nothing about its origin machine
 - [0043](0043-objects-in-all-of-become-one-object.md) — An `allOf` that describes one object becomes that object before generation
+- [0044](0044-plain-http-overrides-follow-the-source.md) — A client accepts a plain-HTTP address when the source declares one
