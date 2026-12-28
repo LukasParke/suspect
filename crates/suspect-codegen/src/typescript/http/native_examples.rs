@@ -48,6 +48,7 @@ impl FirstRequest {
         package: &str,
         operation: &crate::http_protocol::OperationPlan,
         environment: Option<&crate::credential_env::CredentialEnvPlan>,
+        parameters: &[&crate::http_protocol::ClientParameterPlan],
     ) -> Option<String> {
         use crate::first_request::{CredentialKind, SERVER, credentials, needs_server};
         let input = self.input.as_deref()?;
@@ -76,6 +77,9 @@ impl FirstRequest {
             .collect::<Vec<_>>();
         if !credentials.is_empty() {
             writeln!(options, "  auth: {{ {} }},", credentials.join(", ")).unwrap();
+        }
+        if !parameters.is_empty() {
+            writeln!(options, "  parameters: {},", client_parameters(parameters)).unwrap();
         }
         if needs_server(operation) {
             writeln!(options, "  serverURL: process.env.{SERVER}!,").unwrap();
@@ -114,6 +118,17 @@ impl FirstRequest {
             self.operation
         )
     }
+}
+
+/// `{ clientIdentifier: "abc123" }`
+pub(crate) fn client_parameters(
+    parameters: &[&crate::http_protocol::ClientParameterPlan],
+) -> String {
+    let members: Vec<_> = parameters
+        .iter()
+        .map(|parameter| format!("{}: {}", parameter.member(), q(parameter.sample())))
+        .collect();
+    format!("{{ {} }}", members.join(", "))
 }
 
 pub(super) fn emit(

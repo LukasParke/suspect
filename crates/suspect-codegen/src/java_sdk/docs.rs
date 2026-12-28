@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     examples::{ExampleOrigin, ExamplePlan, ExampleRole},
-    http_protocol as wire,
+    http_protocol::{self as wire, client_parameters},
 };
 use serde_json::{Value, json};
 use suspect_ir::contract::{SchemaId, SourceId};
@@ -633,6 +633,13 @@ pub(crate) fn quickstart(plan: &SdkPlan) -> Option<(&wire::OperationPlan, String
             ),
         });
     }
+    let needed = client_parameters::needed(plan.protocol(), &op.wire);
+    if !needed.is_empty() {
+        options.push_str(&format!(
+            "\n                .parameters({})",
+            super::client_parameters::literal(&needed)
+        ));
+    }
     let server = needs_server(&op.wire).then(|| {
         format!(".serverUrl(java.net.URI.create(System.getenv({})))", q(SERVER))
     });
@@ -702,6 +709,10 @@ pub(crate) fn readme(plan: &SdkPlan) -> String {
         fence: "java",
         example: quickstart(plan),
         file: Some("examples/GettingStarted.java"),
+        parameters: format!(
+            "var options = HttpRuntime.Options.builder()\n    .parameters({})\n    .build();",
+            super::client_parameters::literal(&client_parameters::shown(plan.protocol()))
+        ),
     }
     .render(plan.protocol(), plan.credential_env());
     text.push_str("The package has no dependencies. Use one client for many calls; closing it releases its connections.\n\n");

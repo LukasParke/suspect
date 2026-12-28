@@ -4,8 +4,12 @@
 //! full test build links one executable per backend rather than one per
 //! file. Run one file with `cargo test -p suspect-codegen --test csharp <file>::`.
 
+#[path = "../support/client_parameters.rs"]
+mod client_parameters;
 #[path = "../csharp_attribution.rs"]
 mod csharp_attribution;
+#[path = "../csharp_client_parameters.rs"]
+mod csharp_client_parameters;
 #[path = "../csharp_elimination.rs"]
 mod csharp_elimination;
 #[path = "../csharp_incoming.rs"]

@@ -429,6 +429,8 @@ class AsyncResponse(RawResponse):
 
 
 class _Base:
+    _parameters: object = None
+
     def _configure(self, auth: Mapping[str, Credential] | None, override: str | None, selected: int | str,
                    variables: Mapping[str, str] | None, document: str | None, security: int | None,
                    maximum: int | None, capture: int, timeout: float | None,
@@ -465,6 +467,18 @@ class _Base:
         return ('suspect/' + plan['suspect_version'] + ' ' + identity
                 + ' (python/' + platform.python_version() + '; openapi/' + plan['spec_version'] + ')')
 
+    def _client_headers(self, op: Operation) -> list[tuple[str, str, str]]:
+        output = []
+        for use in op.wire.get('client_parameters', ()):
+            member = use['member']
+            value = getattr(self._parameters, member, None)
+            if value is not None:
+                output.append(('header', use['name'], value))
+            elif use['required']:
+                raise SdkError('request-validation', op.source, code='http-required-parameter',
+                               detail=f"{member} is required: create the client with parameters=ClientParameters({member}=...)")
+        return output
+
     def _retries(self, op: Operation) -> int:
         if op.retries is None:
             return 0
@@ -490,7 +504,7 @@ class _Base:
         whole_query = False
         budget = Budget(op.max_request_bytes, op.source)
         budget.charge(len(base) + len(route))
-        for where, name, value in encoded_parameters:
+        for where, name, value in [*encoded_parameters, *self._client_headers(op)]:
             if where == 'path':
                 if value in ('', '.', '..') or any(unquote(segment) in ('.', '..') for segment in value.split('/')):
                     raise SdkError('request-representation', op.source, code='http-path-segment')

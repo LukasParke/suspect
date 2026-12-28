@@ -447,8 +447,19 @@ pub(super) fn first_request<'a>(
     .into_iter()
     .find_map(|op| Some((op, arguments(context, op)?)))?;
     let credentials = credentials(&op.wire, plan.credential_env());
-    let options = needs_server(&op.wire)
-        .then(|| format!("new ClientOptions(serverUrl: (string) getenv({}))", php(SERVER)));
+    let mut options = Vec::new();
+    if needs_server(&op.wire) {
+        options.push(format!("serverUrl: (string) getenv({})", php(SERVER)));
+    }
+    let needed = wire::client_parameters::needed(protocol, &op.wire);
+    if !needed.is_empty() {
+        options.push(format!(
+            "parameters: {}",
+            crate::php_sdk::client_parameters::literal(&needed)
+        ));
+    }
+    let options =
+        (!options.is_empty()).then(|| format!("new ClientOptions({})", options.join(", ")));
     let client = if plan.credential_env().is_some() && credentials.is_empty() {
         options.map_or_else(
             || "Client::fromEnv()".to_owned(),

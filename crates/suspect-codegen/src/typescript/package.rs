@@ -16,6 +16,7 @@ use super::ModelView;
 use super::codecs::CodecPlan;
 use super::http::HttpPlan;
 use crate::OutFile;
+use crate::http_protocol::client_parameters;
 
 const TYPESCRIPT_VERSION: &str = "5.9.3";
 const NPM_VERSION: &str = "10.9.8";
@@ -271,10 +272,19 @@ fn http_readme(plan: &HttpPlan, config: &PackageConfig) -> String {
                 .find(|operation| operation.source().use_site().source() == &first.source)?;
             Some((
                 operation,
-                first.program(&config.name, operation, plan.credential_env())?,
+                first.program(
+                    &config.name,
+                    operation,
+                    plan.credential_env(),
+                    &client_parameters::needed(plan.protocol(), operation),
+                )?,
             ))
         }),
         file: None,
+        parameters: format!(
+            "const client = createClient({{ parameters: {} }});",
+            super::http::client_parameters_literal(&client_parameters::shown(plan.protocol()))
+        ),
     }
     .render(plan.protocol(), plan.credential_env());
     format!(

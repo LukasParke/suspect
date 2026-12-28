@@ -12,6 +12,7 @@ use std::{collections::BTreeMap, collections::BTreeSet, sync::Arc};
 use crate::{OutFile, http_protocol};
 use suspect_ir::contract::{Contract, SchemaId, SourceId};
 
+mod client_parameters;
 mod emit;
 pub mod incoming;
 pub(crate) mod models;
@@ -611,20 +612,27 @@ pub fn plan_sdk(
     if !errors.is_empty() {
         return Err(errors);
     }
-    let wire = http_protocol::plan(&contract, selected, capabilities)
-        .into_result()
-        .map_err(|findings| {
-            findings
-                .into_iter()
-                .filter(|d| d.severity() == http_protocol::Severity::Error)
-                .map(|d| HttpDiagnostic {
-                    source: d.source().source().clone(),
-                    at: d.source().span(),
-                    code: d.code(),
-                    message: d.message().to_owned(),
-                })
-                .collect::<Vec<_>>()
-        })?;
+    let wire = http_protocol::plan(
+        &contract,
+        selected,
+        capabilities.with_client_parameters(
+            config.sdk_defaults.as_ref(),
+            crate::http_protocol::client_parameters::camel,
+        ),
+    )
+    .into_result()
+    .map_err(|findings| {
+        findings
+            .into_iter()
+            .filter(|d| d.severity() == http_protocol::Severity::Error)
+            .map(|d| HttpDiagnostic {
+                source: d.source().source().clone(),
+                at: d.source().span(),
+                code: d.code(),
+                message: d.message().to_owned(),
+            })
+            .collect::<Vec<_>>()
+    })?;
     protocol::admit(&contract, &wire)?;
     // Compiled incoming webhook/callback receipts. Planning walks the whole
     // Contract (selection-independent) and fails the plan on broken incoming

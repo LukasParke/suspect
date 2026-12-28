@@ -2,7 +2,7 @@ use super::{
     emit::{header, kdoc, quote, source, source_value},
     *,
 };
-use crate::OutFile;
+use crate::{OutFile, http_protocol::client_parameters};
 use serde_json::json;
 use std::{collections::BTreeSet, fmt::Write};
 
@@ -30,7 +30,8 @@ pub(super) fn package(plan: &Plan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>> 
     ] {
         add(
             format!("src/main/kotlin/{prefix}/{name}"),
-            text.replace("__PACKAGE__", &plan.config.package_name)
+            super::client_parameters::runtime(plan, name, text)
+                .replace("__PACKAGE__", &plan.config.package_name)
                 .replace(
                     "__CREDENTIAL_IDENTITY__",
                     if plan.credential_env().is_some() {
@@ -55,6 +56,12 @@ pub(super) fn package(plan: &Plan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>> 
                         ""
                     },
                 ),
+        );
+    }
+    if let Some(source) = super::client_parameters::source(plan) {
+        add(
+            format!("src/main/kotlin/{prefix}/ClientParameters.kt"),
+            source,
         );
     }
     if let Some(environment) = plan.credential_env() {
@@ -870,6 +877,10 @@ fn readme(plan: &Plan, samples: &samples::Samples<'_>) -> String {
             )
         }),
         file: None,
+        parameters: format!(
+            "val options = ClientOptions(parameters = {})",
+            super::client_parameters::literal(&client_parameters::shown(&plan.protocol))
+        ),
     }
     .render(&plan.protocol, plan.credential_env());
     writeln!(

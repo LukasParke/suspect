@@ -8,7 +8,7 @@ use std::fmt::Write;
 use crate::credential_env::CredentialEnvPlan;
 use crate::http_protocol::{
     CredentialHook, CredentialRequirement, OperationPlan, ProtocolPlan, Representation,
-    ResponsePlan, ResponseStatus,
+    ResponsePlan, ResponseStatus, client_parameters,
 };
 use suspect_ir::contract::SourceId;
 
@@ -290,10 +290,21 @@ pub(crate) struct Opening<'a> {
     pub(crate) example: Option<(&'a OperationPlan, String)>,
     /// The file in the package that holds the same program.
     pub(crate) file: Option<&'a str>,
+    /// How a program sets the client parameters; unused when there are none.
+    pub(crate) parameters: String,
 }
 
 impl Opening<'_> {
     pub(crate) fn render(
+        &self,
+        plan: &ProtocolPlan,
+        environment: Option<&CredentialEnvPlan>,
+    ) -> String {
+        self.first_request(plan, environment)
+            + &client_parameters::guide(plan, self.fence, &self.parameters)
+    }
+
+    fn first_request(
         &self,
         plan: &ProtocolPlan,
         environment: Option<&CredentialEnvPlan>,

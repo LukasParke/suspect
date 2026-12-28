@@ -4,10 +4,14 @@
 //! full test build links one executable per backend rather than one per
 //! file. Run one file with `cargo test -p suspect-codegen --test java <file>::`.
 
+#[path = "../support/client_parameters.rs"]
+mod client_parameters;
 #[path = "../java_aggregate_examples.rs"]
 mod java_aggregate_examples;
 #[path = "../java_attribution.rs"]
 mod java_attribution;
+#[path = "../java_client_parameters.rs"]
+mod java_client_parameters;
 #[path = "../java_credential_env.rs"]
 mod java_credential_env;
 #[path = "../java_elimination.rs"]

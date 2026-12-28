@@ -66,7 +66,7 @@ fn q(value: &str) -> String {
 /// Root imports are explicit, including type-checker-visible re-exports. The
 /// documentation inventory consumes this same list, rather than promising
 /// helpers that happen to leak through an implementation module's imports.
-pub(super) const ROOT_EXPORTS: &[(&str, &str, &str)] = &[
+const ROOT_EXPORTS: &[(&str, &str, &str)] = &[
     (
         "_client",
         "Client",
@@ -179,19 +179,18 @@ pub(super) const ROOT_EXPORTS: &[(&str, &str, &str)] = &[
     ),
 ];
 
-fn init() -> String {
+fn init(plan: &HttpPlan) -> String {
     let mut code = String::from(
         "\"\"\"Native sync/async clients, source-bound models and public operation results.\"\"\"\n",
     );
-    for (module, name, _) in ROOT_EXPORTS {
+    for (module, name, _) in root_exports(plan) {
         code.push_str(&format!("from .{module} import {name} as {name}\n"));
     }
     code.push_str(
         "from . import models as models, model_codecs as codecs, operations as operations\n\n",
     );
-    let exports: Vec<_> = ROOT_EXPORTS
-        .iter()
-        .map(|(_, name, _)| *name)
+    let exports: Vec<_> = root_exports(plan)
+        .map(|(_, name, _)| name)
         .chain(["models", "codecs", "operations"])
         .collect();
     code.push_str(&format!(
@@ -199,6 +198,17 @@ fn init() -> String {
         serde_json::to_string(&exports).unwrap()
     ));
     code
+}
+
+/// [`ROOT_EXPORTS`] and what the plan adds to them.
+pub(super) fn root_exports(
+    plan: &HttpPlan,
+) -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
+    let parameters = !plan.protocol().client_parameters().is_empty();
+    ROOT_EXPORTS
+        .iter()
+        .copied()
+        .chain(parameters.then_some(super::client_parameters::EXPORT))
 }
 
 pub(super) fn operation_exports(plan: &HttpPlan) -> Vec<&str> {
@@ -228,7 +238,7 @@ pub(super) fn package(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile> 
             )
         })
         .collect();
-    files.insert(format!("{prefix}__init__.py"), init());
+    files.insert(format!("{prefix}__init__.py"), init(plan));
     files.insert(format!("{prefix}py.typed"), String::new());
     files.insert(
         format!("{prefix}_runtime.py"),
@@ -252,6 +262,9 @@ pub(super) fn package(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile> 
         crate::shared_json::data(&binding)
     });
     files.insert(format!("{prefix}_client.py"), client(plan));
+    if let Some(module) = super::client_parameters::module(plan) {
+        files.insert(format!("{prefix}_client_parameters.py"), module);
+    }
     if let Some(policy) = plan.credential_env() {
         files.insert(
             format!("{prefix}_credential_env.py"),
@@ -389,7 +402,7 @@ fn protocol_binding(plan: &HttpPlan, package: &PackageConfig) -> Value {
         "models":plan.symbols.iter().map(|(id,name)|json!({"source":source(id),"name":name})).collect::<Vec<_>>(),
         "groups":plan.groups.iter().map(|group|(group.name.clone(),group_binding(plan,group))).collect::<BTreeMap<_,_>>(),
         "limits":{"request":plan.config.max_request_bytes,"response":plan.config.max_response_bytes,"part":plan.config.max_part_bytes,"parts":plan.config.max_parts},
-        "publicExports":{"root":ROOT_EXPORTS.iter().map(|(_,name,_)|*name).chain(["models","codecs","operations"]).collect::<Vec<_>>(),"operations":operation_exports(plan)},
+        "publicExports":{"root":root_exports(plan).map(|(_,name,_)|name).chain(["models","codecs","operations"]).collect::<Vec<_>>(),"operations":operation_exports(plan)},
     });
     let validation = plan.codecs.validation_program();
     if validation.version != suspect_schema::OwnedProgram::V1_VERSION {
@@ -559,8 +572,10 @@ fn client(plan: &HttpPlan) -> String {
     );
     let paginated = super::pagination::paginated_operations(plan);
     let events = super::stream_emit::prepared(plan);
-    if plan.credential_env().is_some() {
-        code.push_str(super::credential_env::IMPORTS);
+    let environment = plan.credential_env().is_some();
+    let parameters = !plan.protocol().client_parameters().is_empty();
+    if environment || parameters {
+        code.push_str(&super::credential_env::imports(environment, parameters));
     }
     if !paginated.is_empty() {
         code.push_str(super::pagination::IMPORTS);
@@ -592,8 +607,12 @@ fn client(plan: &HttpPlan) -> String {
         if plan.config.attribution.is_some() {
             code.push_str("    _ATTRIBUTION = _ATTRIBUTION\n");
         }
-        if plan.credential_env().is_some() {
-            code.push_str(&super::credential_env::constructor(asynchronous));
+        if environment || parameters {
+            code.push_str(&super::credential_env::constructor(
+                asynchronous,
+                environment,
+                parameters,
+            ));
         }
         for (index, op) in plan.operations.iter().enumerate() {
             code.push_str(&method(plan, op, index, asynchronous));

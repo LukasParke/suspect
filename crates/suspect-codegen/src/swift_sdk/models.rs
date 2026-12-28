@@ -186,6 +186,8 @@ const RESERVED: &[&str] = &[
     "Client",
     "Credentials",
     "ClientOptions",
+    "ClientParameters",
+    "ClientParameterUse",
     "RequestOptions",
     "HTTPRequest",
     "HTTPResponse",

@@ -840,6 +840,7 @@ pub(crate) fn reserved_symbols() -> BTreeSet<String> {
         "ClientInterface",
         "Credentials",
         "ClientOptions",
+        "ClientParameters",
         "RequestOptions",
         "Transport",
         "CurlTransport",

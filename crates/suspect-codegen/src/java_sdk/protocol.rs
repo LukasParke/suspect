@@ -240,7 +240,7 @@ pub(crate) fn plan(
     selected: &[SourceId],
     config: &ProtocolConfig,
 ) -> Result<wire::ProtocolPlan, Vec<HttpDiagnostic>> {
-    admitted(contract, selected, capabilities(config))
+    admitted(contract, selected, capabilities(config).with_client_parameters(config.sdk_defaults.as_ref(), crate::http_protocol::client_parameters::camel))
 }
 
 /// Resource-aware capabilities for the separately verified V3 entrypoint.
@@ -255,7 +255,7 @@ pub(crate) fn plan_v3(
     selected: &[SourceId],
     config: &ProtocolConfig,
 ) -> Result<wire::ProtocolPlan, Vec<HttpDiagnostic>> {
-    admitted(contract, selected, capabilities_v3(config))
+    admitted(contract, selected, capabilities_v3(config).with_client_parameters(config.sdk_defaults.as_ref(), crate::http_protocol::client_parameters::camel))
 }
 fn admitted(
     contract: &Contract,

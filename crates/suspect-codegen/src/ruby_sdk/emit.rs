@@ -8,13 +8,13 @@ use serde_json::{Value, json};
 use std::{collections::BTreeSet, fmt::Write};
 use suspect_ir::contract::SourceId;
 
-fn q(s: &str) -> String {
+pub(super) fn q(s: &str) -> String {
     serde_json::to_string(s).unwrap().replace('#', "\\#")
 }
 fn src(s: &SourceId) -> String {
     format!("{}#{}", s.document(), s.pointer())
 }
-fn esc(s: &str) -> String {
+pub(super) fn esc(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -311,8 +311,15 @@ pub(super) fn package(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
         requires.push("incoming");
     }
     requires.extend(["wire_models", "client"]);
+    let parameters = super::client_parameters::source(plan, ns);
+    if parameters.is_some() {
+        requires.push("client_parameters");
+    }
     for name in requires {
         writeln!(entry, "require_relative {}", q(&format!("{req}/{name}"))).unwrap();
+    }
+    if let Some(parameters) = parameters {
+        add(format!("lib/{req}/client_parameters.rb"), parameters);
     }
     if let Some(oauth) = plan.oauth() {
         add(
@@ -361,7 +368,12 @@ pub(super) fn package(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
     ] {
         add(
             format!("lib/{req}/{name}.rb"),
-            code.replace("__NAMESPACE__", ns),
+            if name == "http" {
+                super::client_parameters::runtime(plan, code)
+            } else {
+                code.to_owned()
+            }
+            .replace("__NAMESPACE__", ns),
         );
     }
     let c = plan.config();
@@ -957,7 +969,10 @@ fn client(plan: &SdkPlan, ns: &str) -> String {
     out
 }
 fn signatures(plan: &SdkPlan, ns: &str) -> String {
-    let mut out = include_str!("runtime.rbs").replace("__NAMESPACE__", ns);
+    let mut out = super::client_parameters::signatures(
+        plan,
+        include_str!("runtime.rbs").replace("__NAMESPACE__", ns),
+    );
     writeln!(out, "\nmodule {ns}\n  module Types").unwrap();
     for s in plan.models().symbols() {
         writeln!(
@@ -1420,6 +1435,13 @@ fn quickstart<'a>(
     if needs_server(&op.wire) {
         options.push(format!("server_url: ENV.fetch({})", q(SERVER)));
     }
+    let needed = wire::client_parameters::needed(plan.protocol(), &op.wire);
+    if !needed.is_empty() {
+        options.push(format!(
+            "parameters: {}",
+            super::client_parameters::literal(namespace, &needed)
+        ));
+    }
     let options = if options.is_empty() {
         String::new()
     } else {
@@ -1520,6 +1542,14 @@ fn guide(plan: &SdkPlan, p: &PackageConfig) -> String {
         fence: "ruby",
         example: quickstart(plan, p),
         file: Some("examples/quickstart.rb"),
+        parameters: format!(
+            "client = {}::Client.new(\n  parameters: {}\n)",
+            p.namespace,
+            super::client_parameters::literal(
+                &p.namespace,
+                &wire::client_parameters::shown(plan.protocol())
+            )
+        ),
     }
     .render(plan.protocol(), plan.credential_env());
     writeln!(

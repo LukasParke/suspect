@@ -33,7 +33,7 @@ pub(super) fn package(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic
         ),
         file(
             "src/HttpRuntime.cs",
-            super::credential_env::http_runtime(plan.credential_env().is_some()).replace("__NAMESPACE__", &plan.config.namespace),
+            super::client_parameters::runtime(plan, &super::credential_env::http_runtime(plan.credential_env().is_some())).replace("__NAMESPACE__", &plan.config.namespace),
         ),
         file("src/Client.g.cs", super::http::render(plan)),
         file("src/ProtocolRuntime.cs", include_str!("ProtocolRuntime.cs").replace("__NAMESPACE__", &plan.config.namespace)),
@@ -55,6 +55,9 @@ pub(super) fn package(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic
         ),
         file("Suspect.csproj", project(plan).replace("<Compile Include=\"src/**/*.cs\" />", "<Compile Include=\"src/**/*.cs\" />\n    <EmbeddedResource Include=\"protocol-plan.json\" LogicalName=\"Suspect.ProtocolPlan.json\" />")),
     ];
+    if let Some(source) = super::client_parameters::source(plan) {
+        files.push(file("src/ClientParameters.g.cs", source));
+    }
     if plan.credential_env().is_some() {
         files.push(file(
             "src/CredentialEnvironment.cs",

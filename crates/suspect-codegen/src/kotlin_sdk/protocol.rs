@@ -114,7 +114,7 @@ pub(super) fn plan(
             .with(w::Capability::SchemaResources)
             .with(w::Capability::DynamicSchemaReferences);
     }
-    let protocol = w::plan(&contract, selected, capabilities)
+    let protocol = w::plan(&contract, selected, capabilities.with_client_parameters(config.sdk_defaults.as_ref(), crate::http_protocol::client_parameters::camel))
         .into_result()
         .map_err(|errors| {
             errors

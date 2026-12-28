@@ -328,7 +328,7 @@ pub(super) fn data(plan: &Plan) -> String {
     for (index, op) in plan.operations.iter().enumerate() {
         writeln!(
             out,
-            "final _operation{index} = _WireOperation({}, {}, {}, [{}], [{}], [{}], [{}], {});",
+            "final _operation{index} = _WireOperation({}, {}, {}, [{}], [{}], [{}], [{}], {}{});",
             source(&op.source),
             q(op.wire.method().as_str()),
             q(op.wire.path()),
@@ -367,14 +367,15 @@ pub(super) fn data(plan: &Plan) -> String {
                 ))
                 .collect::<Vec<_>>()
                 .join(", "),
-            plan.retries.of(&op.wire).map_or_else(|| "null".into(), |max| max.to_string())
+            plan.retries.of(&op.wire).map_or_else(|| "null".into(), |max| max.to_string()),
+            super::client_parameters::descriptor(&op.wire)
         )
         .unwrap();
     }
     out
 }
 
-fn doc(out: &mut String, text: &str) {
+pub(super) fn doc(out: &mut String, text: &str) {
     for line in text.replace(['\r', '\u{2028}', '\u{2029}'], " ").lines() {
         writeln!(
             out,
@@ -866,7 +867,18 @@ pub(super) fn client(
             "credentials",
         )
     };
-    writeln!(out,"/// Native Future and lazy single-subscription Stream operations.\n///\n/// `userAgent` fully overrides the automatic ua/v1 attribution header: a\n/// non-empty value wins entirely and an explicit empty string suppresses the\n/// header. `applicationId` replaces the SDK identity token in the automatic\n/// attribution header: `<name>` or `<name>/<version>` of RFC 9110 tokens.\n///\n/// A `server` override is HTTPS, or plain HTTP to a loopback host unless\n/// `allowInsecureHttp` is true (ADR 0035); declared servers keep their scheme.\n///\n/// `maxRetries` is how often a failed call is sent again when that is safe,\n/// 0 through 10; null keeps the SDK's default. See the README.\nfinal class Client extends _ClientBase {{\n  Client({{required HttpTransport transport, {credentials_parameter}, Uri? server, bool allowInsecureHttp = false, ServerSelection? serverSelection, Duration timeout = const Duration(seconds:30), int? maxRetries, int maxRequestBytes = {}, int maxResponseBytes = {}, int maxCaptureBytes = {}, int maxResponseHeaderBytes = {}, int maxStreamBufferBytes = {}, String? userAgent, String? applicationId}}) : super(transport,{credentials_value},serverSelection ?? ServerSelection(override:server,allowInsecureHttp:allowInsecureHttp),timeout,maxRetries,maxRequestBytes,maxResponseBytes,maxCaptureBytes,maxResponseHeaderBytes,maxStreamBufferBytes,userAgent,applicationId,[{},{},{},{},{}]);",c.max_request_bytes,c.max_response_bytes,c.max_capture_bytes,c.max_response_header_bytes,c.max_stream_buffer_bytes,c.max_request_bytes,c.max_response_bytes,c.max_capture_bytes,c.max_response_header_bytes,c.max_stream_buffer_bytes).unwrap();
+    let (parameters_doc, parameters, parameters_init, parameters_field) =
+        if plan.protocol.client_parameters().is_empty() {
+            ("", "", "", "")
+        } else {
+            (
+                "\n///\n/// `parameters` are sent with every operation that declares them.",
+                ", ClientParameters parameters = const ClientParameters()",
+                "_parameters = parameters, ",
+                "\n  @override\n  final ClientParameters _parameters;",
+            )
+        };
+    writeln!(out,"/// Native Future and lazy single-subscription Stream operations.\n///\n/// `userAgent` fully overrides the automatic ua/v1 attribution header: a\n/// non-empty value wins entirely and an explicit empty string suppresses the\n/// header. `applicationId` replaces the SDK identity token in the automatic\n/// attribution header: `<name>` or `<name>/<version>` of RFC 9110 tokens.\n///\n/// A `server` override is HTTPS, or plain HTTP to a loopback host unless\n/// `allowInsecureHttp` is true (ADR 0035); declared servers keep their scheme.\n///\n/// `maxRetries` is how often a failed call is sent again when that is safe,\n/// 0 through 10; null keeps the SDK's default. See the README.{parameters_doc}\nfinal class Client extends _ClientBase {{\n  Client({{required HttpTransport transport, {credentials_parameter}, Uri? server, bool allowInsecureHttp = false, ServerSelection? serverSelection, Duration timeout = const Duration(seconds:30), int? maxRetries, int maxRequestBytes = {}, int maxResponseBytes = {}, int maxCaptureBytes = {}, int maxResponseHeaderBytes = {}, int maxStreamBufferBytes = {}, String? userAgent, String? applicationId{parameters}}}) : {parameters_init}super(transport,{credentials_value},serverSelection ?? ServerSelection(override:server,allowInsecureHttp:allowInsecureHttp),timeout,maxRetries,maxRequestBytes,maxResponseBytes,maxCaptureBytes,maxResponseHeaderBytes,maxStreamBufferBytes,userAgent,applicationId,[{},{},{},{},{}]);{parameters_field}",c.max_request_bytes,c.max_response_bytes,c.max_capture_bytes,c.max_response_header_bytes,c.max_stream_buffer_bytes,c.max_request_bytes,c.max_response_bytes,c.max_capture_bytes,c.max_response_header_bytes,c.max_stream_buffer_bytes).unwrap();
     for (i, op) in plan.operations.iter().enumerate() {
         doc(
             &mut out,
@@ -1128,6 +1140,15 @@ pub(super) fn quickstart(plan: &Plan) -> Option<(&w::OperationPlan, String)> {
             options,
             "    server: Uri.parse({}!),",
             environment(SERVER)
+        )
+        .unwrap();
+    }
+    let needed = crate::http_protocol::client_parameters::needed(&plan.protocol, &op.wire);
+    if !needed.is_empty() {
+        writeln!(
+            options,
+            "    parameters: {},",
+            super::client_parameters::literal(&needed)
         )
         .unwrap();
     }

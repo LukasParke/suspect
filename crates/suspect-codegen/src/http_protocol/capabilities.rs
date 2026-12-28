@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
@@ -273,6 +273,17 @@ pub struct Capabilities {
     pub(super) enabled: BTreeSet<Capability>,
     pub(super) limits: ByteLimits,
     pub(super) profiles: BTreeSet<CompatibilityProfile>,
+    /// Header parameters that belong to the client, by option name.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) client_parameters: BTreeMap<String, ClientParameterName>,
+}
+
+/// One entry of `sdk_defaults.client_parameters`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(super) struct ClientParameterName {
+    pub header: String,
+    /// The option as the adapter's language writes it.
+    pub member: String,
 }
 
 impl Capabilities {
@@ -287,6 +298,7 @@ impl Capabilities {
             enabled: enabled.into_iter().collect(),
             limits: ByteLimits::default(),
             profiles: BTreeSet::new(),
+            client_parameters: BTreeMap::new(),
         }
     }
     /// Enable one more capability.
@@ -305,6 +317,30 @@ impl Capabilities {
     #[must_use]
     pub fn with_profile(mut self, profile: CompatibilityProfile) -> Self {
         self.profiles.insert(profile);
+        self
+    }
+    /// Set the header parameters of `sdk_defaults.client_parameters` on the
+    /// client instead of taking them with every call. `member` writes an option
+    /// name the way the adapter's language does.
+    #[must_use]
+    pub fn with_client_parameters(
+        mut self,
+        defaults: Option<&crate::sdk_defaults::SdkDefaults>,
+        member: impl Fn(&str) -> String,
+    ) -> Self {
+        if let Some(defaults) = defaults {
+            self.client_parameters = defaults
+                .client_parameters
+                .iter()
+                .map(|(option, header)| {
+                    let name = ClientParameterName {
+                        header: header.clone(),
+                        member: member(option),
+                    };
+                    (option.clone(), name)
+                })
+                .collect();
+        }
         self
     }
     /// Whether the adapter asserts `capability`.
