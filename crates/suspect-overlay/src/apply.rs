@@ -161,9 +161,18 @@ fn apply_action(
     }
 
     if action.remove {
-        // deepest paths first so nested removals don't shift siblings
+        // Deepest paths first, and the last entry of an array first, so that no
+        // removal moves a node that is still to be removed.
         let mut ordered = matches.clone();
-        ordered.sort_by_key(|p| std::cmp::Reverse(p.tokens().len()));
+        ordered.sort_by_key(|p| {
+            let entry = p
+                .tokens()
+                .last()
+                .and_then(|token| token.parse::<usize>().ok());
+            std::cmp::Reverse((p.tokens().len(), entry))
+        });
+        let mut removed = std::collections::HashSet::new();
+        ordered.retain(|p| removed.insert(p.tokens().to_vec()));
         for ptr in ordered {
             remove_at(tree, &ptr);
         }
@@ -190,7 +199,7 @@ fn apply_action(
                 index,
                 path: action.target.to_owned(),
             })?;
-            merge_checked(node, &source_value, index, action.target)?;
+            apply_value(node, &source_value, index, action.target)?;
         }
         return Ok(true);
     }
@@ -205,39 +214,34 @@ fn apply_action(
             index,
             path: action.target.to_owned(),
         })?;
-        match node {
-            Value::Object(_) => merge_checked(node, &update, index, action.target)?,
-            // Overlay 1.1 §4.4.3: an array update concatenates; an object or
-            // primitive update appends.
-            Value::Array(items) => match &update {
-                Value::Array(updates) => items.extend(updates.clone()),
-                Value::Object(_) | Value::Null | Value::Bool(_) => {
-                    items.push(update.clone());
-                }
-                Value::Int(_) | Value::BigInt(_) | Value::Float(_) | Value::Str(_) => {
-                    items.push(update.clone());
-                }
-            },
-            // Overlay 1.1: primitive targets are replaced by a primitive
-            // update value.
-            Value::Null
-            | Value::Bool(_)
-            | Value::Int(_)
-            | Value::BigInt(_)
-            | Value::Float(_)
-            | Value::Str(_) => match &update {
-                Value::Object(_) | Value::Array(_) => {
-                    return Err(OverlayError::MergeConflict {
-                        index,
-                        path: action.target.to_owned(),
-                        detail: "object or array update on a primitive target".into(),
-                    });
-                }
-                _ => *node = update.clone(),
-            },
-        }
+        apply_value(node, &update, index, action.target)?;
     }
     Ok(true)
+}
+
+/// Applies the value of an `update`, or the node a `copy` selects, to one target
+/// per Overlay 1.1 §4.4.3: an object merges, an array takes the value as an
+/// entry or concatenates another array, and a primitive replaces a primitive.
+fn apply_value(
+    target: &mut Value,
+    value: &Value,
+    index: usize,
+    target_expr: &str,
+) -> Result<(), OverlayError> {
+    match (target, value) {
+        (Value::Array(items), Value::Array(values)) => items.extend(values.clone()),
+        (Value::Array(items), value) => items.push(value.clone()),
+        (target @ Value::Object(_), value) => merge_checked(target, value, index, target_expr)?,
+        (_, Value::Object(_) | Value::Array(_)) => {
+            return Err(OverlayError::MergeConflict {
+                index,
+                path: target_expr.to_owned(),
+                detail: "object or array update on a primitive target".into(),
+            });
+        }
+        (target, value) => *target = value.clone(),
+    }
+    Ok(())
 }
 
 /// Recursive merge per Overlay 1.1 §4.4.3: target-only properties are left

@@ -716,3 +716,46 @@ fn integers_beyond_64_bits_keep_their_digits() {
     assert!(yaml.contains("maximum: 18446744073709551615"), "{yaml}");
     assert!(yaml.contains("minimum: -9223372036854775809"), "{yaml}");
 }
+
+/// The `servers` after one action list ran on `[a, b, c, d]`.
+fn entries_after(actions: &str) -> String {
+    let target = parse_yaml("servers: [{url: a}, {url: b}, {url: c}, {url: d}]\n");
+    let overlay_doc = parse_yaml(&format!(
+        "overlay: 1.1.0\ninfo: {{title: entries, version: 1.0.0}}\nactions:\n{actions}"
+    ));
+    let overlay = OverlayDoc::parse(&overlay_doc).unwrap();
+    apply(&overlay, target.root()).unwrap().output.to_json()
+}
+
+#[test]
+fn copy_onto_an_array_appends_like_update() {
+    // With a removal, this moves the first entry to the end.
+    assert_eq!(
+        entries_after(
+            "  - {target: $.servers, copy: '$.servers[0]'}\n  - {target: '$.servers[0]', remove: true}\n"
+        ),
+        r#"{"servers":[{"url":"b"},{"url":"c"},{"url":"d"},{"url":"a"}]}"#
+    );
+    // Another array is concatenated, not nested.
+    assert_eq!(
+        entries_after(
+            "  - {target: '$.servers[1:]', remove: true}\n  - {target: $.servers, copy: $.servers}\n"
+        ),
+        r#"{"servers":[{"url":"a"},{"url":"a"}]}"#
+    );
+}
+
+#[test]
+fn removing_several_entries_of_an_array_removes_exactly_those() {
+    for target in [
+        "$.servers[0,2]",
+        "$.servers[2,0,0]",
+        "$.servers[?@.url == 'a' || @.url == 'c']",
+    ] {
+        assert_eq!(
+            entries_after(&format!("  - {{target: \"{target}\", remove: true}}\n")),
+            r#"{"servers":[{"url":"b"},{"url":"d"}]}"#,
+            "{target}"
+        );
+    }
+}
