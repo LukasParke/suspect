@@ -15,7 +15,19 @@ public final class NativeSchemaV2Operations {
         try{action.run();}catch(CodecException error){check(error.kind().equals("invalid"),"schema failure was reclassified: "+error.kind());check(error.source().endsWith(suffix),"wrong schema source "+error.source());return error;}throw new AssertionError("invalid source value accepted");
     }
     private static ScopedRecord.Builder record(){return ScopedRecord.builder("native").putAdditionalProperty("x-required",JsonNumber.parse("1e-400"));}
+    private static String outcome(Validation.Program program,int root,JsonValue value){try{program.check(root,value);return "valid";}catch(CodecException error){return error.kind()+" "+error.source()+" "+error.instancePath()+" "+error.getMessage();}}
+    /** The program that the package reads by the entry decides like the one that is loaded and checked completely. */
+    private static void shippedProgram()throws Exception{
+        Validation.Program shipped=Validation.bundled(),checked;
+        try(var file=Validation.class.getResourceAsStream("validation-program.json")){checked=Validation.Program.fromJson(file.readAllBytes());}
+        check(shipped.roots().equals(checked.roots()),"selected roots differ");
+        for(String text:List.of("null","true","1.5","\"x\"","[]","[1,\"a\",{}]","{}","{\"value\":1,\"name\":\"n\",\"x-a\":[]}")){
+            JsonValue value=JsonRuntime.parse(text);
+            for(int root=-1;root<checked.roots().size()+100;root++)check(outcome(shipped,root,value).equals(outcome(checked,root,value)),"outcome differs for node "+root);
+        }
+    }
     public static void main(String[] args)throws Exception{
+        shippedProgram();
         var choice=ScopedChoice.decode("{\"a\":\"x\",\"b\":2}");var sequence=ScopedSequence.decode("[\"first\",2]");
         var builder=record().enabled(null).peer(null).choice(choice).sequence(sequence).putAdditionalProperty("source",new JsonBoolean(false)).putAdditionalProperty("x-integer",JsonNumber.parse("1.00"));
         var snapshot=builder.build();builder.name("later").putAdditionalProperty("x-required",JsonNumber.of(3)).omitPeer();

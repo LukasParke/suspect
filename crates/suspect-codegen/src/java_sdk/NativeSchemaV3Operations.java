@@ -12,7 +12,19 @@ public final class NativeSchemaV3Operations {
     private NativeSchemaV3Operations() {}
     private static void check(boolean value,String message){if(!value)throw new AssertionError(message);}
     private static CodecException invalid(Runnable action,String suffix){try{action.run();}catch(CodecException error){check(error.kind().equals("invalid")&&error.source().endsWith(suffix),"wrong source outcome "+error.kind()+" "+error.source());return error;}throw new AssertionError("invalid resource value accepted");}
+    private static String outcome(Validation.Program program,int root,JsonValue value){try{program.check(root,value);return "valid";}catch(CodecException error){return error.kind()+" "+error.source()+" "+error.instancePath()+" "+error.getMessage();}}
+    /** The program that the package reads by the entry decides like the one that is loaded and checked completely. */
+    private static void shippedProgram()throws Exception{
+        Validation.Program shipped=Validation.bundled(),checked;
+        try(var file=Validation.class.getResourceAsStream("validation-program.json")){checked=Validation.Program.fromJson(file.readAllBytes());}
+        check(shipped.roots().equals(checked.roots()),"selected roots differ");
+        for(String text:List.of("null","true","1.5","\"x\"","[]","[1,\"a\",{}]","{}","{\"value\":1,\"name\":\"n\",\"x-a\":[]}")){
+            JsonValue value=JsonRuntime.parse(text);
+            for(int root=-1;root<checked.roots().size()+100;root++)check(outcome(shipped,root,value).equals(outcome(checked,root,value)),"outcome differs for node "+root);
+        }
+    }
     public static void main(String[] args)throws Exception{
+        shippedProgram();
         var number=Template.builder(JsonNumber.parse("9007199254740993.000")).build();var string=Template.builder(new JsonString("text")).build();
         check(Numbers.CODEC.decode(Numbers.CODEC.encode(number)).value().equals(number.value()),"logical resource number codec");
         invalid(()->Numbers.CODEC.encode(string),"/components/schemas/Numbers/$defs/Slot/type");

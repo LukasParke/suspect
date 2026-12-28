@@ -10,7 +10,7 @@ use super::{
 pub(crate) fn client(plan: &SdkPlan) -> String {
     let api = &plan.package().api_name;
     let mut out = format!(
-        "/** Source-selected synchronous and cancellable asynchronous HTTP operations. */\npublic final class {api} implements AutoCloseable {{\n    private final HttpRuntime runtime;\n    /** Explicit transport and credential policy. @param options options */\n    public {api}(HttpRuntime.Options options) {{ runtime=new HttpRuntime(options); }}\n    /** Complete immutable source protocol metadata. @return metadata */\n    public static JsonValue operationMetadata() {{ return Protocol.at(\"/operations\"); }}\n    /** Cancel owned calls and streams. */\n    @Override public void close() {{ runtime.close(); }}\n"
+        "/** Source-selected synchronous and cancellable asynchronous HTTP operations. */\npublic final class {api} implements AutoCloseable {{\n    private final HttpRuntime runtime;\n    /** Explicit transport and credential policy. @param options options */\n    public {api}(HttpRuntime.Options options) {{ runtime=new HttpRuntime(options); }}\n    /** Complete immutable source protocol metadata. @return metadata */\n    public static JsonValue operationMetadata() {{ return Protocol.operations(); }}\n    /** Cancel owned calls and streams. */\n    @Override public void close() {{ runtime.close(); }}\n"
     );
     if plan.credential_env().is_some() {
         out.push_str(&credential_env(plan));

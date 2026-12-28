@@ -36,6 +36,7 @@ pub(crate) fn render(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>
         ("Bytes", include_str!("Bytes.java")),
         ("NoContent", include_str!("NoContent.java")),
         ("ResponseBody", include_str!("ResponseBody.java")),
+        ("PlanRows", include_str!("PlanRows.java")),
         ("Protocol", include_str!("Protocol.java")),
         ("HttpWire", include_str!("HttpWire.java")),
         ("WireValue", include_str!("WireValue.java")),
@@ -118,9 +119,22 @@ pub(crate) fn render(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>
     files.insert(format!("{prefix}/package-info.java"), format!("/**\n * Source-selected OpenAPI {} SDK for Java {release}.\n * Models are immutable snapshots. Optional values use {{@link {package}.Presence}};\n * exact numbers use {{@link {package}.JsonRuntime.JsonNumber}}.\n * Codecs share bounded sessions across every nested conversion and union arm.\n * See {{@link {package}.{api}}} for sync and cancellable asynchronous operations,\n * and {{@link {package}.SdkExamples}} for executable source-bound examples.\n */\npackage {package};\n", javadoc(plan.openapi_version())));
     files.insert(
         format!("{resources}/validation-program.json"),
-        serde_json::to_string(plan.program()).expect("checked program"),
+        crate::json_rows::write(
+            &serde_json::to_value(plan.program()).expect("checked program"),
+            &["nodes", "roots"],
+        ),
     );
-    let protocol = crate::shared_json::data(&plan.retries.program(plan.protocol()));
+    files.insert(
+        format!("{resources}/validation-roots.json"),
+        crate::json_rows::write(
+            &json!({"ranges": super::validation::root_ranges(plan.program())}),
+            &["ranges"],
+        ),
+    );
+    let protocol = crate::json_rows::write_shared(
+        &plan.retries.program(plan.protocol()),
+        &["operations"],
+    );
     if protocol.len() > 32 * 1024 * 1024 {
         return Err(vec![super::plan_diag(
             plan.contract(),
