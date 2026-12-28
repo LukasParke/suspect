@@ -877,6 +877,7 @@ pub fn plan_http(
         "createRuntimeClient",
         "isDeclaredApiError",
         "freezeMetadata",
+        "once",
     ]
     .into_iter()
     .map(str::to_owned)

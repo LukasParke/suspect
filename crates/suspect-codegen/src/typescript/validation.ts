@@ -1,4 +1,4 @@
-import { JsonNumber, type WireJsonValue } from './json.js';
+import { JsonNumber, parseJson, type WireJsonValue } from './json.js';
 import { checkCompiledPattern, matchesCompiledPattern, type CompiledPattern } from './pattern.js';
 import { checkResourceContext, ResourceScope, type ValidationResourceContext } from './validation-resources.js';
 export type { ValidationResource, ValidationResourceContext } from './validation-resources.js';
@@ -323,6 +323,36 @@ export function createValidator(program: ValidationProgram): (root: ValidationSo
             return { kind: 'evaluationFailure', finding: { source: state.source, instancePath: state.path, message: error instanceof Error ? error.message : 'unexpected evaluation failure' } };
         }
     };
+}
+
+/** @internal Generated schema nodes by index, each as JSON text. */
+export type NodeTexts = { readonly [index: number]: string };
+/** Validators of one package share most of their nodes, so each is read once. */
+const nodesRead = /* @__PURE__ */ new Map<string, Node>();
+/**
+ * @internal Reads the generated nodes that one validator needs. Enum and const
+ * operands are JSON text of their own, because their numbers must stay exact.
+ */
+export function readNodes(texts: NodeTexts): ValidationProgram['nodes'] {
+    const nodes: Node[] = [];
+    for (const [index, text] of Object.entries(texts)) {
+        let node = nodesRead.get(text);
+        if (node === undefined) {
+            node = JSON.parse(text) as Node;
+            for (const check of node.checks) {
+                if (check.op === 'const') Object.assign(check, { value: operand(check.value as string) });
+                else if (check.op === 'enum') Object.assign(check, { values: (check.values as readonly string[]).map(operand) });
+            }
+            nodesRead.set(text, node);
+        }
+        nodes[Number(index)] = node;
+    }
+    return nodes;
+}
+/** The text's own length bounds everything the parser counts; schema limits apply later. */
+function operand(text: string): WireJsonValue {
+    const cap = text.length;
+    return parseJson(text, { maxLength: cap, maxDepth: cap, maxNodes: cap, maxNumberLength: cap });
 }
 
 /** @internal Defers trusted generated program initialization until its selected root is first used. */

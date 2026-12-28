@@ -37,6 +37,13 @@ See the [SDK generation guide](../../guide/sdk-generation.md) for shared
 defaults and [SDK capabilities](../../reference/sdk-capabilities.md) to compare
 backends.
 
+## Start-up
+
+Importing the package builds no operation, codec or validator. Schema nodes and model
+conversions are constants of JSON text, and `readNodes` and `readSymbols` parse one when a
+call first needs it. Each operation's descriptor and protocol data are built on its first
+call. A bundler still drops what the imported operations don't use.
+
 ## Deep-dive notes
 
 - [http](http.md): TypeScript HTTP planning and runtime
