@@ -78,7 +78,8 @@ pub struct CodegenTarget {
 /// Lifts the generation options of one manifest codegen target into its
 /// [`GenerationOptions`](suspect_codegen::backend::GenerationOptions): the
 /// `options` object (the `gen sdk --defaults` schema) plus the
-/// `compatibility_profiles`/`credential_env`/`sdk_defaults` keys beside it.
+/// `compatibility_profiles`/`credential_env`/`sdk_defaults`/`publication` keys
+/// beside it.
 ///
 /// # Errors
 /// Fails when `options` is not an object, a key is set both inside and
@@ -95,7 +96,12 @@ pub fn generation_options_from(
         Some(serde_json::Value::Object(map)) => map.clone(),
         Some(_) => anyhow::bail!("codegen target #{index}: `options` must be an object"),
     };
-    for key in ["compatibility_profiles", "credential_env", "sdk_defaults"] {
+    for key in [
+        "compatibility_profiles",
+        "credential_env",
+        "sdk_defaults",
+        "publication",
+    ] {
         if let Some(value) = entry.get(key) {
             anyhow::ensure!(
                 !options_json.contains_key(key),
@@ -283,6 +289,7 @@ pub(super) fn parse_manifest_text(path: &Path, text: &str) -> anyhow::Result<Pro
                         "compatibility_profiles",
                         "credential_env",
                         "sdk_defaults",
+                        "publication",
                         "options",
                     ];
                     if let Some(map) = entry.as_object() {

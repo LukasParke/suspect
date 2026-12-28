@@ -62,3 +62,14 @@ mod typescript_resources;
 mod typescript_stream_typed;
 #[path = "../typescript_validation.rs"]
 mod typescript_validation;
+
+/// Published packages leave their examples out. Put the built ones back, so
+/// they run against exactly what an application installs.
+pub(crate) fn install_examples(package: &std::path::Path, installed: &std::path::Path) {
+    let target = installed.join("dist/examples");
+    std::fs::create_dir_all(&target).unwrap();
+    for entry in std::fs::read_dir(package.join("dist/examples")).unwrap() {
+        let entry = entry.unwrap();
+        std::fs::copy(entry.path(), target.join(entry.file_name())).unwrap();
+    }
+}

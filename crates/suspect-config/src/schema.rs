@@ -698,10 +698,16 @@ pub static TARGET_FIELDS: &[Setting] = &[
         "SDK defaults: pagination, OAuth lifecycle (`gen sdk --defaults` schema).",
     ),
     row(
+        "publication",
+        Kind::Object,
+        "What registries show: description, license, authors, repository, homepage, keywords \
+         (`gen sdk --defaults` schema). Without it the package stays private.",
+    ),
+    row(
         "options",
         Kind::Object,
         "Generation options in the `gen sdk --defaults` schema (`compatibility_profiles`, \
-         `credential_env`, `sdk_defaults`). A key may be set here or beside it, not both.",
+         `credential_env`, `sdk_defaults`, `publication`). A key may be set here or beside it, not both.",
     ),
 ];
 

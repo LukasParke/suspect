@@ -337,6 +337,14 @@ pub fn generate_with_options(
             if crate::declared_http::is_declared(&contract, &operations) {
                 crate::declared_http::allow(config.backend, &mut files);
             }
+            if let Some(about) = &options.publication {
+                crate::publication::apply(
+                    config.backend,
+                    &config.package_version,
+                    about,
+                    &mut files,
+                );
+            }
             files
         });
         generated.map_err(|mut errors| {
@@ -367,6 +375,13 @@ fn generate_unguarded(
     options: &GenerationOptions,
 ) -> Result<Vec<OutFile>, Vec<BackendDiagnostic>> {
     if let Some(error) = configuration_error(config) {
+        return Err(package(error));
+    }
+    if let Some(error) = options
+        .publication
+        .as_ref()
+        .and_then(crate::publication::Publication::error)
+    {
         return Err(package(error));
     }
     if let Some(error) = credential_env_admission_error(config, options) {

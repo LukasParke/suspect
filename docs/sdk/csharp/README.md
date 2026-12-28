@@ -445,7 +445,8 @@ obligations, ordered-context cycle identity and validation-only candidate policy
 Every artifact path begins with `csharp/`. The NuGet source project targets net8.0,
 enables nullable analysis/warnings-as-errors/XML docs, and has no third-party runtime
 dependencies. `protocol-plan.json` and `validation-program.json` are embedded.
-`http-manifest.json` and `docs/reference.json` bind the native interface to sources.
+`http-manifest.json` and `docs/reference.json` bind the native interface to sources;
+they stay in the repository and aren't in the NuGet package.
 Version-2 examples preserve response-pattern/header/part/item roles and findings.
 
 ```sh

@@ -39,7 +39,9 @@ pub(super) fn package(plan: &SdkPlan) -> Vec<OutFile> {
     put("composer.json",format!("{}\n",serde_json::to_string_pretty(&json!({"name":plan.config().package_name,"version":plan.config().package_version,
         "description":"Source-selected typed PHP SDK with checked exact codecs","type":"library","license":"proprietary",
         "require":{"php":"^8.3","ext-json":"*"},"suggest":{"ext-curl":"Default bounded HTTP adapter"},"autoload":{"classmap":["src/"]},
-        "require-dev":{"phpstan/phpstan":"2.2.13"},"config":{"allow-plugins":false},"archive":{"exclude":["/vendor","/build","/composer.lock"]},"scripts":{"typecheck":"phpstan analyse --no-progress"}})).unwrap()));
+        "require-dev":{"phpstan/phpstan":"2.2.13"},"config":{"allow-plugins":false},"archive":{"exclude":["/vendor","/build","/composer.lock","/docs","/examples","/phpstan.neon"]},"scripts":{"typecheck":"phpstan analyse --no-progress"}})).unwrap()));
+    // Composer installs the archive that git makes, so only what a consumer uses is in it.
+    put(".gitattributes","/docs export-ignore\n/examples export-ignore\n/phpstan.neon export-ignore\n/.gitattributes export-ignore\n".into());
     put("phpstan.neon","parameters:\n    level: max\n    phpVersion: 80300\n    treatPhpDocTypesAsCertain: false\n    paths: [src, examples]\n    tmpDir: build/phpstan\n".into());
     put(
         "docs/protocol.json",

@@ -444,7 +444,7 @@ pub(super) fn package(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
     add(
         format!("{}.gemspec", package.name),
         format!(
-            "# frozen_string_literal: true\nGem::Specification.new do |s|\n  s.name = {}\n  s.version = {}\n  s.summary = 'Native Ruby SDK with source-bound HTTP and exact codecs'\n  s.authors = ['SDK package maintainer']\n  s.required_ruby_version = '>= 3.3.12'\n  s.files = Dir['lib/**/*.rb', 'lib/**/*.json', 'sig/**/*.rbs', 'examples/**/*.rb'] + ['README.md','OPERATIONS.md','RUNTIME.md','EXAMPLES.md','source-map.json','examples.json','.yardopts']\n  s.require_paths = ['lib']\n  s.add_dependency 'net-http', '>= 0.4.1', '< 1.0'\n  s.add_dependency 'uri', '>= 0.13.3', '< 2.0'\n  s.add_dependency 'openssl', '>= 3.2', '< 5.0'\n  s.add_dependency 'timeout', '>= 0.4.1', '< 1.0'\n  s.add_dependency 'securerandom', '>= 0.3', '< 1.0'\nend\n",
+            "# frozen_string_literal: true\nGem::Specification.new do |s|\n  s.name = {}\n  s.version = {}\n  s.summary = 'Native Ruby SDK with source-bound HTTP and exact codecs'\n  s.authors = ['SDK package maintainer']\n  s.required_ruby_version = '>= 3.3.12'\n  s.files = Dir['lib/**/*.rb', 'lib/**/*.json', 'sig/**/*.rbs', 'examples/**/*.rb'] + Dir['LICENSE*'] + ['README.md','OPERATIONS.md','RUNTIME.md']\n  s.require_paths = ['lib']\n  s.add_dependency 'net-http', '>= 0.4.1', '< 1.0'\n  s.add_dependency 'uri', '>= 0.13.3', '< 2.0'\n  s.add_dependency 'openssl', '>= 3.2', '< 5.0'\n  s.add_dependency 'timeout', '>= 0.4.1', '< 1.0'\n  s.add_dependency 'securerandom', '>= 0.3', '< 1.0'\nend\n",
             q(&package.name),
             q(&package.version)
         ),

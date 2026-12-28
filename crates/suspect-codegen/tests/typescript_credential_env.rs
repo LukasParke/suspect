@@ -432,6 +432,10 @@ fn installed(label: &str, planned: &HttpPlan, types: &str, script: &str) {
                 ]),
             &root,
         );
+        crate::install_examples(
+            &package,
+            &consumer.join("node_modules/@example/credential-client"),
+        );
         for executable in [node.as_os_str(), node24.as_os_str()] {
             checked(
                 Command::new(executable)

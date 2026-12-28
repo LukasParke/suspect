@@ -288,7 +288,7 @@ pub(super) fn package(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile> 
             super::incoming::emit(&plan.incoming_receipts),
         );
     }
-    files.insert("python/pyproject.toml".into(),format!("[build-system]\nrequires=[\"hatchling==1.29.0\"]\nbuild-backend=\"hatchling.build\"\n[project]\nname={}\nversion={}\nrequires-python=\">=3.11\"\ndependencies=[\"httpx>=0.28.1,<0.29\"]\nreadme=\"README.md\"\n[tool.hatch.build.targets.wheel]\npackages=[{}]\n",q(&package.name),q(&package.version),q(&format!("src/{}",package.import_name))));
+    files.insert("python/pyproject.toml".into(),format!("[build-system]\nrequires=[\"hatchling==1.29.0\"]\nbuild-backend=\"hatchling.build\"\n[project]\nname={}\nversion={}\nrequires-python=\">=3.11\"\ndependencies=[\"httpx>=0.28.1,<0.29\"]\nreadme=\"README.md\"\nclassifiers=[\"Private :: Do Not Upload\"]\n[tool.hatch.build.targets.wheel]\npackages=[{}]\nexclude=[\"http-manifest.json\",\"manifest.json\",\"examples.json\"]\n",q(&package.name),q(&package.version),q(&format!("src/{}",package.import_name))));
     files.insert(
         format!("{prefix}http-manifest.json"),
         http_manifest(plan, package),

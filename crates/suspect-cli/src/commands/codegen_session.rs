@@ -67,6 +67,8 @@ struct Configuration {
     credential_env: Option<suspect_codegen::credential_env::CredentialEnv>,
     #[serde(default)]
     sdk_defaults: Option<suspect_codegen::sdk_defaults::SdkDefaults>,
+    #[serde(default)]
+    publication: Option<suspect_codegen::publication::Publication>,
     owner: Option<String>,
     cache_entries: Option<usize>,
     cache_bytes: Option<usize>,
@@ -123,6 +125,7 @@ pub(super) fn read_config(
             compatibility_profiles: config.compatibility_profiles,
             credential_env: config.credential_env,
             sdk_defaults: config.sdk_defaults,
+            publication: config.publication,
         },
         ..Default::default()
     };
@@ -247,6 +250,9 @@ pub fn generate(args: SessionArgs) -> Result<i32> {
             }
             if let Some(defaults) = generation_options.sdk_defaults {
                 record["sdkDefaults"] = json!(defaults);
+            }
+            if let Some(about) = generation_options.publication {
+                record["publication"] = json!(about);
             }
             if args.preview {
                 record["artifacts"] = json!(

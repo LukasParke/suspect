@@ -1,5 +1,6 @@
 {
-  "dart/CHANGELOG.md": "391bab81f068627a1607e0f1ff05a6919e0a6a175ee28b9fb3e59966aae99285",
+  "dart/.pubignore": "29687cec3cf1aba765294f211fec366af4e5a0b9fa84dc5e06e5056394b4f176",
+  "dart/CHANGELOG.md": "308f872834884c0fbfe558979c0a84e0a0084106236caa5174e96319201c5703",
   "dart/README.md": "b00fffbae3e04a2101abb1ea20c3d7035fe23dbccd684afde5f83f97aeea0138",
   "dart/analysis_options.yaml": "d5333c6a25f420d9f5ac4b6320dede083470ae8deb3b66ecae7a89724be9e364",
   "dart/dartdoc_options.yaml": "f1d639aaae04ec1ef44de1e276614799aaddfc68804afc1abdcbbe493358b33e",
@@ -24,6 +25,6 @@
   "dart/lib/src/url.dart": "46dda5d07154147d75fe007a27309ac0a646d72428a27cac84362b299966edb8",
   "dart/lib/src/validation.dart": "3ad2cee0df49af78aa048997c304b32be2744800e5ac9115bab44b687cf17964",
   "dart/lib/src/wire.dart": "f9e3f73e57c273214f7f4a9829562b11edfed7e04afd4628dbade58643ef4214",
-  "dart/pubspec.yaml": "fb09fe4ee38c3e8678a122182b4d83430dd64b2d9786d12beba170a064dea6f5",
+  "dart/pubspec.yaml": "852acc0746ffa84ed5f8ec2131a66152d8c1b49d80fa519a937b4d563a29513e",
   "dart/sdk-manifest.json": "d39da442d005211e18aa1456c936af0d3787905bf55ea637ad2832c6a32c7c17"
 }

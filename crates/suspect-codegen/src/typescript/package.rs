@@ -106,16 +106,17 @@ fn emit_package(
         .into_iter()
         .map(|file| (file.path.clone(), file))
         .collect();
-    let mut packed_files: Vec<_> = files
-        .keys()
-        .map(|path| {
-            path.strip_prefix("typescript/")
-                .expect("codec plan artifacts share the TypeScript root")
-                .to_owned()
-        })
-        .chain(["dist", "source/index.ts", "README.md", "tsconfig.json"].map(str::to_owned))
-        .collect();
-    packed_files.sort();
+    // What an application loads or reads. The sources and the evidence about
+    // them stay in the repository, which the package names.
+    let mut packed_files = vec![
+        "dist/**/*.js",
+        "dist/**/*.d.ts",
+        "!dist/examples",
+        "README.md",
+    ];
+    if files.contains_key("typescript/http.md") {
+        packed_files.push("http.md");
+    }
     let mut exports = BTreeMap::from([
         (".", entry("source/index")),
         ("./models", entry("models")),
@@ -172,7 +173,7 @@ fn emit_package(
         "compilerOptions": {
             "target": "ES2022", "module": "NodeNext", "moduleResolution": "NodeNext",
             "strict": true, "exactOptionalPropertyTypes": true, "noUncheckedIndexedAccess": true,
-            "declaration": true, "declarationMap": true, "sourceMap": true,
+            "declaration": true,
             "rootDir": ".", "outDir": "dist", "noEmitOnError": true,
             "forceConsistentCasingInFileNames": true,
         },

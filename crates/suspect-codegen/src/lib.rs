@@ -21,6 +21,7 @@ mod declared_http;
 pub mod doc_split;
 pub mod generation_session;
 mod limits;
+pub mod publication;
 pub mod sdk_defaults;
 pub mod test_inputs;
 pub mod toolchain;
