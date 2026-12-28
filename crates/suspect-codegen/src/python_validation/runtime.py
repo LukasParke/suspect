@@ -9,10 +9,12 @@ from typing import Any, NoReturn, TYPE_CHECKING, cast
 if TYPE_CHECKING or __package__:
     from . import json_rows, json_runtime as _json
     from .validation_number import Exact, divisible
+    from .validation_quick import Checks, Undecided, ample
 else:
     import json_rows
     import json_runtime as _json
     from validation_number import Exact, divisible
+    from validation_quick import Checks, Undecided, ample
 
 class ValidationError(Exception):
     def __init__(self, kind: str, source: str, instance_path: str, message: str) -> None:
@@ -77,6 +79,10 @@ def _shipped() -> _Admitted:
         raise ValueError('unsupported program profile')
     return own
 
+@functools.lru_cache(maxsize=1)
+def _shipped_checks() -> Checks | None:
+    return Checks(_load()['nodes']) if ample({name: _int(limit) for name, limit in _load()['limits'].items()}) else None
+
 class ValidationSession:
     """One work/equality/numeric budget shared by every root and branch trial."""
     def __init__(self, program: dict[str, Any] | None = None) -> None:
@@ -88,6 +94,22 @@ class ValidationSession:
         self.equalities = self.limits['maxEqualitySteps']
         self.numeric = self.limits['maxEvaluationSteps']
         self.findings: list[ValidationError] = []
+        self.quick = _shipped_checks() if program is None else None
+    def decide(self, root_index: int, value: Any) -> bool | None:
+        """Whether the value matches, without a reason. None: only ``check`` can tell.
+        Only a match uses up budget, because ``check`` follows any other answer."""
+        if self.quick is None or type(root_index) is not int or root_index not in self.roots: return None
+        before = self.steps, self.equalities, self.numeric
+        findings, self.findings = self.findings, []
+        answer: bool | None = None
+        try:
+            answer = self.quick[root_index](value, self)
+        except (Undecided, ValidationError, RecursionError):
+            pass
+        finally:
+            self.findings = findings
+            if not answer: self.steps, self.equalities, self.numeric = before
+        return answer
     def failure(self, source: dict[str, Any], path: str, message: str) -> NoReturn:
         raise ValidationError('evaluation_failure', _loc(source), path, message)
     def spend(self, source: dict[str, Any], path: str, amount: int = 1) -> None:
@@ -108,6 +130,7 @@ class ValidationSession:
         if root_index not in self.roots:
             raise ValidationError('evaluation_failure', '', '', 'root was not selected')
         self.findings = []
+        if self.decide(root_index, value): return
         active: set[tuple[int, int]] = set()
         # Explicit driver stack: deeply nested schemas do not consume the
         # interpreter call stack or mutate its global recursion setting.

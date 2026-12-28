@@ -38,11 +38,11 @@
   "python/src/credential_python_sdk/_urls.py": "1fb10c5a5e37372d64601aa44af8fd8535d2660b4a33a110fb27cb1031db644c",
   "python/src/credential_python_sdk/_wire.py": "744f4fdda4f76b11e4ab691b67b21f6d0e644b901524424d8cfac97275212a97",
   "python/src/credential_python_sdk/codec-plan.json": "0e7361565dce3cf3c9f34420a74e434188e7f60063cc70121e9e807f5ed10899",
-  "python/src/credential_python_sdk/codec_runtime.py": "81910ecf9e97846029d9636774d321de90dc9aa729a0801fc4762a806b26e983",
+  "python/src/credential_python_sdk/codec_runtime.py": "e26ea998f0953477a2e0b0d341fa94a3a90b988ab0e57e94ebc5fa29855b46d0",
   "python/src/credential_python_sdk/examples.json": "dc753a044ebdea6d62060486e533ff0096643f187308be8f03c00647dd473305",
   "python/src/credential_python_sdk/http-manifest.json": "6dead3da1185948238cf6e100697e027e85a0d9a18c56a31fe457d18e6adf6cb",
   "python/src/credential_python_sdk/json_rows.py": "8dd5037c8826a871a5cdd0010bd3456b1787c5c97cb359fe8fead04533057008",
-  "python/src/credential_python_sdk/json_runtime.py": "6b19e6b4d1ed1bcf64d8afcda02479ee310abe990d4045a5d38cf42e944d9822",
+  "python/src/credential_python_sdk/json_runtime.py": "191f945bd9f992f846a568c2281086ae334f047c0b0eefac0cfb1f708f180e54",
   "python/src/credential_python_sdk/lazy_dataclass.py": "1f876c18a93dc7abde02da490cca9a547932a34af0c00af520822fb023b2a617",
   "python/src/credential_python_sdk/manifest.json": "aacf2e0ba779e7b301f2df7ca31546405ee5a0f6016c917d5bac157c87c2913d",
   "python/src/credential_python_sdk/model_codecs.py": "8672022596564274c4c32d84dd81c992ce9e733f5c4d6462d99a124851c952c5",
@@ -50,7 +50,8 @@
   "python/src/credential_python_sdk/operations.py": "c8f3dc0dc7bd83a84a468c58c88e8a028497bc489f7114ecaf009170d211a1a5",
   "python/src/credential_python_sdk/protocol-plan.json": "183667923019d3cf826e7c084e77cbcec50117fdd4c4597d6d1db28458f484e3",
   "python/src/credential_python_sdk/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-  "python/src/credential_python_sdk/validation.py": "16c44b4a8f50e22f0efe6bbee6b9f53eaed1f169ddc05ee69adb0adb578add99",
+  "python/src/credential_python_sdk/validation.py": "2d141f064db1b828598521cc652b3caac8028820120f38923331abfe298a509d",
   "python/src/credential_python_sdk/validation_number.py": "db3007fb47d2bd0be977f7b16fa5f39034a106b573398ff51be15a9a58576064",
-  "python/src/credential_python_sdk/validation_program.json": "5a4282370382c2f25a456b6a19d8edaf9e0c079292d3bcab20c3720aef5f3540"
+  "python/src/credential_python_sdk/validation_program.json": "5a4282370382c2f25a456b6a19d8edaf9e0c079292d3bcab20c3720aef5f3540",
+  "python/src/credential_python_sdk/validation_quick.py": "0788adeeec5479878e47be509d6565e1c858039c02927cb1affe8635a8ed1432"
 }

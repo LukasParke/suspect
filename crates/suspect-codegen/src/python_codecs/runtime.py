@@ -2,6 +2,7 @@
 from __future__ import annotations
 import functools
 import pathlib
+from collections.abc import Callable
 from typing import Any, Generic, TypeVar, cast, TYPE_CHECKING, NoReturn
 if TYPE_CHECKING or __package__:
     from . import json_rows, json_runtime as J, models as M, validation as V
@@ -22,6 +23,124 @@ class CodecError(Exception):
 def _plan() -> dict[str, Any]:
     return json_rows.read(pathlib.Path(__file__).with_name('codec-plan.json'))
 
+def _json_limits() -> J.JsonLimits:
+    return J.JsonLimits(**_plan()['json'])
+
+class _Unusual(Exception):
+    """This value needs the full conversion, to convert it or to say what is wrong."""
+
+_Reader = Callable[[Any, V.ValidationSession], Any]
+
+def _read_json(value: Any, session: V.ValidationSession) -> Any:
+    return value
+
+def _read_int(value: Any, session: V.ValidationSession) -> int:
+    if type(value) is not J.JsonNumber: raise _Unusual
+    return value.to_int(4096)
+
+def _reads(native: type) -> _Reader:
+    def read(value: Any, session: V.ValidationSession) -> Any:
+        if type(value) is not native: raise _Unusual
+        return value
+    return read
+
+_PRIMITIVES: dict[str, _Reader] = {
+    'str': _reads(str), 'bool': _reads(bool), 'int': _read_int, '_json.JsonNumber': _reads(J.JsonNumber),
+    'type(None)': _reads(type(None)), 'types.NoneType': _reads(type(None)),
+}
+
+class _Readers(dict[str, _Reader]):
+    """Converts a checked document that ``parse_json`` made, without paths or budgets.
+
+    Each model becomes a function when a value first needs it. The document
+    belongs to this call, so its parts move into the result without a copy. The
+    full conversion takes over from the start if a value isn't as expected.
+    """
+    def __missing__(self, name: str) -> _Reader:
+        descriptor = _plan()['models'][name]
+        return self.setdefault(name,self.type(descriptor['type']) if descriptor['kind'] == 'alias' else self.object(name,descriptor))
+
+    def type(self, ty: dict[str, Any]) -> _Reader:
+        kind = ty['kind']
+        if kind == 'json': return _read_json
+        if kind == 'primitive' and ty['name'] in _PRIMITIVES: return _PRIMITIVES[ty['name']]
+        if kind == 'named':
+            name = ty['name']
+            return lambda value,session: self[name](value,session)
+        if kind == 'literal': return self.literal(ty['values'])
+        if kind == 'union': return self.union(ty['alternatives'])
+        if kind in ('nullable','list','map'):
+            inner = self.type(ty['inner'])
+            if kind == 'nullable': return lambda value,session: None if value is None else inner(value,session)
+            if kind == 'list':
+                def read_list(value: Any, session: V.ValidationSession) -> Any:
+                    if type(value) is not list: raise _Unusual
+                    return [inner(item,session) for item in value]
+                return read_list
+            def read_map(value: Any, session: V.ValidationSession) -> Any:
+                if type(value) is not dict: raise _Unusual
+                return {key: inner(item,session) for key,item in value.items()}
+            return read_map
+        def unknown(value: Any, session: V.ValidationSession) -> Any: raise _Unusual
+        return unknown
+
+    def literal(self, values: list[Any]) -> _Reader:
+        # The type is part of the key, because True == 1.
+        known = {(type(value),value): value for value in values if type(value) in (str,bool,int,type(None))}
+        def read(value: Any, session: V.ValidationSession) -> Any:
+            if type(value) is J.JsonNumber: value = value.to_int(4096)
+            if type(value) not in (str,bool,int,type(None)): raise _Unusual
+            key = type(value),value
+            if key not in known: raise _Unusual
+            return known[key]
+        return read
+
+    def union(self, alternatives: list[dict[str, Any]]) -> _Reader:
+        branches = [(alternative['root'],self.type(alternative['type'])) for alternative in alternatives]
+        def read(value: Any, session: V.ValidationSession) -> Any:
+            for root,reader in branches:
+                answer = session.decide(root,value)
+                if answer is None: raise _Unusual
+                if answer: return reader(value,session)
+            raise _Unusual
+        return read
+
+    def object(self, name: str, descriptor: dict[str, Any]) -> _Reader:
+        cls = getattr(M,name)
+        types = {field['wire']: field for field in descriptor['fields']}
+        required = frozenset(field['wire'] for field in descriptor['fields'] if field['required'])
+        extra = None if descriptor['extras'] is None else self.type(descriptor['extras'])
+        fields: dict[str, tuple[str | None, _Reader]] = {}
+        def read(value: Any, session: V.ValidationSession) -> Any:
+            if type(value) is not dict or not value.keys() >= required: raise _Unusual
+            output: dict[str, Any] = {}
+            extras: dict[str, Any] = {}
+            for key,item in value.items():
+                field = fields.get(key)
+                if field is None:
+                    if key not in types:
+                        if extra is None: raise _Unusual
+                        extras[key] = extra(item,session)
+                        continue
+                    declared = types[key]
+                    field = fields[key] = (None if declared['fixed'] else declared['name'],self.type(declared['type']))
+                converted = field[1](item,session)
+                if field[0] is not None: output[field[0]] = converted
+            result = cls(**output)
+            if extras: result._extra_fields.update(extras)
+            return result
+        return read
+
+_readers = _Readers()
+
+def _decode_quickly(name: str, value: Any) -> Any:
+    # A small budget asks for the full conversion, which counts each step.
+    if _plan()['maxSteps'] < 1 << 20 or _plan()['maxDepth'] < 64: raise _Unusual
+    session = V.ValidationSession()
+    if not session.decide(_plan()['models'][name]['root'],value): raise _Unusual
+    try: return _readers[name](value,session)
+    except (J.JsonError,RecursionError): raise _Unusual from None
+
 class _Context:
     def __init__(self, name: str) -> None:
         self.plan = _plan()
@@ -30,7 +149,7 @@ class _Context:
         self.active: set[int] = set()
         self.location: dict[str, Any] = self.plan['models'][name]['source']
         self.source: str = self.location['document'] + '#' + self.location['pointer']
-        self.json_limits = J.JsonLimits(**self.plan['json'])
+        self.json_limits = _json_limits()
     def step(self, path: str, depth: int, count: int = 1) -> None:
         self.remaining -= count
         if self.remaining < 0 or depth > self.plan['maxDepth']:
@@ -144,7 +263,8 @@ class _Context:
         previous = self.source,self.location
         source = descriptor['source']; self.location = source; self.source = source['document'] + '#' + source['pointer']
         try:
-            if not encode: self.check(descriptor['root'],value)
+            # The outermost model's schema covers every value inside it.
+            if not encode and depth == 0: self.check(descriptor['root'],value)
             if descriptor['kind'] == 'alias': result = self.expression(descriptor['type'],value,path,depth + 1,encode)
             else:
                 cls = getattr(M,name)
@@ -175,7 +295,7 @@ class _Context:
                         result = cls(**output)
                         if descriptor['extras'] is not None: result._extra_fields.update(extra_values)
                 finally: self.active.remove(marker)
-            if encode: self.check(descriptor['root'],result)
+            if encode and depth == 0: self.check(descriptor['root'],result)
             return result
         finally: self.source,self.location = previous
 
@@ -186,11 +306,13 @@ class ModelCodec(Generic[T]):
     """A typed source-bound codec; every call starts fresh finite budgets."""
     def __init__(self,name: str) -> None: self._name = name
     def decode(self,text: str | bytes | bytearray | memoryview) -> T:
-        context = _Context(self._name)
-        return cast(T,context.model(self._name,J.parse_json(text,context.json_limits),'',0,False))
+        return self._decode(J.parse_json(text,_json_limits()))
     def decode_value(self,value: J.JsonValue) -> T:
         context = _Context(self._name)
-        return cast(T,context.model(self._name,context.clone_json(value),'',0,False))
+        return self._decode(context.clone_json(value))
+    def _decode(self,value: J.JsonValue) -> T:
+        try: return cast(T,_decode_quickly(self._name,value))
+        except _Unusual: return cast(T,_Context(self._name).model(self._name,value,'',0,False))
     def encode(self,value: T) -> str:
         context = _Context(self._name)
         return J.stringify_json(context.model(self._name,value,'',0,True),context.json_limits)

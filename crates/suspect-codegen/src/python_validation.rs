@@ -60,6 +60,10 @@ pub fn emit(program: &OwnedProgram) -> Result<Vec<OutFile>, ValidationEmissionEr
             content: include_str!("python_validation/number.py").into(),
         },
         OutFile {
+            path: "python/validation_quick.py".into(),
+            content: include_str!("python_validation/quick.py").into(),
+        },
+        OutFile {
             path: "python/validation_program.json".into(),
             content: rows::write(
                 &serde_json::to_value(program).expect("checked program JSON"),

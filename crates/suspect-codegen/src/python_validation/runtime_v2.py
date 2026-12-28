@@ -80,6 +80,7 @@ class ValidationSession(_v1.ValidationSession):
             self.equalities = limits['maxEqualitySteps']
             self.numeric = limits['maxEvaluationSteps']
             self.findings: list[ValidationError] = []
+            self.quick = _v1._shipped_checks() if program is None else None
         self._numbers: dict[str, Exact] = {}
 
     def merge(self, into: _Annotations, other: _Annotations, source: dict[str, Any], path: str) -> None:
@@ -109,6 +110,8 @@ class ValidationSession(_v1.ValidationSession):
         if type(root_index) is not int or root_index not in self.roots:
             raise ValidationError('evaluation_failure', '', '', 'root was not selected')
         self.findings = []
+        if self.decide(root_index, value):
+            return
         active: set[tuple[int, int]] = set()
         stack: list[_Frame] = []
 

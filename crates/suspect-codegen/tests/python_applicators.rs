@@ -261,7 +261,7 @@ fn v2_emission_is_additive_and_v1_program_bytes_are_identical() {
     );
     let legacy_files = python_validation::emit(&legacy).unwrap();
     assert_eq!(legacy_files, python_validation::emit(&modern).unwrap());
-    assert_eq!(legacy_files.len(), 4);
+    assert_eq!(legacy_files.len(), 5);
     let (_, _, modern) = compile(
         &root,
         "scoped",
@@ -350,9 +350,11 @@ from typing import Any, Callable, TYPE_CHECKING
 if TYPE_CHECKING or __package__:
     from .json_runtime import JsonNumber, parse_json
     from .validation import ValidationSession, ValidationError, ProgramError
+    from .validation_quick import Checks
 else:
     from json_runtime import JsonNumber, parse_json
     from validation import ValidationSession, ValidationError, ProgramError
+    from validation_quick import Checks
 
 data = json.loads(Path('vectors.json').read_text(), parse_int=JsonNumber, parse_float=JsonNumber)
 cases = data['cases']
@@ -368,6 +370,18 @@ for case in cases:
         assert error.instance_path == case['instancePath'], (case['id'], error.instance_path, case['instancePath'])
     else:
         assert case['expected'] == 'Valid', (case['id'], 'unexpected valid')
+
+# The quick check may give no answer, but never another one than the full engine.
+answers = {True: 0, False: 0, None: 0}
+for case in cases:
+    session = ValidationSession(case['program'])
+    session.quick = Checks(session.nodes)
+    before = session.steps
+    answer = session.decide(case['root'].to_int(), parse_json(case['instance']))
+    answers[answer] += 1
+    assert answer is None or case['expected'] != ('Invalid' if answer else 'Valid'), (case['id'], case['expected'], answer)
+    assert not session.findings and (answer or session.steps == before), case['id']
+assert answers[True] >= 5 and answers[False] >= 10, answers
 
 def example(name: str) -> dict[str, Any]:
     return copy.deepcopy(next(case['program'] for case in cases if case['id'] == name))

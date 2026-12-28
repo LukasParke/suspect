@@ -69,6 +69,7 @@ class ValidationSession(_v2.ValidationSession):
         self.scoped = True
         self._numbers: dict[str, Exact] = {}
         self.findings: list[ValidationError] = []
+        self.quick = _v1._shipped_checks() if program is None else None
 
     def check(self, root_index: int, value: Any) -> None:
         if self.resources is None:
@@ -76,6 +77,8 @@ class ValidationSession(_v2.ValidationSession):
         if type(root_index) is not int or root_index not in self.roots:
             raise ValidationError('evaluation_failure', '', '', 'root was not selected')
         self.findings = []
+        if self.decide(root_index, value):
+            return
         self._scope = ()
         active: set[tuple[int, int, tuple[int, ...]]] = set()
         stack: list[_Frame] = []

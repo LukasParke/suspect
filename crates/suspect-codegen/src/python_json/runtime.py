@@ -15,6 +15,7 @@ are separate layers. Standard library only, Python 3.11 syntax profile.
 
 from __future__ import annotations
 
+import json
 import re
 
 __all__ = [
@@ -44,6 +45,10 @@ _DIGITS = frozenset("0123456789")
 _WHITESPACE = frozenset(" \t\n\r")
 _RAW_CONTROL = re.compile(r"[\x00-\x1f]")
 _STRING_DELIMITER = re.compile(r'["\\]')
+_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
+_SURROGATE_ESCAPE = re.compile(r"\\u[dD][89a-fA-F]")
+# Any interpreter setting converts an integer this short.
+_SHORT_INTEGER = 300
 _ESCAPE_TO_CHAR = {'"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f",
                    "n": "\n", "r": "\r", "t": "\t"}
 _CHAR_TO_ESCAPE = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\f": "\\f",
@@ -224,6 +229,10 @@ def _scan_number(text: str, start: int, spend: Callable[[int], None] | None = No
     return at, negative, digits, exponent
 
 
+def _trailing_zeros(digits: str) -> int:
+    return len(digits) - len(digits.rstrip("0"))
+
+
 class JsonNumber:
     """Immutable, validated exact JSON number token preserving its source
     spelling; no float/Decimal path. ``is_integer`` is symbolic (no
@@ -234,13 +243,20 @@ class JsonNumber:
     def __init__(self, token: str) -> None:
         if type(token) is not str:
             raise TypeError("number token must be str")
-        end, negative, digits, exponent = _scan_number(token, 0)
-        if end != len(token):
+        if _NUMBER.fullmatch(token) is None:
+            end = _scan_number(token, 0)[0]
             raise JsonError(SYNTAX, "trailing characters after JSON number token", end)
         self._token = token
-        self._negative = negative
-        self._digits = digits
-        self._exponent = exponent
+        self._digits: str | None = None
+
+    def _parts(self) -> tuple[bool, str, int]:
+        """Sign, digits and exponent. Few numbers need them, so they are read on demand."""
+        digits = self._digits
+        if digits is None:
+            _, self._negative, digits, self._exponent = _scan_number(self._token, 0)
+            # Last, so that another thread never sees digits without the rest.
+            self._digits = digits
+        return self._negative, digits, self._exponent
 
     @classmethod
     def parse(cls, token: str) -> "JsonNumber":
@@ -252,26 +268,18 @@ class JsonNumber:
         """The exact source spelling of this number."""
         return self._token
 
-    def _trailing_zeros(self) -> int:
-        count = 0
-        for char in reversed(self._digits):
-            if char != "0":
-                break
-            count += 1
-        return count
-
     def is_integer(self) -> bool:
         """True when the exact value is integral; works on ``1e999999999``
         and ``0.0`` alike without materializing either value."""
-        if self._digits == "0":
+        if self._token.isdigit():
             return True
-        exponent = self._exponent
-        if exponent >= 0:
+        _, digits, exponent = self._parts()
+        if digits == "0" or exponent >= 0:
             return True
         needed = -exponent
-        if needed > len(self._digits):
+        if needed > len(digits):
             return False
-        return self._trailing_zeros() >= needed
+        return _trailing_zeros(digits) >= needed
 
     def to_int(self, max_digits: int = 4096) -> int:
         """Bounded exact integer conversion; never calls str(float). Raises
@@ -280,12 +288,14 @@ class JsonNumber:
         ``_scan_number`` always dominates every budget comparison)."""
         if type(max_digits) is not int or not 1 <= max_digits <= 10**9:
             raise ValueError("max_digits must be an int between 1 and 10**9")
-        digits = self._digits
+        token = self._token
+        if len(token) <= _SHORT_INTEGER and len(token) <= max_digits and token.isdigit():
+            return int(token)
+        negative, digits, exponent = self._parts()
         if digits == "0":
             return 0
-        exponent = self._exponent
         if exponent < 0:
-            if self._trailing_zeros() >= -exponent:
+            if _trailing_zeros(digits) >= -exponent:
                 digits = digits[: len(digits) + exponent]
                 exponent = 0
             else:
@@ -294,7 +304,7 @@ class JsonNumber:
         if total > max_digits:
             raise JsonError(RESOURCE_LIMIT, "exact integer conversion exceeds max_digits")
         rendered = _digits_to_int(digits + "0" * exponent, 0, total)
-        return -rendered if self._negative else rendered
+        return -rendered if negative else rendered
 
     def __eq__(self, other: object) -> bool:
         if type(other) is JsonNumber:
@@ -550,6 +560,53 @@ class _Parser:
         return value, at + 4
 
 
+class _Unusual(Exception):
+    """The input needs the strict parser, to accept it or to say what is wrong."""
+
+
+def _unusual(text: object) -> NoReturn:
+    raise _Unusual
+
+
+def _unique(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
+    values = dict(pairs)
+    if len(values) != len(pairs):
+        raise _Unusual
+    return values
+
+
+# The parser of the standard library, with exact numbers and without its
+# extensions: duplicate keys, NaN and Infinity.
+_standard = json.JSONDecoder(
+    object_pairs_hook=_unique, parse_int=JsonNumber, parse_float=JsonNumber, parse_constant=_unusual
+)
+
+
+def _parse_quickly(text: str, limits: JsonLimits, work: int) -> JsonValue:
+    """Parse a document that is well inside its limits. Otherwise raise ``_Unusual``."""
+    # The strict parser charges less than four units for each character.
+    if work < 4 * len(text) + 4 or _SURROGATE_ESCAPE.search(text) is not None:
+        raise _Unusual
+    try:
+        value: JsonValue = _standard.decode(text)
+    except (ValueError, RecursionError):
+        raise _Unusual from None
+    # The containers at each depth, down to the deepest.
+    level: list[JsonValue] = [value] if type(value) is dict or type(value) is list else []
+    depth = 0
+    while level:
+        depth += 1
+        if depth > limits.max_depth:
+            raise _Unusual
+        level = [
+            item
+            for parent in level
+            for item in (parent.values() if type(parent) is dict else cast(list[JsonValue], parent))
+            if type(item) is dict or type(item) is list
+        ]
+    return value
+
+
 class _Writer:
     """Deterministic exact writer. Accepted types are exact: ``bool`` before
     ``int``, ``int``, ``str``, ``JsonNumber``, ``list``, ``dict`` with exact
@@ -764,8 +821,16 @@ def parse_json(text_or_bytes: str | bytes | bytearray | memoryview, limits: Json
         if len(text) > limits.max_input_bytes:
             raise JsonError(RESOURCE_LIMIT, "JSON input exceeds its byte limit")
         remaining = limits.max_work
+        try:
+            size = len(text.encode("utf-8", "strict"))
+        except UnicodeEncodeError:
+            size = limits.max_input_bytes + 1
+        # The loop finds the place of a problem. Without one it has no work to do.
+        plain = size <= limits.max_input_bytes and len(text) <= remaining
+        if plain:
+            remaining -= len(text)
         size = 0
-        for index, char in enumerate(text):
+        for index, char in enumerate("" if plain else text):
             remaining -= 1
             if remaining < 0:
                 raise JsonError(RESOURCE_LIMIT, "JSON input scanning exceeds its work limit", index)
@@ -777,6 +842,10 @@ def parse_json(text_or_bytes: str | bytes | bytearray | memoryview, limits: Json
                 raise JsonError(RESOURCE_LIMIT, "JSON input exceeds its byte limit", index)
     else:
         raise TypeError("parse_json accepts str or bytes-like input")
+    try:
+        return _parse_quickly(text, limits, remaining)
+    except _Unusual:
+        pass
     parser = _Parser(text, limits)
     parser._work = remaining
     try:
