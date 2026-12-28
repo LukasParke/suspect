@@ -84,6 +84,40 @@ fn the_readme_shows_the_option_and_inputs_lose_the_headers() {
     assert!(!file("typescript/operations.ts").contains("The X-Client-Id header\n"));
 }
 
+/// A package can have hundreds of operations. Importing it must not build them.
+#[test]
+fn importing_the_package_builds_no_operation() {
+    let files = generate(Backend::TypescriptHttp, "@fixtures/things", None);
+    for (path, built, waiting) in [
+        (
+            "typescript/http/protocol-data.ts",
+            "export const ",
+            " = /* @__PURE__ */ once((): ProtocolOperation => {",
+        ),
+        (
+            "typescript/operations.ts",
+            "Descriptor = ",
+            "Descriptor = /* @__PURE__ */ once(() => ({ operationId:",
+        ),
+        ("typescript/validation-program.ts", "const node", " = '{"),
+        (
+            "typescript/model-codecs.ts",
+            "const __suspectExpression",
+            " = '{",
+        ),
+    ] {
+        let content = &files.iter().find(|file| file.path == path).unwrap().content;
+        let lines: Vec<_> = content
+            .lines()
+            .filter(|line| !line.starts_with("import") && line.contains(built))
+            .collect();
+        assert!(!lines.is_empty(), "{path} has no {built}");
+        for line in lines {
+            assert!(line.contains(waiting), "{path}: {line}");
+        }
+    }
+}
+
 #[test]
 fn a_parameter_the_client_cannot_hold_stops_the_generation() {
     let error = |parameters| {

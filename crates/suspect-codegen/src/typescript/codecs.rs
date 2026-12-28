@@ -279,7 +279,7 @@ pub fn plan_codecs_with_views(
     let create = private_name("__suspectCreateCodec", &mut reserved);
     let lazy = private_name("__suspectCreateLazyCodec", &mut reserved);
     let model_types = private_name("__SuspectModels", &mut reserved);
-    let conversion_type = private_name("__SuspectConversionProgram", &mut reserved);
+    let read = private_name("__suspectReadSymbols", &mut reserved);
     let mut aliases: BTreeMap<(&'static str, usize), String> = BTreeMap::new();
     for (file, _) in &view_programs.programs {
         for (index, _) in program.roots.iter().enumerate() {
@@ -331,9 +331,19 @@ pub fn plan_codecs_with_views(
             "encode":"revalidate-current-wire-value",
         }))
     }).collect();
-    let expression_declarations = expressions.iter().enumerate().map(|(index, expression)| format!("const __suspectExpression{index}: NonNullable<{conversion_type}['symbols'][number]> = {};",script_json(expression))).collect::<Vec<_>>().join("\n");
+    let expression_declarations = expressions
+        .iter()
+        .enumerate()
+        .map(|(index, expression)| {
+            format!(
+                "const __suspectExpression{index} = {};",
+                super::text_literal(&expression.to_string())
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     let mut module = format!(
-        "// Generated model conversions and checked schema program share one Contract.\nimport {{ createCodec as {create}, createLazyCodec as {lazy}, type ConversionProgram as {conversion_type}, type ModelCodec as Codec }} from './codecs.js';\nimport type * as {model_types} from './models.js';\n{validator_imports}\nexport type {{ ModelCodec as Codec }} from './codecs.js';\nexport {{ ModelCodecError }} from './codecs.js';\nexport type {{ JsonLimits }} from './json.js';\nexport type {{ ValidationSource, ValidationFinding }} from './validation.js';\n\n{expression_declarations}\n\n"
+        "// Generated model conversions and checked schema program share one Contract.\nimport {{ createCodec as {create}, createLazyCodec as {lazy}, readSymbols as {read}, type ModelCodec as Codec }} from './codecs.js';\nimport type * as {model_types} from './models.js';\n{validator_imports}\nexport type {{ ModelCodec as Codec }} from './codecs.js';\nexport {{ ModelCodecError }} from './codecs.js';\nexport type {{ JsonLimits }} from './json.js';\nexport type {{ ValidationSource, ValidationFinding }} from './validation.js';\n\n{expression_declarations}\n\n"
     );
     let resource_scopes = program
         .resource_context
@@ -377,7 +387,7 @@ pub fn plan_codecs_with_views(
             .collect::<Vec<_>>()
             .join(",");
         module.push_str(&super::declaration_comment(&symbol.description, &super::source_text(&symbol.source), &format!("Validated encode/decode for {}. Model view: {:?}. HTTP transport is outside this codec module.", symbol.name, symbol.view)));
-        module.push_str(&format!("export const {}: Codec<{model_types}.{}> = /* @__PURE__ */ {lazy}(() => {create}({}, {index}, {{symbols:Object.assign([],{{{table}}}),maxDepth:{},maxSteps:{},maxIntegerDigits:{}{resource_scopes}}}, {validator}));\n\n", names[&symbol.name], symbol.name, script_json(&source(&symbol.source)),config.max_conversion_depth,config.max_conversion_steps,config.max_integer_digits));
+        module.push_str(&format!("export const {}: Codec<{model_types}.{}> = /* @__PURE__ */ {lazy}(() => {create}({}, {index}, {{symbols:{read}({{{table}}}),maxDepth:{},maxSteps:{},maxIntegerDigits:{}{resource_scopes}}}, {validator}));\n\n", names[&symbol.name], symbol.name, script_json(&source(&symbol.source)),config.max_conversion_depth,config.max_conversion_steps,config.max_integer_digits));
     }
     let mut files = BTreeMap::new();
     for mut file in models

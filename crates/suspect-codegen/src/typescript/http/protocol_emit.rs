@@ -103,10 +103,12 @@ fn q(value: &str) -> String {
 }
 /// The wire descriptor of each operation, as a module of its own. Descriptors
 /// repeat the same parameters, servers and error bodies, so every repeated part
-/// is one constant. The type of the whole is asserted, not inferred: inferring the
-/// literal types of a few hundred descriptors makes the compiler slow for every
-/// user of the package. All of them are plain literals, which lets a bundler drop
-/// the parts that the imported operations don't use.
+/// is one constant: beside the operations when several use it, inside the
+/// operation when only that one does. An operation is built on its first call,
+/// so importing the package costs little however many operations it has, and a
+/// bundler drops the operations that aren't imported. The type of the whole is
+/// asserted, not inferred: inferring the literal types of a few hundred
+/// descriptors makes the compiler slow for every user of the package.
 pub(super) fn wires(ops: &[PlannedOperation]) -> String {
     let descriptors: Value = ops
         .iter()
@@ -115,23 +117,68 @@ pub(super) fn wires(ops: &[PlannedOperation]) -> String {
         .into();
     let (key, shared, descriptors) = crate::shared_json::parts(&descriptors);
     let literal = |value: &Value| literal_with(value, Some(&key));
+    let descriptors = descriptors.as_array().map_or(&[][..], Vec::as_slice);
+    let used: Vec<BTreeSet<usize>> = descriptors
+        .iter()
+        .map(|descriptor| {
+            let mut used = BTreeSet::new();
+            shared_uses(descriptor, &key, &shared, &mut used);
+            used
+        })
+        .collect();
+    let mut users = vec![0_usize; shared.len()];
+    for part in used.iter().flatten() {
+        users[*part] += 1;
+    }
     let mut code = String::from(
-        "// Generated from the verified HTTP protocol plan.\nimport { JsonNumber } from '../json.js';\nimport type { ProtocolOperation } from './types.js';\n",
+        "// Generated from the verified HTTP protocol plan.\nimport { JsonNumber } from '../json.js';\nimport { once } from './common.js';\nimport type { ProtocolOperation } from './types.js';\n",
     );
     for (index, part) in shared.iter().enumerate() {
-        writeln!(code, "const ${index} = {};", literal(part)).unwrap();
+        if users[index] > 1 {
+            writeln!(code, "const ${index} = {};", literal(part)).unwrap();
+        }
     }
-    for (op, descriptor) in ops.iter().zip(descriptors.as_array().into_iter().flatten()) {
+    for ((op, descriptor), used) in ops.iter().zip(descriptors).zip(&used) {
         writeln!(
             code,
-            "/** Wire descriptor of `{}`. */\nexport const {} = {} as unknown as ProtocolOperation;",
-            op.function_name,
-            op.function_name,
+            "/** Wire descriptor of `{}`. */\nexport const {} = /* @__PURE__ */ once((): ProtocolOperation => {{",
+            op.function_name, op.function_name
+        )
+        .unwrap();
+        for index in used.iter().filter(|index| users[**index] == 1) {
+            writeln!(code, "    const ${index} = {};", literal(&shared[*index])).unwrap();
+        }
+        writeln!(
+            code,
+            "    return {} as unknown as ProtocolOperation;\n}});",
             literal(descriptor)
         )
         .unwrap();
     }
     code
+}
+/// Every shared part that `value` refers to, directly or through another part.
+fn shared_uses(value: &Value, key: &str, shared: &[Value], used: &mut BTreeSet<usize>) {
+    match value {
+        Value::Object(values) => {
+            if let Some(place) = values.get(key) {
+                let place = place.as_u64().expect("a shared part has an index") as usize;
+                if used.insert(place) {
+                    shared_uses(&shared[place], key, shared, used);
+                }
+            } else {
+                for value in values.values() {
+                    shared_uses(value, key, shared, used);
+                }
+            }
+        }
+        Value::Array(values) => {
+            for value in values {
+                shared_uses(value, key, shared, used);
+            }
+        }
+        _ => {}
+    }
 }
 pub(super) fn schema_key(schema: &SchemaId) -> String {
     serde_json::to_string(&[schema.document().as_str(), schema.pointer()]).unwrap()
@@ -618,7 +665,7 @@ pub(super) fn emit(
     client_parameters: &[crate::http_protocol::ClientParameterPlan],
 ) -> String {
     let mut code = String::from(
-        "// Generated from the verified HTTP protocol and native model plans.\nimport type * as Models from './models.js';\nimport * as Codecs from './model-codecs.js';\nimport * as Wires from './http/protocol-data.js';\nimport { JsonNumber } from './json.js';\nimport { executeOperation, createRuntimeClient, isDeclaredApiError, freezeMetadata, type ClientOptions as RuntimeClientOptions, type CallOptions, type Credential, type BasicCredential, type AuthorizationCredential, type ApiResponse, type DeclaredApiError, type MediaBody, type Part, type LinkMetadata } from './runtime.js';\nexport { isApiError, isSdkError } from './runtime.js';\nexport type { ClientOptions as RuntimeClientOptions, CallOptions, CredentialContext, CredentialProvider, Credential, BasicCredential, AuthorizationCredential, ApiResponse, DeclaredApiError, ReadonlyResponseData, ReadonlyBytes, SdkError, SdkFailureKind, Fetch, MediaBody, Part, BinaryPart, LinkMetadata } from './runtime.js';\n/** One actual HTTP status class; response selection excludes more-specific declarations. */\ntype StatusClass<C extends 1 | 2 | 3 | 4 | 5> = `${C}${Digit}${Digit}` extends `${infer S extends number}` ? S : never;\n/** A decimal status digit. */\ntype Digit = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;\n\n",
+        "// Generated from the verified HTTP protocol and native model plans.\nimport type * as Models from './models.js';\nimport * as Codecs from './model-codecs.js';\nimport * as Wires from './http/protocol-data.js';\nimport { JsonNumber } from './json.js';\nimport { executeOperation, createRuntimeClient, isDeclaredApiError, freezeMetadata, once, type ClientOptions as RuntimeClientOptions, type CallOptions, type Credential, type BasicCredential, type AuthorizationCredential, type ApiResponse, type DeclaredApiError, type MediaBody, type Part, type LinkMetadata } from './runtime.js';\nexport { isApiError, isSdkError } from './runtime.js';\nexport type { ClientOptions as RuntimeClientOptions, CallOptions, CredentialContext, CredentialProvider, Credential, BasicCredential, AuthorizationCredential, ApiResponse, DeclaredApiError, ReadonlyResponseData, ReadonlyBytes, SdkError, SdkFailureKind, Fetch, MediaBody, Part, BinaryPart, LinkMetadata } from './runtime.js';\n/** One actual HTTP status class; response selection excludes more-specific declarations. */\ntype StatusClass<C extends 1 | 2 | 3 | 4 | 5> = `${C}${Digit}${Digit}` extends `${infer S extends number}` ? S : never;\n/** A decimal status digit. */\ntype Digit = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;\n\n",
     );
     if !streams.is_empty() {
         // The typed events decode reads framed envelopes leniently and brands
@@ -779,17 +826,14 @@ pub(super) fn emit(
             .map(|(id, name)| (id.clone(), name.clone()))
             .collect();
         let extras = object_extras(wire);
-        writeln!(code,"const {}Descriptor = {{ operationId: {}, source: {}Source, wire: Wires.{}, limits: {}, inputMembers: {}, parameterMembers: {}, requestCodecs: {{{}}}, responseCodecs: {{{}}}, objectExtras: {}, taggedBody: {}, retries: {}, attribution }} as const;",op.function_name,q(&op.operation_id),op.function_name,op.function_name,literal(&limits),serde_json::to_string(&inputs).unwrap(),serde_json::to_string(&names).unwrap(),binding(&request),binding(&response),serde_json::to_string(&extras).unwrap(),wire.body().is_some_and(tagged_body),retries).unwrap();
+        writeln!(code,"const {}Descriptor = /* @__PURE__ */ once(() => ({{ operationId: {}, source: {}Source, wire: Wires.{}(), limits: {}, inputMembers: {}, parameterMembers: {}, requestCodecs: {{{}}}, responseCodecs: {{{}}}, objectExtras: {}, taggedBody: {}, retries: {}, attribution }} as const));",op.function_name,q(&op.operation_id),op.function_name,op.function_name,literal(&limits),serde_json::to_string(&inputs).unwrap(),serde_json::to_string(&names).unwrap(),binding(&request),binding(&response),serde_json::to_string(&extras).unwrap(),wire.body().is_some_and(tagged_body),retries).unwrap();
         if let Some(stream) = streams
             .iter()
             .find(|stream| stream.function_name == op.function_name)
         {
             // The typed events descriptor re-emits the full descriptor as one
-            // plain literal whose every value is a literal, an identifier or a
-            // namespace codec read: no spreads and no member reads, which
-            // bundlers cannot prove side-effect free (a getter could hide
-            // behind `descriptor.responseCodecs`). A pure-annotated call is
-            // therefore not enough — the clone is only sheddable as a literal.
+            // plain literal inside a pure-annotated call. Nothing in it runs
+            // before the first typed events call, and a bundler sheds it whole.
             // The replaced stream item codec is omitted from the re-emitted
             // table (not overridden), so the literal carries no duplicate key.
             let lenient_response = response
@@ -805,9 +849,9 @@ pub(super) fn emit(
                 "[{}]: {{ decode: (text: string) => text, encode: (value: unknown) => stringifyJson(value) }}",
                 q(&stream.item_codec_key)
             ));
-            writeln!(code,"{}const {}EventsDescriptor = {{ operationId: {}, source: {}Source, wire: Wires.{}, limits: {}, inputMembers: {}, parameterMembers: {}, requestCodecs: {{{}}}, responseCodecs: {{{}}}, objectExtras: {}, taggedBody: {}, retries: {}, attribution }} as const;",crate::typescript::declaration_comment(&format!("The {} descriptor with its stream item codec replaced by a lenient frame reader: the existing stream item iteration, limits and cancellation are unchanged while the framed envelope arrives as raw text, so the typed decode below owns per-kind validation and undeclared event kinds stay representable. Every other codec and wire policy is identical. The clone re-emits the full descriptor as one plain literal, so a bundler sheds it — without retaining this operation's Source/Wire data — when the consumer references no typed events iterator.",op.function_name),&src(&op.source),"The direct operation function and its untyped stream iterator are unchanged."),op.function_name,q(&op.operation_id),op.function_name,op.function_name,literal(&limits),serde_json::to_string(&inputs).unwrap(),serde_json::to_string(&names).unwrap(),binding(&request),response_codecs,serde_json::to_string(&extras).unwrap(),wire.body().is_some_and(tagged_body),retries).unwrap();
+            writeln!(code,"{}const {}EventsDescriptor = /* @__PURE__ */ once(() => ({{ operationId: {}, source: {}Source, wire: Wires.{}(), limits: {}, inputMembers: {}, parameterMembers: {}, requestCodecs: {{{}}}, responseCodecs: {{{}}}, objectExtras: {}, taggedBody: {}, retries: {}, attribution }} as const));",crate::typescript::declaration_comment(&format!("The {} descriptor with its stream item codec replaced by a lenient frame reader: the existing stream item iteration, limits and cancellation are unchanged while the framed envelope arrives as raw text, so the typed decode below owns per-kind validation and undeclared event kinds stay representable. Every other codec and wire policy is identical. The clone is built on its first use, so a bundler sheds it — without retaining this operation's Source/Wire data — when the consumer references no typed events iterator.",op.function_name),&src(&op.source),"The direct operation function and its untyped stream iterator are unchanged."),op.function_name,q(&op.operation_id),op.function_name,op.function_name,literal(&limits),serde_json::to_string(&inputs).unwrap(),serde_json::to_string(&names).unwrap(),binding(&request),response_codecs,serde_json::to_string(&extras).unwrap(),wire.body().is_some_and(tagged_body),retries).unwrap();
         }
-        writeln!(code,"/** Source description: {}\n * @param client Explicit credentials, transport, server choice and limits.\n * @param input Native operation input; omit when every member is optional.\n * @param call Per-call cancellation and server/security selection.\n * @returns The declared success union; streams expose native AsyncIterable items.\n * @throws A branded declared API error or source-linked SDK failure.\n * @remarks OpenAPI source: {}\n */\nexport function {}(client: ClientOptions{}, input: {input}{}, call?: CallOptions): Promise<{}> {{ return executeOperation({}Descriptor, input, client, call); }}\n/** Tests a branded error for this exact operation.\n * @param error Unknown caught value.\n * @returns Whether the value is a declared error of this operation.\n */\nexport function {}(error: unknown): error is {} {{ return isDeclaredApiError(error, {}Source); }}\n",crate::typescript::escape_prose(&op.description),crate::typescript::escape_prose(&src(&op.source)),op.function_name,if requirements.is_empty() && op.input_optional() {" = {}"} else {""},if op.input_optional() {" = {}"} else {""},op.success_type,op.function_name,op.error_guard,op.error_type,op.function_name).unwrap();
+        writeln!(code,"/** Source description: {}\n * @param client Explicit credentials, transport, server choice and limits.\n * @param input Native operation input; omit when every member is optional.\n * @param call Per-call cancellation and server/security selection.\n * @returns The declared success union; streams expose native AsyncIterable items.\n * @throws A branded declared API error or source-linked SDK failure.\n * @remarks OpenAPI source: {}\n */\nexport function {}(client: ClientOptions{}, input: {input}{}, call?: CallOptions): Promise<{}> {{ return executeOperation({}Descriptor(), input, client, call); }}\n/** Tests a branded error for this exact operation.\n * @param error Unknown caught value.\n * @returns Whether the value is a declared error of this operation.\n */\nexport function {}(error: unknown): error is {} {{ return isDeclaredApiError(error, {}Source); }}\n",crate::typescript::escape_prose(&op.description),crate::typescript::escape_prose(&src(&op.source)),op.function_name,if requirements.is_empty() && op.input_optional() {" = {}"} else {""},if op.input_optional() {" = {}"} else {""},op.success_type,op.function_name,op.error_guard,op.error_type,op.function_name).unwrap();
     }
     if !pagination.is_empty() {
         code.push_str("/** Compiled pagination: each descriptor records the source-selected pattern, the exact request members and response pointers, and the generic walker applies the documented stop rules. The first page of every walk is the direct call's result (supplying the descriptor's documented fallback page size when the caller omitted the limit control) and later pages rebuild only the pagination controls, keeping the limit the walk last used. */\n");
@@ -858,7 +902,7 @@ pub(super) fn emit(
         code.push_str("/** Compiled typed stream events: each descriptor clone keeps the exact wire and transport policy while the stream item codec reads framed envelopes leniently, and the typed generator applies the compiled per-kind decode, sentinel and completion semantics. The direct operation function and its untyped stream iterator are unchanged. */\n");
         code.push_str(&super::stream_emit::emit(streams));
     }
-    writeln!(code,"/** Source-backed metadata for server choices, credentials, responses and links. */\nexport const operationMetadata = /* @__PURE__ */ freezeMetadata({{ {} }});",ops.iter().map(|op|format!("{}: Wires.{}",q(&op.function_name),op.function_name)).collect::<Vec<_>>().join(",")).unwrap();
+    writeln!(code,"/** Source-backed metadata for server choices, credentials, responses and links. */\nexport const operationMetadata = /* @__PURE__ */ Object.freeze({{ {} }});",ops.iter().map(|op|format!("get {}() {{ return freezeMetadata(Wires.{}()); }}",q(&op.function_name),op.function_name)).collect::<Vec<_>>().join(",")).unwrap();
     if let Some(policy) = credential_env {
         let bindings = policy
             .bindings()

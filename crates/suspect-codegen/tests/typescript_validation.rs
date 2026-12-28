@@ -182,8 +182,7 @@ fn emission_is_lossless_and_rejects_unsafe_or_inconsistent_metadata() {
         .find(|f| f.path.ends_with("validation-program.ts"))
         .unwrap()
         .content;
-    assert!(code.contains("parseJson(\"9007199254740993\""));
-    assert!(code.contains("parseJson(\"1e-400\""));
+    assert!(code.contains(r#""values":["9007199254740993","1e-400","#));
     assert!(!code.contains("\"values\":[9007199254740993"));
     let mut malformed = program.clone();
     malformed.limits.max_evaluation_steps = usize::MAX;
@@ -657,4 +656,42 @@ fn tracked_openrouter_index_and_messages_run_in_native_typescript() {
         cases.push(result);
     }
     native(&[compiled.program()], &json!(cases), "");
+}
+
+/// Nodes are JSON text in a quoted constant, so what the source spells with
+/// quotes, backslashes or line separators must arrive unchanged.
+#[ignore = "requires npm/tsc and node on the test host"]
+#[test]
+fn hostile_names_and_values_survive_the_text_of_a_node() {
+    let hostile = "it's \\ \"quoted\" ${x} `y` \u{2028}\u{2029}\n*/ \\u0041";
+    let (schema, _) = compile(
+        json!({
+            "Value": {"enum": [hostile, {"__proto__": 1}]},
+            "Object": {"required": ["__proto__", hostile], "properties": {"__proto__": {"type": "string"}, hostile: {"const": hostile}}}
+        }),
+        Config::default(),
+    );
+    let object =
+        |first: Value, second: &str| json!({"__proto__": first, hostile: second}).to_string();
+    let case = |pointer: &str, input: String, expected: &str| json!({"program": 0, "pointer": pointer, "input": input, "expected": expected});
+    let value = "/components/schemas/Value";
+    let whole = "/components/schemas/Object";
+    native(
+        &[schema.program()],
+        &json!([
+            case(value, json!(hostile).to_string(), "valid"),
+            case(
+                value,
+                json!(hostile.replace('\\', "")).to_string(),
+                "invalid"
+            ),
+            case(value, r#"{"__proto__":1.0}"#.into(), "valid"),
+            case(value, "{}".into(), "invalid"),
+            case(whole, object(json!("a"), hostile), "valid"),
+            case(whole, object(json!(1), hostile), "invalid"),
+            case(whole, object(json!("a"), "other"), "invalid"),
+            case(whole, "{}".into(), "invalid"),
+        ]),
+        "",
+    );
 }

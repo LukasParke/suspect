@@ -41,8 +41,8 @@ fn error(source: Option<&ProgramSource>, message: impl Into<String>) -> Validati
 /// The program must come from successful `OwnedCompiler` compilation. Public
 /// snapshot fields are checked for supported version/profile, source identity,
 /// safe metadata integers, valid target indices and numeric operands before
-/// any artifact is returned. Enum/const values are parsed from lossless JSON
-/// text in the generated module, never evaluated as numeric object literals.
+/// any artifact is returned. Enum/const values are JSON text within a node's
+/// own text, so their numbers are never read as JavaScript numbers.
 pub fn emit(program: &OwnedProgram) -> Result<Vec<OutFile>, ValidationEmissionError> {
     check_program(program)?;
     let mut nodes = Vec::new();
@@ -54,13 +54,13 @@ pub fn emit(program: &OwnedProgram) -> Result<Vec<OutFile>, ValidationEmissionEr
                 ProgramInstruction::Enum { values } => {
                     encoded.as_object_mut().unwrap().remove("values");
                     Some(format!(
-                        "\"values\":[{}]",
-                        values.iter().map(operand).collect::<Vec<_>>().join(",")
+                        "\"values\":{}",
+                        json!(values.iter().map(Value::to_string).collect::<Vec<_>>())
                     ))
                 }
                 ProgramInstruction::Const { value } => {
                     encoded.as_object_mut().unwrap().remove("value");
-                    Some(format!("\"value\":{}", operand(value)))
+                    Some(format!("\"value\":{}", json!(value.to_string())))
                 }
                 _ => None,
             };
@@ -82,9 +82,7 @@ pub fn emit(program: &OwnedProgram) -> Result<Vec<OutFile>, ValidationEmissionEr
     let declarations = nodes
         .iter()
         .enumerate()
-        .map(|(index, node)| {
-            format!("const node{index}: NonNullable<ValidationProgram['nodes'][number]> = {node};")
-        })
+        .map(|(index, node)| format!("const node{index} = {};", super::text_literal(node)))
         .collect::<Vec<_>>()
         .join("\n");
     let all_nodes = (0..nodes.len())
@@ -126,15 +124,15 @@ pub fn emit(program: &OwnedProgram) -> Result<Vec<OutFile>, ValidationEmissionEr
             format!("Validate only the finite node closure reachable from selected root {index}.")
         };
         root_validators.push_str(&format!(
-            "/** {root_notice} */\nexport const validateRoot{index} = /* @__PURE__ */ createLazyValidator(() => createValidator({{version:{},profile:{},roots:[{}],nodes:Object.assign([],{{{table}}}) as ValidationProgram['nodes'],limits:{}{resource_field}}}));\n",
-            quoted(program.version), quoted(program.profile), serde_json::to_string(root).unwrap(), serde_json::to_string(&program.limits).unwrap()
+            "/** {root_notice} */\nexport const validateRoot{index} = /* @__PURE__ */ createLazyValidator(() => program([{}],{{{table}}}));\n",
+            serde_json::to_string(root).unwrap()
         ));
     }
     let module = format!(
-        "// Generated from a proved compiled validation program.\nimport {{ parseJson }} from './json.js';\nimport {{ createLazyValidator, createValidator, type ValidationProgram }} from './validation.js';\n\n{declarations}{resource_declaration}\n\nconst program: ValidationProgram = {{\nversion:{},\nprofile:{},\nroots:{},\nnodes:[{all_nodes}],\nlimits:{}{resource_field}\n}};\n\n/** Selected original OpenAPI schema identities. */\nexport const validationRoots = /* @__PURE__ */ (() => Object.freeze(program.roots.map(root => Object.freeze({{...root.source}}))))();\n/** Validate exact wire values; does not decode language models or send HTTP. */\nexport const validate = /* @__PURE__ */ createLazyValidator(() => createValidator(program));\n{root_validators}",
+        "// Generated from a proved compiled validation program. Each node is JSON text, read\n// when a validator that needs it first runs: importing the package stays cheap.\nimport {{ createLazyValidator, createValidator, readNodes, type NodeTexts, type ValidationProgram }} from './validation.js';\n\n{declarations}{resource_declaration}\n\nconst roots = {};\nconst program = (roots: ValidationProgram['roots'], nodes: NodeTexts): ReturnType<typeof createValidator> => createValidator({{\nversion:{},\nprofile:{},\nroots,\nnodes:readNodes(nodes),\nlimits:{}{resource_field}\n}});\n\n/** Selected original OpenAPI schema identities. */\nexport const validationRoots = /* @__PURE__ */ (() => Object.freeze((JSON.parse(roots) as ValidationProgram['roots']).map(root => Object.freeze({{...root.source}}))))();\n/** Validate exact wire values; does not decode language models or send HTTP. */\nexport const validate = /* @__PURE__ */ createLazyValidator(() => program(JSON.parse(roots) as ValidationProgram['roots'],[{all_nodes}]));\n{root_validators}",
+        super::text_literal(&serde_json::to_string(&program.roots).unwrap()),
         quoted(program.version),
         quoted(program.profile),
-        serde_json::to_string(&program.roots).unwrap(),
         serde_json::to_string(&program.limits).unwrap(),
     );
     Ok(vec![
@@ -171,18 +169,6 @@ fn quoted(text: &str) -> String {
         .unwrap()
         .replace('\u{2028}', "\\u2028")
         .replace('\u{2029}', "\\u2029")
-}
-
-fn operand(value: &Value) -> String {
-    let text = value.to_string();
-    // UTF-8 byte length safely bounds UTF-16 units, JSON nesting, node count,
-    // and numeric token length. Representation parsing must not pre-apply the
-    // separate numeric/equality schema limits to an unvisited literal operand.
-    let cap = text.len();
-    format!(
-        "/* @__PURE__ */ parseJson({},{{maxLength:{cap},maxDepth:{cap},maxNodes:{cap},maxNumberLength:{cap}}})",
-        quoted(&text)
-    )
 }
 
 fn reachable_nodes(program: &OwnedProgram, root: usize) -> BTreeSet<usize> {
