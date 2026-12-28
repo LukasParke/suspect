@@ -347,6 +347,7 @@ const PHP: Assets = assets!(
     "php_sdk/Validation.php",
     "php_sdk/ValidationV2.php",
     "php_sdk/ValidationResources.php",
+    "php_sdk/ValidationQuick.php",
     "php_sdk/Http.php",
     "php_sdk/protocol.rs",
     "php_sdk/protocol_emit.rs",

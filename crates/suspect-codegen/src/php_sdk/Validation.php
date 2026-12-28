@@ -5,6 +5,7 @@ namespace __NAMESPACE__;
 
 require_once __DIR__ . '/ValidationV2.php';
 require_once __DIR__ . '/ValidationResources.php';
+require_once __DIR__ . '/ValidationQuick.php';
 
 /** Completed invalidity and incomplete evaluation are distinct exception kinds. */
 class ValidationError extends \RuntimeException
@@ -112,6 +113,7 @@ final class ValidationSession
 {
     use ScopedValidation;
     use ResourceValidation;
+    use QuickValidation;
     private readonly bool $scoped;
     /** @var array<int, true> */
     private readonly array $roots;
@@ -126,6 +128,7 @@ final class ValidationSession
         $this->scoped=$this->profile(ValidationProgram::VERSION, ValidationProgram::PROFILE);
         $this->resources=$this->resourceMetadata(ValidationProgram::VERSION,ValidationProgram::class);
         $this->roots = array_fill_keys(ValidationProgram::roots(), true);
+        $this->quick = QuickChecks::shipped();
     }
     private function profile(string $version, string $profile): bool
     {
@@ -138,6 +141,7 @@ final class ValidationSession
     public function check(int $root, JsonValue $value): void
     {
         if (!isset($this->roots[$root])) { $this->failure('', '', 'schema is not a selected validation root'); }
+        if ($this->decide($root, $value) === true) { return; }
         $issue = $this->scoped?$this->evaluateScoped($root,$value,'',0)->issue:$this->evaluate($root, $value, '', 0);
         if ($issue !== null) { throw $issue; }
     }
@@ -146,7 +150,8 @@ final class ValidationSession
     public function matches(int $root, JsonValue $value): bool
     {
         if (!isset($this->roots[$root])) { $this->failure('', '', 'schema is not a selected validation root'); }
-        return ($this->scoped?$this->evaluateScoped($root,$value,'',0)->issue:$this->evaluate($root, $value, '', 0)) === null;
+        return $this->decide($root, $value)
+            ?? ($this->scoped?$this->evaluateScoped($root,$value,'',0)->issue:$this->evaluate($root, $value, '', 0)) === null;
     }
 
     private function failure(string $source, string $path, string $message): never
@@ -360,15 +365,15 @@ final class ValidationSession
         }
     }
 
-    /** JSON construction has already verified Unicode scalar encodings. */
-    private static function scalarCount(string $text): int
+    /** JSON construction has already verified Unicode scalar encodings. @internal */
+    public static function scalarCount(string $text): int
     {
-        $count = 0;
-        for ($i = 0, $length = strlen($text); $i < $length; ++$i) { if ((ord($text[$i]) & 0xC0) !== 0x80) { ++$count; } }
-        return $count;
+        // Each scalar has one byte that doesn't continue another.
+        return strlen($text) - (int) preg_match_all('/[\x80-\xBF]/', $text);
     }
 
-    private function pattern(PatternProgram $program, string $text, ValidationInstruction $check, string $path): bool
+    /** @internal */
+    public function pattern(PatternProgram $program, string $text, ValidationInstruction $check, string $path): bool
     {
         $this->spend($check->source, $path, strlen($text));
         $chars = preg_split('//u', $text, -1, PREG_SPLIT_NO_EMPTY);

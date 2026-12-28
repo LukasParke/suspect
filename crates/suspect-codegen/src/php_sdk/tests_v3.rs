@@ -1,5 +1,5 @@
 //! Maintained source-driven resource/dynamic native witnesses, independent of target exports.
-use super::tests_v2::{install, literal, native_php, php_command, phpstan, repo, run, typecheck};
+use super::tests_v2::{engines_agree, install, literal, native_php, php_command, phpstan, repo, run, typecheck};
 use super::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -145,6 +145,13 @@ fn native_cases(
         }
         let ns = &c.config.namespace;
         writeln!(script,"$actual='Valid';$source='';$path='';\ntry{{{ns}\\Validator::validate({target},{ns}\\JsonValue::parse({}));}}catch({ns}\\ValidationError $error){{$actual=$error->kind==='invalid'?'Invalid':'EvaluationFailure';$source=$error->source;$path=$error->instancePath;}}\ncheck($actual==={},{} . ': outcome ' . $actual);",literal(&c.instance.to_string()),literal(c.expected),literal(&c.id)).unwrap();
+        script.push_str(&engines_agree(
+            ns,
+            &target.to_string(),
+            &literal(&c.instance.to_string()),
+            &literal(c.expected),
+            &literal(&c.id),
+        ));
         if let Some(location) = &c.location {
             writeln!(
                 script,

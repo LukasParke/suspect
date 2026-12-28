@@ -117,8 +117,136 @@ final readonly class JsonValue
         if ($this->kind !== JsonKind::Object || !is_array($this->value)) { throw new JsonError('conversion', 'expected JSON object'); }
         return $this->value;
     }
-    public static function parse(string $json, ?JsonLimits $limits = null): self { return (new JsonParser($json, $limits ?? new JsonLimits()))->parse(); }
+    /**
+     * A value whose parts are known to be valid.
+     * @param null|bool|string|JsonNumber|array<array-key, self> $value
+     * @internal
+     */
+    public static function checked(JsonKind $kind, null|bool|string|JsonNumber|array $value): self { return new self($kind, $value); }
+    public static function parse(string $json, ?JsonLimits $limits = null): self
+    {
+        $limits ??= new JsonLimits();
+        $parser = new JsonParser($json, $limits);
+        return (new JsonScanner($json, $limits))->read() ?? $parser->parse();
+    }
     public function toJson(?JsonLimits $limits = null): string { return (new JsonWriter($limits ?? new JsonLimits()))->write($this); }
+}
+
+/**
+ * Reads a correct document with one match for each member. It doesn't say what is
+ * wrong with another one: JsonParser then starts from the beginning, and finds the
+ * reason and the place.
+ * @internal
+ */
+final class JsonScanner
+{
+    private const SPACE = '[ \t\n\r]*+';
+    private const TEXT = '"[^"\\\\\x00-\x1f]*+"';
+    /** A string without escapes, a number or a literal. */
+    private const SIMPLE = '(' . self::TEXT . '|-?(?:0|[1-9][0-9]*+)(?:\.[0-9]++)?+(?:[eE][+-]?[0-9]++)?+|true|false|null)' . self::SPACE;
+    private const VALUE = '/' . self::SIMPLE . '/A';
+    /** A key, and also its value and what follows if that is not a container. */
+    private const MEMBER = '/(' . self::TEXT . ')' . self::SPACE . ':' . self::SPACE . '(?:' . self::SIMPLE . '([,}])' . self::SPACE . ')?+/A';
+    private int $at = 0;
+    private int $nodes = 0;
+    public function __construct(private readonly string $text, private readonly JsonLimits $limits) {}
+
+    /** The document, or null if the token parser has to look at it. */
+    public function read(): ?JsonValue
+    {
+        if (preg_match('//u', $this->text) !== 1) { return null; }
+        $this->space(); $value = $this->value(0);
+        return $this->at === strlen($this->text) ? $value : null;
+    }
+    private function space(): void { $this->at += strspn($this->text, " \t\n\r", $this->at); }
+    /**
+     * Whether this byte is next. It is then read, with the space after it.
+     * @phpstan-impure
+     */
+    private function take(string $byte): bool
+    {
+        if (($this->text[$this->at] ?? '') !== $byte) { return false; }
+        ++$this->at; $this->space(); return true;
+    }
+    /** Counts a value at this depth. False: the limits stop the document here. */
+    private function admit(int $depth): bool
+    {
+        if ((++$this->nodes & 255) === 0) { $this->limits->control?->check(); }
+        return $depth < $this->limits->maxDepth && $this->nodes <= $this->limits->maxNodes;
+    }
+    private function value(int $depth): ?JsonValue
+    {
+        if (!$this->admit($depth)) { return null; }
+        if ($this->take('{')) { return $this->object($depth + 1); }
+        if ($this->take('[')) { return $this->array($depth + 1); }
+        if (preg_match(self::VALUE, $this->text, $match, 0, $this->at) === 1) {
+            $this->at += strlen($match[0]);
+            return $this->simple($match[1]);
+        }
+        $text = $this->string();
+        return $text === null ? null : JsonValue::checked(JsonKind::String, $text);
+    }
+    private function simple(string $token): ?JsonValue
+    {
+        switch ($token[0]) {
+            case '"': return JsonValue::checked(JsonKind::String, substr($token, 1, -1));
+            case 't': return JsonValue::checked(JsonKind::Boolean, true);
+            case 'f': return JsonValue::checked(JsonKind::Boolean, false);
+            case 'n': return JsonValue::checked(JsonKind::Null, null);
+            default:
+                return strlen($token) > $this->limits->maxNumberBytes ? null : JsonValue::checked(JsonKind::Number, JsonNumber::fromString($token));
+        }
+    }
+    /** A string with escapes. */
+    private function string(): ?string
+    {
+        if (($this->text[$this->at] ?? '') !== '"') { return null; }
+        $end = $this->at + 1;
+        while (true) {
+            $end += strcspn($this->text, '"\\', $end); $byte = $this->text[$end] ?? '';
+            if ($byte === '"') { break; }
+            if ($byte === '' || !isset($this->text[$end + 1])) { return null; }
+            $end += 2;
+        }
+        $value = json_decode(substr($this->text, $this->at, $end + 1 - $this->at), true, 2);
+        $this->at = $end + 1; $this->space();
+        return is_string($value) ? $value : null;
+    }
+    private function object(int $depth): ?JsonValue
+    {
+        $members = []; $count = 0;
+        if ($this->take('}')) { return JsonValue::checked(JsonKind::Object, $members); }
+        while (true) {
+            $following = '';
+            if (preg_match(self::MEMBER, $this->text, $match, 0, $this->at) === 1) {
+                $this->at += strlen($match[0]); $key = substr($match[1], 1, -1);
+            } else {
+                $key = $this->string();
+                if ($key === null || !$this->take(':')) { return null; }
+                $match = [];
+            }
+            if (isset($match[2], $match[3])) {
+                $value = $this->admit($depth) ? $this->simple($match[2]) : null; $following = $match[3];
+            } else { $value = $this->value($depth); }
+            if ($value === null) { return null; }
+            $members[$key] = $value; ++$count;
+            if ($following === ',' || ($following === '' && $this->take(','))) { continue; }
+            // A repeated key leaves fewer entries than members.
+            return ($following === '}' || $this->take('}')) && count($members) === $count ? JsonValue::checked(JsonKind::Object, $members) : null;
+        }
+    }
+    private function array(int $depth): ?JsonValue
+    {
+        $values = [];
+        if ($this->take(']')) { return JsonValue::checked(JsonKind::Array, $values); }
+        while (true) {
+            $value = $this->value($depth);
+            if ($value === null) { return null; }
+            $values[] = $value;
+            if ($this->take(',')) { continue; }
+            return $this->take(']') ? JsonValue::checked(JsonKind::Array, $values) : null;
+        }
+    }
 }
 
 /** Token parser. json_decode is used ONLY for isolated string tokens. @internal */
@@ -308,8 +436,9 @@ final class CodecContext
     public function __construct(public readonly ?CallControl $control = null) { $this->validation = new ValidationSession($control); }
     public function enter(?object $value = null): void
     {
-        $this->control?->check();
-        if ($this->depth >= RuntimeConfig::MAX_DEPTH || --$this->remaining < 0) { throw new JsonError('resource_limit', 'native conversion depth/node budget exhausted'); }
+        // Reading the clock costs more than a step, so not every step does it.
+        if ((--$this->remaining & 63) === 0) { $this->control?->check(); }
+        if ($this->depth >= RuntimeConfig::MAX_DEPTH || $this->remaining < 0) { throw new JsonError('resource_limit', 'native conversion depth/node budget exhausted'); }
         if ($value !== null) {
             $id = spl_object_id($value);
             if (isset($this->active[$id])) { throw new JsonError('conversion', 'cyclic native model'); }
@@ -324,7 +453,6 @@ final class CodecContext
     }
     public function bytes(int $amount): void
     {
-        $this->control?->check();
         if ($amount < 0 || $amount > $this->bytes) { throw new JsonError('resource_limit', 'native conversion byte budget exhausted'); }
         $this->bytes -= $amount;
     }

@@ -27,6 +27,7 @@ pub(super) fn validation(program: &OwnedProgram, config: &PhpConfig) -> Vec<OutF
             "ValidationResources.php",
             include_str!("ValidationResources.php"),
         ),
+        ("ValidationQuick.php", include_str!("ValidationQuick.php")),
     ]
     .into_iter()
     .map(|(name, text)| OutFile {

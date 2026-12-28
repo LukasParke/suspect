@@ -241,6 +241,13 @@ fn native_v2_source_vectors() {
     );
 }
 
+/// The quick check may give no answer, but never another one than the full engine,
+/// which has to accept the value on its own too.
+pub(super) fn engines_agree(ns: &str, root: &str, instance: &str, expected: &str, name: &str) -> String {
+    format!(
+        "$quick=null;try{{$quick=(new {ns}\\QuickChecks())->test({root},{ns}\\JsonValue::parse({instance}),new {ns}\\ValidationSession(),0);}}catch({ns}\\ValidationUndecided|{ns}\\ValidationError){{}}\ncheck($quick===null||{expected}!==($quick?'Invalid':'Valid'),{name} . ': quick check');\n$full='Valid';$session=new {ns}\\ValidationSession();(new ReflectionProperty($session,'quick'))->setValue($session,null);\ntry{{$session->check({root},{ns}\\JsonValue::parse({instance}));}}catch({ns}\\ValidationError $error){{$full=$error->kind==='invalid'?'Invalid':'EvaluationFailure';}}\ncheck($full==={expected},{name} . ': full engine ' . $full);\n"
+    )
+}
 fn execute_vectors(root: &Path, cases: &[Value], provenance: Value, extra: Option<&str>) {
     let mut files = Vec::new();
     let mut script = String::from(
@@ -294,6 +301,13 @@ fn execute_vectors(root: &Path, cases: &[Value], provenance: Value, extra: Optio
             .target;
         let name = case["id"].as_str().unwrap();
         writeln!(script,"$actual='Valid';$source='';$path='';\ntry{{{ns}\\Validator::validate({root_index},{ns}\\JsonValue::parse({}));}}catch({ns}\\ValidationError $error){{$actual=$error->kind==='invalid'?'Invalid':'EvaluationFailure';$source=substr($error->source,strrpos($error->source,'#')+1);$path=$error->instancePath;}}\ncheck($actual==={},{} . ': outcome ' . $actual);",literal(case["instanceJson"].as_str().unwrap()),literal(case["expected"].as_str().unwrap()),literal(name)).unwrap();
+        script.push_str(&engines_agree(
+            ns,
+            &root_index.to_string(),
+            &literal(case["instanceJson"].as_str().unwrap()),
+            &literal(case["expected"].as_str().unwrap()),
+            &literal(name),
+        ));
         if let Some(source) = case["source"].as_str() {
             writeln!(script,"check($source==={},{} . ': source ' . $source);check($path==={},{} . ': path ' . $path);",literal(source),literal(name),literal(case["instancePath"].as_str().unwrap_or_else(||instance_path(name))),literal(name)).unwrap();
         }

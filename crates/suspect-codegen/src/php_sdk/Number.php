@@ -28,10 +28,8 @@ final readonly class JsonNumber
             return new self($token, 0, '0', '0');
         }
         $trimmed = rtrim($digits, '0');
-        $exponent = DecimalMath::add(
-            DecimalMath::normalize($parts[4] ?? '0'),
-            (string) (strlen($digits) - strlen($trimmed) - strlen($fraction)),
-        );
+        $exponent = (string) (strlen($digits) - strlen($trimmed) - strlen($fraction));
+        if (isset($parts[4])) { $exponent = DecimalMath::add(DecimalMath::normalize($parts[4]), $exponent); }
         return new self($token, $parts[1] === '-' ? -1 : 1, $trimmed, $exponent);
     }
 
