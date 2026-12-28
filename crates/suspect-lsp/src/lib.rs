@@ -60,6 +60,7 @@ pub mod type_hierarchy_fmt;
 pub mod workspace_symbol;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::generation_contract::GenerationContractResult;
@@ -111,6 +112,27 @@ struct Backend {
     /// build the same answer. Held across the build only — never across
     /// the state lock.
     index_build_lock: Arc<tokio::sync::Mutex<()>>,
+    /// The number of the last client settings notification received.
+    /// Notifications are handled concurrently and each waits for the
+    /// client's answer, so they can finish out of order.
+    settings_received: Arc<AtomicU64>,
+    /// The number of the last one applied. Held while the configuration is
+    /// rebuilt, so rebuilds never interleave.
+    settings_applied: Arc<tokio::sync::Mutex<u64>>,
+}
+
+/// Which client settings a configuration rebuild uses.
+enum ClientSettings {
+    /// The ones already applied.
+    Current,
+    /// The ones a client notification brought, unless a later notification
+    /// has been applied already.
+    Received {
+        /// From [`Backend::settings_turn`].
+        turn: u64,
+        /// The `suspect` section, or `None` when the client has none.
+        section: Option<serde_json::Value>,
+    },
 }
 
 /// The TS rule findings for one document: empty unless its settings
@@ -173,7 +195,15 @@ impl Backend {
             client,
             state: Arc::new(tokio::sync::RwLock::new(State::default())),
             index_build_lock: Arc::new(tokio::sync::Mutex::new(())),
+            settings_received: Arc::new(AtomicU64::new(0)),
+            settings_applied: Arc::new(tokio::sync::Mutex::new(0)),
         }
+    }
+
+    /// Numbers a client settings notification. Call it before the handler
+    /// first awaits: that is what makes the numbers follow arrival order.
+    fn settings_turn(&self) -> u64 {
+        self.settings_received.fetch_add(1, Ordering::Relaxed) + 1
     }
 
     /// The client's `suspect` settings section via `workspace/configuration`,
@@ -191,7 +221,7 @@ impl Backend {
             .filter(|v| !v.is_null())
     }
 
-    /// Replaces the configuration cache with one built under `client`
+    /// Replaces the configuration cache with one built under `settings`
     /// (the client's settings section) and reports whether the effective
     /// configuration of the workspace or any open document changed. The
     /// one rebuild path for `initialized`, `didChangeConfiguration` and a
@@ -203,7 +233,16 @@ impl Backend {
     /// `SUSPECT_*` variables, then the
     /// initialization options and the client section on top, so an
     /// explicit editor setting wins as a flag does on the command line.
-    async fn reload_config(&self, client: Option<serde_json::Value>) -> bool {
+    async fn reload_config(&self, settings: ClientSettings) -> bool {
+        let mut applied = self.settings_applied.lock().await;
+        let client = match settings {
+            ClientSettings::Current => self.state.read().await.client_settings.clone(),
+            ClientSettings::Received { turn, .. } if turn < *applied => return false,
+            ClientSettings::Received { turn, section } => {
+                *applied = turn;
+                section
+            }
+        };
         let (root, init_opts, uris, old) = {
             let st = self.state.read().await;
             // The declared root survives a dropped workspace (saves and
@@ -236,6 +275,7 @@ impl Backend {
             }
             st.resolved = fresh;
         }
+        drop(applied);
         // Said once per change, not on every pass: a setting the server
         // cannot apply is visible instead of silently ignored.
         if changed {
@@ -1203,8 +1243,7 @@ impl LanguageServer for Backend {
         };
         let mut republish = false;
         if config_touched {
-            let client = self.state.read().await.client_settings.clone();
-            republish = self.reload_config(client).await;
+            republish = self.reload_config(ClientSettings::Current).await;
         }
         if rules_touched {
             let mut st = self.state.write().await;
@@ -2103,6 +2142,7 @@ impl LanguageServer for Backend {
 
     // ---------- workspace sync / configuration / folders ----------
     async fn initialized(&self, _params: InitializedParams) {
+        let turn = self.settings_turn();
         // Every client gets the version check, including ones that cannot
         // read `serverInfo`; `initialized` comes once, so it warns once.
         let extension = {
@@ -2118,11 +2158,14 @@ impl LanguageServer for Backend {
                 .await;
         }
         // Fetch merged config when the client supports workspace/configuration.
-        let client = self.pull_client_settings().await;
+        let section = self.pull_client_settings().await;
         // The client may already have pulled diagnostics under the
         // file-only policy while this answer was in flight; when its
         // settings change the policy, those reports are stale.
-        if self.reload_config(client).await {
+        if self
+            .reload_config(ClientSettings::Received { turn, section })
+            .await
+        {
             self.republish_after_config_change().await;
         }
         // Dynamic registration: only clients advertising
@@ -2172,14 +2215,18 @@ impl LanguageServer for Backend {
     }
 
     async fn did_change_configuration(&self, params: DidChangeConfigurationParams) {
+        let turn = self.settings_turn();
         // Re-pull rather than trust the payload: VS Code sends `null` (or a
         // partial object) here and expects the server to ask. The payload
         // is only the fallback for clients that cannot be asked.
-        let client = match self.pull_client_settings().await {
+        let section = match self.pull_client_settings().await {
             Some(pulled) => Some(pulled),
             None => Some(params.settings).filter(|v| !v.is_null()),
         };
-        if self.reload_config(client).await {
+        if self
+            .reload_config(ClientSettings::Received { turn, section })
+            .await
+        {
             self.republish_after_config_change().await;
         }
     }
