@@ -1,5 +1,5 @@
-import changelogRaw from '$lib/generated/changelog.json';
-import type { TocHeading } from '$lib/data';
+import changelogRaw from '#lib/generated/changelog.json';
+import type { TocHeading } from '#lib/data.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = () => {

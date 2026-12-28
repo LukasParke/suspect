@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { SchemaResult } from '$lib/schema-validator';
+	import type { SchemaResult } from '#lib/schema-validator.ts';
 
 	interface StepNode {
 		id: string;

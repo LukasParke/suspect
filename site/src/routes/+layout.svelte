@@ -1,9 +1,9 @@
 <script lang="ts">
 	import '../app.css';
 	import { onMount } from 'svelte';
-	import Header from '$lib/components/Header.svelte';
-	import Footer from '$lib/components/Footer.svelte';
-	import SearchModal from '$lib/components/SearchModal.svelte';
+	import Header from '#lib/components/Header.svelte';
+	import Footer from '#lib/components/Footer.svelte';
+	import SearchModal from '#lib/components/SearchModal.svelte';
 
 	let { children } = $props();
 	let searchOpen = $state(false);

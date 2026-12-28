@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { docHref } from '$lib/data';
+	import { docHref } from '#lib/data.ts';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { docHref, docsMeta } from '$lib/data';
+	import { docHref, docsMeta } from '#lib/data.ts';
 
 	const featured = [
 		{

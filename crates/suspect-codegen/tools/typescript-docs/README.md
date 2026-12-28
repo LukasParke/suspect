@@ -6,7 +6,7 @@ model plan. It does not infer a second set of SDK signatures. None of its
 dependencies become generated SDK runtime dependencies.
 
 The direct versions are pinned in `package.json`: Node 22.23.1, npm 10.9.8,
-TypeDoc 0.28.15, TypeScript 5.9.3 and parse5 7.3.0. parse5 inspects actual HTML
+TypeDoc 0.28.20, TypeScript 5.9.3 and parse5 8.1.1. parse5 inspects actual HTML
 without executing source prose or generated scripts. The build validates model
 coverage, schema-origin text, missing-codec notices, literal source descriptions,
 local links and anchors, and active-content restrictions. It writes
