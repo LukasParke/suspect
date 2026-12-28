@@ -1,0 +1,16 @@
+[
+  {"name": "rust", "toolchain": "stable", "test_filter": "rust", "setup": "rust"},
+  {"name": "go", "toolchain": "go1.23", "test_filter": "go", "setup": "go"},
+  {"name": "node", "toolchain": "node22.23.1+node24", "test_filter": "typescript", "setup": "typescript"},
+  {"name": "python", "toolchain": "python3.11+3.14", "test_filter": "python", "setup": "python"},
+  {"name": "dotnet", "toolchain": "8.0+10.0", "test_filter": "csharp", "setup": "csharp"},
+  {"name": "jdk", "toolchain": "21+25", "test_filter": "java", "setup": "java"},
+  {"name": "kotlin", "toolchain": "jdk21+25", "test_filter": "kotlin", "setup": "kotlin"},
+  {"name": "ruby", "toolchain": "3.3", "test_filter": "ruby", "setup": "ruby"},
+  {"name": "php", "toolchain": "8.3", "test_filter": "php", "setup": "php"},
+  {"name": "dart", "toolchain": "3.9.4", "test_filter": "dart", "setup": "dart"},
+  {"name": "cpp", "toolchain": "c++/cmake/doxygen", "test_filter": "cpp", "setup": "cpp"},
+  {"name": "swift", "toolchain": "Xcode Swift 6", "test_filter": "swift", "setup": "swift", "os": "macos-15"},
+  {"name": "terraform", "toolchain": "1.15.8+go1.23", "test_filter": "terraform", "setup": "terraform"},
+  {"name": "shared", "toolchain": "go1.24+node+python+swift", "test_filter": "shared", "setup": "typescript python rust"}
+]
