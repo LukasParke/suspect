@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde_json::{Map, Value};
 use suspect_ir::contract::{Contract, ContractSeverity, SchemaDialect, SourceId};
@@ -328,13 +328,16 @@ pub fn plan(
     }
     // A definition may have been encountered before its last selected use.
     // Complete the use-site links after traversing the whole selected plan.
-    let related: Vec<_> = p
-        .diagnostics
-        .iter()
-        .map(|d| p.related(&d.source.source))
-        .collect();
-    for (diagnostic, related) in p.diagnostics.iter_mut().zip(related) {
-        diagnostic.related.extend(related);
+    let mut related = BTreeMap::new();
+    for diagnostic in &p.diagnostics {
+        related
+            .entry(diagnostic.source.source.clone())
+            .or_insert_with_key(|source| p.related(source));
+    }
+    for diagnostic in &mut p.diagnostics {
+        diagnostic
+            .related
+            .extend_from_slice(&related[&diagnostic.source.source]);
         diagnostic.related.sort_by(|a, b| a.source.cmp(&b.source));
         diagnostic.related.dedup_by(|a, b| a.source == b.source);
     }
@@ -402,7 +405,7 @@ impl<'a> Planner<'a> {
             if let Some(span) = self.contract.source_span(&at) {
                 return SourceLocation { source: at, span };
             }
-            let Some(parent) = parent(&at) else {
+            let Some(parent) = at.parent() else {
                 return SourceLocation {
                     source: source.clone(),
                     span: 0..0,
@@ -491,10 +494,15 @@ impl<'a> Planner<'a> {
     }
     pub(super) fn related(&self, source: &SourceId) -> Vec<SourceLocation> {
         let mut found = BTreeSet::new();
+        let mut climbed = HashSet::new();
         let mut pending = vec![source.clone()];
         while let Some(id) = pending.pop() {
             let mut at = Some(id);
             while let Some(id) = at {
+                // The way up from here was already followed.
+                if !climbed.insert(id.clone()) {
+                    break;
+                }
                 if let Some(uses) = self.reference_uses.get(&id) {
                     for use_site in uses {
                         if use_site != source && found.insert(use_site.clone()) {
@@ -502,7 +510,7 @@ impl<'a> Planner<'a> {
                         }
                     }
                 }
-                at = parent(&id);
+                at = id.parent();
             }
         }
         found.iter().map(|id| self.location(id)).collect()
@@ -800,7 +808,7 @@ impl<'a> Planner<'a> {
     pub fn schema(&mut self, source: &SourceId) -> Option<SchemaUse> {
         let Some(raw) = self.contract.source(source) else {
             self.error(
-                &parent(source).unwrap_or_else(|| source.clone()),
+                &source.parent().unwrap_or_else(|| source.clone()),
                 "http-schema-required",
                 "a schema is required for this representation",
             );
@@ -838,7 +846,8 @@ impl<'a> Planner<'a> {
                     SchemaDialect::OpenApi30 => {
                         self.require(Capability::OpenApi30, &current);
                         let additional = current.pointer().ends_with("/additionalProperties")
-                            && parent(&current)
+                            && current
+                                .parent()
                                 .is_some_and(|id| self.contract.schema(&id).is_some());
                         if schema.raw().is_boolean() && !additional {
                             self.error(&current, "http-schema-dialect", "boolean schemas require OAS 3.1 or later, except additionalProperties");
@@ -1081,14 +1090,6 @@ fn finite_counter(value: &Value) -> Option<u64> {
     coefficient.checked_mul(10u64.checked_pow(power as u32)?)
 }
 
-pub(super) fn parent(source: &SourceId) -> Option<SourceId> {
-    let (path, _) = source.pointer().rsplit_once('/')?;
-    let mut id = SourceId::new(source.document().clone(), Default::default());
-    for token in path.split('/').skip(1) {
-        id = id.child(&token.replace("~1", "/").replace("~0", "~"));
-    }
-    Some(id)
-}
 pub(super) fn method(value: &str) -> Option<Method> {
     Some(match value {
         "GET" => Method::Get,

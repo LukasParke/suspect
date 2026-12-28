@@ -80,6 +80,17 @@ impl SourceId {
             pointer: format!("{}/{token}", self.pointer),
         }
     }
+
+    /// Address of the object or array that contains this value, or `None` for
+    /// a whole document.
+    #[must_use]
+    pub fn parent(&self) -> Option<Self> {
+        let (pointer, _) = self.pointer.rsplit_once('/')?;
+        Some(Self {
+            document: self.document.clone(),
+            pointer: pointer.to_owned(),
+        })
+    }
 }
 
 /// A schema's declared or inherited vocabulary.

@@ -11,7 +11,7 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
-use suspect_ir::contract::Contract;
+use suspect_ir::contract::{Contract, SourceId};
 use suspect_ref::{
     Workspace, WorkspaceBuilder,
     acquire::{AcquireOptions, AcquiredClosure, acquire},
@@ -149,6 +149,52 @@ pub struct SessionConfig {
     pub cache_bytes: usize,
     /// Ownership label recorded when [`Session::write`] writes artifacts; must be nonempty.
     pub owner: String,
+}
+type Rendered = Result<Vec<OutFile>, Vec<BackendDiagnostic>>;
+
+/// Render each target on its own thread, as many at a time as there are cores.
+/// Results keep the order of `targets`, so the outcome doesn't depend on timing.
+fn render(
+    contract: &Arc<Contract>,
+    selected: &[SourceId],
+    targets: &[&TargetConfig],
+    options: &GenerationOptions,
+) -> std::vec::IntoIter<Rendered> {
+    // Generation recurses into schemas, and threads get less stack than main.
+    const STACK: usize = 32 * 1024 * 1024;
+    let one = |target: &TargetConfig| {
+        backend::generate_with_options(contract.clone(), selected, target, options)
+    };
+    if let [target] = targets {
+        return vec![one(target)].into_iter();
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let results = std::sync::Mutex::new(BTreeMap::new());
+    let work = || {
+        while let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            && let Some(target) = targets.get(index)
+        {
+            let result = one(target);
+            results
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(index, result);
+        }
+    };
+    std::thread::scope(|scope| {
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        for _ in 1..cores.min(targets.len()) {
+            // Without a thread, the work below still gets done.
+            let _ = std::thread::Builder::new()
+                .stack_size(STACK)
+                .spawn_scoped(scope, work);
+        }
+        work();
+    });
+    let results = results
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    results.into_values().collect::<Vec<_>>().into_iter()
 }
 impl Default for SessionConfig {
     fn default() -> Self {
@@ -590,32 +636,43 @@ impl Session {
             }
             selected.sort();
             selected.dedup();
-            let mut files = Vec::new();
-            let mut targets = BTreeMap::new();
-            for target in &self.config.targets {
-                let key=hash(&serde_json::to_vec(&serde_json::json!({"target":target,"generation":self.config.generation,"sources":selected.iter().map(|source|serde_json::json!({"document":source.document().as_str(),"pointer":source.pointer()})).collect::<Vec<_>>()})).expect("target identity"));
+            let keys = self.config.targets.iter().map(|target| {
+                hash(&serde_json::to_vec(&serde_json::json!({"target":target,"generation":self.config.generation,"sources":selected.iter().map(|source|serde_json::json!({"document":source.document().as_str(),"pointer":source.pointer()})).collect::<Vec<_>>()})).expect("target identity"))
+            });
+            let mut generated = Vec::new();
+            let mut missed = Vec::new();
+            for (target, key) in self.config.targets.iter().zip(keys) {
                 let cached = self.cache.iter().find(|snapshot| {
                     Arc::ptr_eq(&snapshot.contract, &contract)
                         && snapshot.targets.contains_key(&key)
                 });
-                let generated = if let Some(snapshot) = cached {
+                let files = cached.map(|snapshot| {
                     let paths = &snapshot.targets[&key];
-                    delta.cache_hits += 1;
                     snapshot
                         .files
                         .iter()
                         .filter(|file| paths.contains(&file.path))
                         .cloned()
                         .collect::<Vec<_>>()
+                });
+                if files.is_some() {
+                    delta.cache_hits += 1;
                 } else {
                     delta.renders += 1;
-                    backend::generate_with_options(
-                        contract.clone(),
-                        &selected,
-                        target,
-                        &self.config.generation,
-                    )
-                    .map_err(SessionError::Backend)?
+                    missed.push(target);
+                }
+                generated.push((key, files));
+            }
+            let mut rendered = render(&contract, &selected, &missed, &self.config.generation);
+            let mut files = Vec::new();
+            let mut targets = BTreeMap::new();
+            for (key, cached) in generated {
+                let generated = match cached {
+                    Some(files) => files,
+                    None => rendered
+                        .next()
+                        .expect("every missed target was rendered")
+                        .map_err(SessionError::Backend)?,
                 };
                 targets.insert(
                     key,

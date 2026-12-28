@@ -6,12 +6,13 @@
 #![deny(missing_docs)]
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::ambient_authority;
@@ -225,21 +226,61 @@ impl<'a> ArtifactBatch<'a> {
     }
 
     fn stage_changes(&self, root: &Dir) -> Result<Vec<StagedFile>, ArtifactError> {
-        let mut staged = Vec::new();
+        // Files of one directory share its handle: a large output has thousands
+        // of files, and most systems allow a process about a thousand handles.
+        let mut parents = BTreeMap::new();
+        let mut changes = Vec::new();
         for file in &self.files {
             if file.change() == Change::Unchanged {
                 continue;
             }
-            let parent = open_directories(root, file.path.parent().unwrap_or(Path::new("")), true)?
-                .expect("created parent directories");
-            staged.push(StagedFile::create(
-                parent,
-                file.path.file_name().expect("validated file name"),
-                file.content(),
-                file.permissions.clone(),
-            )?);
+            let path = file.path.parent().unwrap_or(Path::new(""));
+            let parent = match parents.entry(path) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => entry.insert(Arc::new(
+                    open_directories(root, path, true)?.expect("created parent directories"),
+                )),
+            };
+            changes.push((file, parent.clone()));
         }
-        Ok(staged)
+        // Each file waits for the disk, so many wait at once.
+        const WRITERS: usize = 32;
+        let next = AtomicUsize::new(0);
+        let write = || -> Result<_, ArtifactError> {
+            let mut staged = Vec::new();
+            loop {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                let Some((file, parent)) = changes.get(index) else {
+                    return Ok(staged);
+                };
+                let file = StagedFile::create(
+                    parent.clone(),
+                    file.path.file_name().expect("validated file name"),
+                    file.content(),
+                    file.permissions.clone(),
+                )?;
+                staged.push((index, file));
+            }
+        };
+        let results = std::thread::scope(|scope| {
+            let writers: Vec<_> = (1..WRITERS.min(changes.len()))
+                // Without a thread, the others do its share.
+                .filter_map(|_| std::thread::Builder::new().spawn_scoped(scope, write).ok())
+                .collect();
+            let mut results = vec![write()];
+            results.extend(writers.into_iter().map(|writer| {
+                writer
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            }));
+            results
+        });
+        let mut staged = Vec::new();
+        for result in results {
+            staged.extend(result?);
+        }
+        staged.sort_by_key(|(index, _)| *index);
+        Ok(staged.into_iter().map(|(_, file)| file).collect())
     }
 
     fn verify_existing(&self) -> Result<(), ArtifactError> {
@@ -440,14 +481,14 @@ fn read_existing(root: &Dir, path: &Path) -> Result<Option<(Vec<u8>, Permissions
 }
 
 struct StagedFile {
-    parent: Dir,
+    parent: Arc<Dir>,
     temporary: Option<OsString>,
     destination: OsString,
 }
 
 impl StagedFile {
     fn create(
-        parent: Dir,
+        parent: Arc<Dir>,
         destination: &OsStr,
         content: &[u8],
         permissions: Option<Permissions>,
