@@ -167,7 +167,7 @@ static std::string normalize_path(std::string_view path,const Source& source,Con
     if(result.empty())append_bounded(result,"/",limit,source,context);return result;
 }
 struct Url {std::string authority,path;};
-// One server URL policy (ADR 0035): a source-declared server keeps its
+// One server URL policy: a source-declared server keeps its
 // scheme; a caller override (UrlRole::Override) is https, or plain http only to
 // loopback unless allow_insecure_http is set; no userinfo, query or fragment; a valid port; a literal `.`/`..`
 // segment of an absolute URL is refused (only a relative reference is resolved);

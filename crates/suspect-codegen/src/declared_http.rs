@@ -54,7 +54,7 @@ const OPTIONS: &[(&str, &str, &str, &str)] = &[
     (
         "typescript-http",
         "/types.ts",
-        "    /** Explicit override: HTTPS, or plain HTTP to a loopback host unless allowInsecureHttp is set (ADR 0035). Declared servers keep their scheme. */\n",
+        "    /** Explicit override: HTTPS, or plain HTTP to a loopback host unless allowInsecureHttp is set. Declared servers keep their scheme. */\n",
         "    /** The server's address. This API declares HTTP servers, so both `https:` and `http:` work. */\n",
     ),
     (
@@ -78,37 +78,37 @@ const OPTIONS: &[(&str, &str, &str, &str)] = &[
     (
         "python-http",
         ".md",
-        "HTTPS, or plain HTTP to a loopback host unless ``allow_insecure_http=True`` (ADR 0035);",
+        "HTTPS, or plain HTTP to a loopback host unless ``allow_insecure_http=True``;",
         "HTTPS or plain HTTP, because this API declares HTTP servers (``allow_insecure_http=False`` refuses plain HTTP);",
     ),
     (
         "python-http",
         "/authentication.rst",
-        "HTTPS, or plain HTTP to a loopback host unless ``allow_insecure_http=True`` (ADR 0035);",
+        "HTTPS, or plain HTTP to a loopback host unless ``allow_insecure_http=True``;",
         "HTTPS or plain HTTP, because this API declares HTTP servers (``allow_insecure_http=False`` refuses plain HTTP);",
     ),
     (
         "typescript-http",
         ".md",
-        "HTTPS, or plain HTTP to a loopback host unless `allowInsecureHttp: true` is set (ADR 0035).",
+        "HTTPS, or plain HTTP to a loopback host unless `allowInsecureHttp: true` is set.",
         "HTTPS or plain HTTP, because this API declares HTTP servers (`allowInsecureHttp: false` refuses plain HTTP).",
     ),
     (
         "rust-http",
         ".md",
-        "HTTPS, or plain HTTP to a loopback host unless `allow_insecure_http` is set (ADR 0035).",
+        "HTTPS, or plain HTTP to a loopback host unless `allow_insecure_http` is set.",
         "HTTPS or plain HTTP, because this API declares HTTP servers (`allow_insecure_http: false` refuses plain HTTP).",
     ),
     (
         "swift-http",
         ".md",
-        "serverURL overrides use HTTPS or loopback\nHTTP unless the caller explicitly sets allowHTTP (ADR 0035).",
+        "serverURL overrides use HTTPS or loopback\nHTTP unless the caller explicitly sets allowHTTP.",
         "serverURL overrides use HTTPS or HTTP,\nand allowHTTP: false refuses cleartext ones.",
     ),
     (
         "cpp-http",
         ".md",
-        "HTTPS, or plain HTTP to a loopback\nhost unless `allow_insecure_http` is set (ADR 0035);",
+        "HTTPS, or plain HTTP to a loopback\nhost unless `allow_insecure_http` is set;",
         "HTTPS or plain HTTP, because\nthis API declares HTTP servers;",
     ),
     (
@@ -174,8 +174,8 @@ const OPTIONS: &[(&str, &str, &str, &str)] = &[
     (
         "php-http",
         "/Http.php",
-        "(ADR 0035). Source-declared servers keep their scheme regardless. */\n        public bool $allowInsecureHttp = false,",
-        "(allowed by default, because this API declares HTTP servers). */\n        public bool $allowInsecureHttp = true,",
+        ". Source-declared servers keep their scheme regardless. */\n        public bool $allowInsecureHttp = false,",
+        " (allowed by default, because this API declares HTTP servers). */\n        public bool $allowInsecureHttp = true,",
     ),
     (
         "rust-http",
@@ -198,7 +198,7 @@ const OPTIONS: &[(&str, &str, &str, &str)] = &[
     (
         "dart-http",
         "/client.dart",
-        "/// A `server` override is HTTPS, or plain HTTP to a loopback host unless\n/// `allowInsecureHttp` is true (ADR 0035); declared servers keep their scheme.\n",
+        "/// A `server` override is HTTPS, or plain HTTP to a loopback host unless\n/// `allowInsecureHttp` is true; declared servers keep their scheme.\n",
         "/// `server` is the server's address. This API declares HTTP servers, so both\n/// HTTPS and HTTP work unless `allowInsecureHttp` is false.\n",
     ),
     (
@@ -222,7 +222,7 @@ const OPTIONS: &[(&str, &str, &str, &str)] = &[
     (
         "swift-http",
         "/HTTPTransport.swift",
-        "Cleartext overrides\n/// require loopback or allowHTTP; declared server URLs retain their scheme (ADR 0035).\n",
+        "Cleartext overrides\n/// require loopback or allowHTTP; declared server URLs retain their scheme.\n",
         "This API declares\n/// HTTP servers, so a cleartext serverURL is refused only when allowHTTP is false.\n",
     ),
 ];

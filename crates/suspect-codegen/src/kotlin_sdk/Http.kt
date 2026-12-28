@@ -420,7 +420,7 @@ internal fun timeoutMillis(timeout: Duration): Long {
     return (timeout.toNanos() + 999999) / 1000000
 }
 
-/** One server URL policy (ADR 0035): a source-declared server keeps its scheme; a caller
+/** One server URL policy: a source-declared server keeps its scheme; a caller
  * override is https, or plain http only to loopback unless the caller opted in;
  * no userinfo, query or fragment; a valid port; literal `.`/`..` segments refused,
  * never resolved; percent-encoded octets are opaque path data sent verbatim;

@@ -653,19 +653,21 @@ def check_first(request: httpx.Request) -> None:
 
 with patch('httpx.HTTPTransport', side_effect=factory), patch('httpx.AsyncHTTPTransport', side_effect=factory):
     output = io.StringIO()
-    with patch.dict('os.environ', {'API_TOKEN': 'dx-token'}), redirect_stdout(output):
+    environment = patch.dict('os.environ', {'API_TOKEN': 'dx-token'})
+    with environment, redirect_stdout(output):
         runpy.run_path(str(PACKAGE / 'examples/quickstart.py'))
     assert output.getvalue().strip(), 'the first request prints its answer'
     check_first(seen[-1])
     assert closed == ['sync']
-    response = asyncio.run(asynchronous.first_request_async('dx-token'))
+    with environment:
+        response = asyncio.run(asynchronous.first_request_async())
     check_first(seen[-1])
     assert closed == ['sync', 'async']
     for failure_mode in ('failure', 'unexpected', 'transport'):
         mode = failure_mode
         output = io.StringIO()
-        with redirect_stdout(output):
-            assert errors.request_with_errors('dx-token') is None
+        with environment, redirect_stdout(output):
+            assert errors.request_with_errors() is None
         assert 'secret' not in output.getvalue()
     mode = 'success'
     start = len(seen)

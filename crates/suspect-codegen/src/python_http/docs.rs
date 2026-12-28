@@ -1057,17 +1057,10 @@ fn call_source(
     )
 }
 
-/// A complete program: credentials and the server come from the environment, and
-/// the answer is printed.
-fn program(
-    plan: &HttpPlan,
-    package: &PackageConfig,
-    examples: &Examples<'_>,
-    call: &NativeCall<'_>,
-) -> String {
+/// The arguments of a client that can call `operation`, one per line: credentials
+/// and the server come from the environment.
+fn client_options(plan: &HttpPlan, operation: &crate::http_protocol::OperationPlan) -> String {
     use crate::first_request::{CredentialKind, SERVER, credentials, needs_server};
-    let operation = plan.operations()[call.index].wire();
-    let (setup, invoke) = call_source(plan, examples, call, false, None);
     let mut options = String::new();
     let credentials = credentials(operation, plan.credential_env())
         .iter()
@@ -1102,36 +1095,71 @@ fn program(
     if !options.is_empty() {
         options.insert(0, '\n');
     }
-    let body = format!(
-        "with Client({options}) as client:\n{}",
-        native_examples::indent(
-            &format!("{setup}response = {invoke}\nprint(response.data)\n"),
-            4
-        )
-    );
-    let mut names = vec!["Client"];
-    for (name, usage) in [
+    options
+}
+
+/// A module of `code` with the imports that it uses.
+fn module(package: &PackageConfig, code: &str) -> String {
+    let mut names: Vec<&str> = [
+        ("ApiError", "ApiError"),
+        ("AsyncClient", "AsyncClient("),
         ("Authorization", "Authorization("),
         ("BasicAuth", "BasicAuth("),
+        ("Client", " Client("),
         ("ClientParameters", "ClientParameters("),
+        ("CodecError", "CodecError"),
+        ("JsonError", "JsonError"),
         ("JsonNumber", "JsonNumber"),
+        ("SdkError", "SdkError"),
         ("models", "models."),
         ("operations", "operations."),
-    ] {
-        if body.contains(usage) {
-            names.push(name);
+    ]
+    .into_iter()
+    .filter(|(_, usage)| code.contains(usage))
+    .map(|(name, _)| name)
+    .collect();
+    names.sort_by_key(|name| (name.starts_with(char::is_lowercase), *name));
+    let mut standard = String::new();
+    for (name, usage) in [("asyncio", "asyncio."), ("os", "os.environ[")] {
+        if code.contains(usage) {
+            standard.push_str(&format!("import {name}\n"));
         }
     }
-    names.sort_by_key(|name| (name.starts_with(char::is_lowercase), *name));
-    format!(
-        "{}from {} import {}\n\n{body}",
-        if body.contains("os.environ[") {
-            "import os\n\n"
-        } else {
-            ""
-        },
-        package.import_name,
-        names.join(", ")
+    if !standard.is_empty() {
+        standard.push('\n');
+    }
+    let line = format!("from {} import {}", package.import_name, names.join(", "));
+    let import = if line.len() <= 88 {
+        line
+    } else {
+        format!(
+            "from {} import (\n{})",
+            package.import_name,
+            names
+                .iter()
+                .map(|name| format!("    {name},\n"))
+                .collect::<String>()
+        )
+    };
+    format!("{standard}{import}\n\n{code}")
+}
+
+/// A complete program that prints the answer.
+fn program(
+    plan: &HttpPlan,
+    package: &PackageConfig,
+    examples: &Examples<'_>,
+    call: &NativeCall<'_>,
+) -> String {
+    let options = client_options(plan, plan.operations()[call.index].wire());
+    let (setup, invoke) = call_source(plan, examples, call, false, None);
+    let body = native_examples::indent(
+        &format!("{setup}response = {invoke}\nprint(response.data)\n"),
+        4,
+    );
+    module(
+        package,
+        &format!("with Client({options}) as client:\n{body}"),
     )
 }
 
@@ -1720,7 +1748,8 @@ fn guides(
     let mut quickstart_record = json!({"available":false,"reason":"no operation has both a native input example and a declared successful response"});
     if let Some(call) = first {
         let op = &plan.operations()[call.index];
-        let (client, imported) = recipe_client(plan, op);
+        let client = native_examples::indent(&client_options(plan, op.wire()), 4);
+        let client = client.trim_start_matches(' ');
         recipes.push(Recipe {
             slug: "getting-started",
             title: "First request",
@@ -1732,15 +1761,18 @@ fn guides(
             code: program(plan, package, examples, call),
         });
         let (setup, invoke) = call_source(plan, examples, call, true, None);
-        let asynchronous = format!(
-            "from __future__ import annotations\n\nimport asyncio\nfrom {import} import AsyncClient{imported}, JsonNumber, BasicAuth, Authorization, models, operations\n\n\nasync def first_request_async(token: str) -> operations.{}:\n    async with AsyncClient({client}) as client:\n        async with asyncio.timeout(30):\n{}\n\nif __name__ == \"__main__\":\n    response = asyncio.run(first_request_async(\"replace-with-your-bearer-token\"))\n    print(response.status)\n",
-            op.async_success_type,
-            native_examples::indent(&format!("{setup}return {invoke}\n"), 12)
+        let asynchronous = module(
+            package,
+            &format!(
+                "\nasync def first_request_async() -> operations.{}:\n    async with AsyncClient({client}) as client:\n        async with asyncio.timeout(30):\n{}\n\nif __name__ == \"__main__\":\n    print(asyncio.run(first_request_async()).data)\n",
+                op.async_success_type,
+                native_examples::indent(&format!("{setup}return {invoke}\n"), 12)
+            ),
         );
-        recipes.push(Recipe { slug: "async", title: "Async calls and cancellation", prose: "Use AsyncClient with ``async with`` and await each operation. In an existing event loop, await ``first_request_async(token)`` directly. ``asyncio.run`` is the standalone script entry point.\n\nThe 30-second ``asyncio.timeout`` is application policy for the awaited call. Cancellation remains on the caller task, including body reads and cleanup. It propagates as ``asyncio.CancelledError``; timeout expiry becomes ``TimeoutError`` outside the timeout context. Synchronous codec work has separate finite budgets and runs between await points.".into(), example: Some("async_client.py"), code: asynchronous });
+        recipes.push(Recipe { slug: "async", title: "Async calls and cancellation", prose: "Use AsyncClient with ``async with`` and await each operation. In an existing event loop, await ``first_request_async()`` directly. ``asyncio.run`` is the standalone script entry point.\n\nThe 30-second ``asyncio.timeout`` is application policy for the awaited call. Cancellation remains on the caller task, including body reads and cleanup. It propagates as ``asyncio.CancelledError``; timeout expiry becomes ``TimeoutError`` outside the timeout context. Synchronous codec work has separate finite budgets and runs between await points.".into(), example: Some("async_client.py"), code: asynchronous });
         let (setup, invoke) = call_source(plan, examples, call, false, None);
         let mut errors = format!(
-            "from __future__ import annotations\n\nfrom {import} import (\n    ApiError, Client{imported}, CodecError, JsonError, JsonNumber, SdkError, BasicAuth, Authorization, models, operations,\n)\n\n\ndef request_with_errors(token: str) -> operations.{} | None:\n    with Client({client}) as client:\n        try:\n{}",
+            "\ndef request_with_errors() -> operations.{} | None:\n    with Client({client}) as client:\n        try:\n{}",
             op.success_type,
             native_examples::indent(&format!("{setup}return {invoke}\n"), 12)
         );
@@ -1748,6 +1780,7 @@ fn guides(
             errors.push_str(&format!("        except operations.{} as error:\n            # error.data uses the source's selected native representation.\n            print(\"Declared API failure:\", error.status)\n", response.error_class_name));
         }
         errors.push_str("        except ApiError as error:\n            print(\"Other declared API failure:\", error.status)\n        except CodecError as error:\n            print(\"Invalid input:\", error.kind, error.path)\n        except JsonError as error:\n            print(\"JSON representation failure:\", error.kind)\n        except SdkError as error:\n            print(\"SDK failure:\", error.kind)\n    return None\n");
+        let errors = module(package, &errors);
         recipes.push(Recipe { slug: "errors", title: "Handle API and SDK failures", prose: format!("Import concrete response classes from ``{import}.operations`` or use the root ``operations`` namespace. Successful statuses return frozen classes with typed data. Declared non-success statuses raise concrete subclasses of ApiError, also with validated data. Catch one concrete class when its particular status matters; catch ApiError for other declared responses.\n\nOperation ``Success`` and ``ApiError`` aliases are type annotations, including ``typing.Never`` for an empty set. A union alias is not an exception handler.\n\nInput CodecError or JsonError can occur before transport. Unexpected status/media, invalid response data, transport failures and response limits raise SdkError. Normal HTTP error formatting omits response bodies, headers and causes. Inspect ``data`` or the bounded ``capture`` and ``cause`` attributes explicitly when needed; this recipe logs only classifications."), example: Some("errors.py"), code: errors });
         // The fixture needs a source response example, which the first request may lack.
         let fixture = ranked.iter().copied().find_map(|call| {
@@ -1821,7 +1854,7 @@ fn guides(
         });
     }
     let auth = String::from(
-        "Credentials are explicit constructor arguments keyed by the source security-scheme names. A bearer scheme accepts a token string; an API-key scheme attaches its string at the declared header, query or cookie location. BasicAuth supplies username/password and an explicit UTF-8 (default) or Latin-1 charset. OAuth/OIDC uses Authorization with a complete header, including its scheme, or a caller callback receiving CredentialRequest. The callback sees operation/scheme sources, scopes versus roles, flow URLs and discovery metadata. Async callbacks stay on the caller task. Token acquisition, refresh and discovery are application responsibilities.\n\nSecurity alternatives are OR; requirements within one alternative are AND. The first fully available alternative is selected, including an explicitly anonymous alternative. ``auth_alternative`` chooses an index explicitly. Disabled or undeclared security attaches no credentials. Conflicting attachments are rejected.\n\n``server`` selects a source server by index or declared name; ``server_variables`` overrides declared variables with enum/unknown-name checks. ``server_url`` is an explicit absolute override: HTTPS, or plain HTTP to a loopback host unless ``allow_insecure_http=True`` (ADR 0035); source-declared servers keep their scheme. Relative servers use the URL serving their source document; local files require an explicit ``document_url`` or ``server_url``. Source descriptions preserve business credential guidance; the SDK does not validate management-key permissions locally. ",
+        "Credentials are explicit constructor arguments keyed by the source security-scheme names. A bearer scheme accepts a token string; an API-key scheme attaches its string at the declared header, query or cookie location. BasicAuth supplies username/password and an explicit UTF-8 (default) or Latin-1 charset. OAuth/OIDC uses Authorization with a complete header, including its scheme, or a caller callback receiving CredentialRequest. The callback sees operation/scheme sources, scopes versus roles, flow URLs and discovery metadata. Async callbacks stay on the caller task. Token acquisition, refresh and discovery are application responsibilities.\n\nSecurity alternatives are OR; requirements within one alternative are AND. The first fully available alternative is selected, including an explicitly anonymous alternative. ``auth_alternative`` chooses an index explicitly. Disabled or undeclared security attaches no credentials. Conflicting attachments are rejected.\n\n``server`` selects a source server by index or declared name; ``server_variables`` overrides declared variables with enum/unknown-name checks. ``server_url`` is an explicit absolute override: HTTPS, or plain HTTP to a loopback host unless ``allow_insecure_http=True``; source-declared servers keep their scheme. Relative servers use the URL serving their source document; local files require an explicit ``document_url`` or ``server_url``. Source descriptions preserve business credential guidance; the SDK does not validate management-key permissions locally. ",
     );
     let authentication: Vec<_> = plan.operations().iter().map(|op|json!({"method":op.snake_name,"security":op.wire().security(),"servers":op.wire().servers()})).collect();
     recipes.insert(

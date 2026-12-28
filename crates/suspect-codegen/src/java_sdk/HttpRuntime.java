@@ -309,7 +309,7 @@ public final class HttpRuntime implements AutoCloseable {
     private static void cancel(Future<?> value){if(value!=null)try{if(!value.isDone())value.cancel(true);}catch(RuntimeException ignored){}}
 
     private static Map<String,List<String>> immutableHeaders(Map<String,List<String>> headers){var copy=new TreeMap<String,List<String>>(String.CASE_INSENSITIVE_ORDER);headers.forEach((k,v)->copy.put(k,List.copyOf(v)));return Collections.unmodifiableMap(copy);}
-    // One server URL policy (ADR 0035): a source-declared server keeps its
+    // One server URL policy: a source-declared server keeps its
     // scheme; a caller override is https, or plain http only to loopback unless
     // the caller opted in (allowInsecureHttp); no userinfo, query or fragment; a valid port; literal `.`/`..`
     // segments refused, never resolved; percent-encoded octets are opaque path

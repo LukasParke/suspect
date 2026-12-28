@@ -302,7 +302,13 @@ pub(crate) fn apply(backend: Backend, version: &str, about: &Publication, files:
             } else {
                 "<description>Canonical OpenAPI source-selected native Kotlin/JVM SDK.</description>"
             };
-            ("pom.xml", vec![(old, details)])
+            let end = if backend.name() == "java-http" {
+                "  </plugins></build>\n</project>"
+            } else {
+                "    </plugins>\n  </build>\n</project>"
+            };
+            let release = end.replace("</project>", MAVEN_RELEASE);
+            ("pom.xml", vec![(old, details), (end, release)])
         }
         "csharp-http" => (
             ".csproj",
@@ -433,6 +439,18 @@ pub(crate) fn apply(backend: Backend, version: &str, about: &Publication, files:
 fn is_single(license: &str) -> bool {
     !license.contains([' ', '('])
 }
+
+/// Maven Central takes only signed packages, through a plugin of its own. The key
+/// comes from `MAVEN_GPG_KEY` and `MAVEN_GPG_PASSPHRASE`, so a CI job needs no
+/// keyring, and the account from the server `central` in `settings.xml`.
+const MAVEN_RELEASE: &str = r#"  <profiles>
+    <!-- mvn deploy -Prelease signs the package and publishes it to Maven Central. -->
+    <profile><id>release</id><build><plugins>
+      <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-gpg-plugin</artifactId><version>3.2.8</version><configuration><signer>bc</signer></configuration><executions><execution><id>sign</id><goals><goal>sign</goal></goals></execution></executions></plugin>
+      <plugin><groupId>org.sonatype.central</groupId><artifactId>central-publishing-maven-plugin</artifactId><version>0.12.0</version><extensions>true</extensions><configuration><publishingServerId>central</publishingServerId><autoPublish>true</autoPublish></configuration></plugin>
+    </plugins></build></profile>
+  </profiles>
+</project>"#;
 
 #[cfg(test)]
 mod tests {

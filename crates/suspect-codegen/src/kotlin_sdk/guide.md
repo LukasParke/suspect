@@ -52,7 +52,7 @@ schema `$id`; locally loaded descriptions need an explicit HTTP document URL.
 Server enum/default/unknown-variable rules are enforced. The explicit
 `serverUrl` override must be HTTPS, or HTTP to a loopback host unless
 `allowInsecureHttp = true`; source-declared servers keep their scheme. Both
-refuse literal dot segments and send encoded octets verbatim (ADR 0035).
+refuse literal dot segments and send encoded octets verbatim.
 
 ## Parameters and representations
 

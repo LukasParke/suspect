@@ -209,7 +209,7 @@ module __NAMESPACE__
     end
     def valid_percent?(value) = !/%(?![0-9a-fA-F]{2})/.match?(value)
     def dot_segment?(value) = ['.', '..'].include?(value.gsub(/%2e/i, '.'))
-    # One server URL policy (ADR 0035): a source-declared server keeps its
+    # One server URL policy: a source-declared server keeps its
     # scheme; a caller override is https, or plain http only to loopback unless
     # the caller opted in (allow_insecure_http:); no userinfo, query or
     # fragment; a valid port; literal dot segments refused, never resolved;

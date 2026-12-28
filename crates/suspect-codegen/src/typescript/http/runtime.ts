@@ -9,7 +9,7 @@ export type Fetch = (input: string | URL | Request, init?: RequestInit) => Promi
 export interface ClientOptions<Scheme extends string = string> {
     /** Credentials keyed by the exact selected source security-scheme name. */
     readonly auth: Readonly<Record<Scheme, string>>;
-    /** Explicit server override: HTTPS, or plain HTTP to a loopback host unless allowInsecureHttp is set (ADR 0035). The source server remains the descriptor default and keeps its scheme. */
+    /** Explicit server override: HTTPS, or plain HTTP to a loopback host unless allowInsecureHttp is set. The source server remains the descriptor default and keeps its scheme. */
     readonly serverURL?: string;
     /** Opt in to a plain-HTTP serverURL on a non-loopback host. Defaults to false. */
     readonly allowInsecureHttp?: boolean;
@@ -266,7 +266,7 @@ function requestURL<I>(descriptor: OperationDescriptor<I, unknown, unknown>, inp
     if (/\{[^}]+\}/.test(path)) throw new RuntimeError('request-representation', 'path template contains an unbound parameter', descriptor.source, descriptor.source);
     if (path.includes('\\')) throw new RuntimeError('request-representation', 'operation path contains an unsupported backslash', descriptor.source, descriptor.source);
     try {
-        // One server URL policy (ADR 0035): a declared server keeps its scheme;
+        // One server URL policy: a declared server keeps its scheme;
         // an override is https, or plain http only to loopback unless
         // allowInsecureHttp is set; no userinfo, query or fragment; a valid port; literal
         // dot segments refused, never resolved; percent-encoded octets are
