@@ -465,6 +465,8 @@ mod tests {
         let roots = contract.schema_roots().to_vec();
         let program = OwnedCompiler::new(Config {
             max_depth: 128,
+            // Comparing the 2,000 items below takes more than this.
+            max_evaluation_steps: 1_000_000,
             ..Default::default()
         })
         .compile(contract.clone(), &roots)

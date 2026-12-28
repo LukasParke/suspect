@@ -9,19 +9,20 @@ using global::System.Text.Json;
 
 namespace __NAMESPACE__;
 
-// The shipped program is checked and indexed once per process. Each session
-// then only carries its own budgets.
+// The shipped program is indexed once per process. Each session then only
+// carries its own budgets. The generator checked that program, so only a
+// program that a caller passes in is checked here.
 internal sealed class CheckedProgram
 {
-    private static readonly Lazy<CheckedProgram> _shipped = new(() => new CheckedProgram(ValidationProgram.Data));
+    private static readonly Lazy<CheckedProgram> _shipped = new(() => new CheckedProgram(ValidationProgram.Data, true));
     internal static CheckedProgram Shipped => _shipped.Value;
     internal readonly JsonElement[] Nodes;
     internal readonly HashSet<int> Roots = new();
     internal readonly int MaxDepth, MaxNumberBytes, MaxEvaluationSteps, MaxEqualitySteps;
 
-    internal CheckedProgram(JsonElement program)
+    internal CheckedProgram(JsonElement program, bool shipped = false)
     {
-        ValidationProgramGuard.Check(program);
+        if (!shipped) ValidationProgramGuard.Check(program);
         // A caller-owned JsonDocument may be disposed as soon as this returns.
         program = program.Clone();
         Nodes = program.GetProperty("nodes").EnumerateArray().ToArray();
