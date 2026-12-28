@@ -2,7 +2,7 @@
 // when the checked program declares the scoped v2 profile.
 
 internal object ValidationProgram {
-    val compiled: ScopedProgram = ScopedProgram(Json.metadata("validation.json"))
+    val compiled: ScopedProgram = ScopedProgram(PlanRows("validation.json"))
     val nodes: List<JsonObject> get() = compiled.nodes
     val roots: Map<SourceLocation, Int> get() = compiled.roots
     val limits: JsonObject get() = compiled.limits
@@ -32,25 +32,33 @@ internal val scopedKeyOrder: Comparator<String> = Comparator { left, right ->
     if (order != 0) order else if (a == left.length && b == right.length) 0 else if (a == left.length) -1 else 1
 }
 
-/** Checked in Rust before emission and structurally rechecked on native load. */
-internal class ScopedProgram(value: JsonObject) {
-    val nodes: List<JsonObject> = value.array("nodes").map { it as JsonObject }
+/** A validation program. The generator checks the one of this package, so its
+ * parts are only read, each on first use; any other program is checked here.
+ */
+internal class ScopedProgram private constructor(
+    value: JsonObject,
+    val nodes: List<JsonObject>,
+    private val selected: List<JsonObject>,
+    checked: Boolean,
+) {
+    constructor(value: JsonObject) : this(value, value.array("nodes").map { it as JsonObject }, value.array("roots").map { it as JsonObject }, false)
+    constructor(plan: PlanRows) : this(plan.members, plan.list("nodes") { it as JsonObject }, plan.list("roots") { it as JsonObject }, true)
     val limits: JsonObject = value.obj("limits")
-    val roots: Map<SourceLocation, Int>
+    val roots: Map<SourceLocation, Int> by lazy { selected.associate { it.source() to it.number("target") } }
     init {
         require(value.text("version") == "suspect.validation.experimental.v2" && value.text("profile") == "oas31-jsonschema202012-static-applicators") { "unknown scoped validation version/profile" }
+        if (!checked) admit()
+    }
+    private fun admit() {
         require(nodes.size <= 16_384)
         require(limits.number("maxDepth") <= 128 && limits.number("maxNumberBytes") <= 4096)
         for (name in listOf("maxEvaluationSteps", "maxEqualitySteps", "maxErrors")) require(limits.number(name) <= Json.MAX_WORK)
         val identities = nodes.map { it.source().also(::location) }
         require(identities.toSet().size == identities.size) { "duplicate schema identity" }
-        val rootEntries = value.array("roots").map { it as JsonObject }
-        require(rootEntries.map { it.source() }.toSet().size == rootEntries.size)
-        roots = rootEntries.associate { root ->
-            val source = root.source().also(::location)
-            val target = root.number("target")
+        require(roots.size == selected.size)
+        for ((source, target) in roots) {
+            location(source)
             require(target in nodes.indices && nodes[target].source() == source)
-            source to target
         }
         for (node in nodes) checkNode(node)
     }

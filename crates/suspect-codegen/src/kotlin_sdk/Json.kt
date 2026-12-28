@@ -151,13 +151,16 @@ public object Json {
     // The generator refuses to write larger package metadata.
     private const val MAX_METADATA_BYTES: Int = 16 * 1024 * 1024
 
-    /** Reads metadata that ships in this package. The limits for data from callers and servers don't apply to it. */
-    internal fun metadata(name: String): JsonObject {
+    /** Reads a file that ships in this package. */
+    internal fun shipped(name: String): ByteArray {
         val bytes = Json::class.java.getResourceAsStream(name)?.use { it.readNBytes(MAX_METADATA_BYTES + 1) }
             ?: error("generated $name is missing")
         check(bytes.size <= MAX_METADATA_BYTES) { "generated $name is too large" }
-        return Parser(bytes.toString(Charsets.UTF_8), JsonBudget(JsonLimits(), {}, Int.MAX_VALUE, Int.MAX_VALUE)).document() as JsonObject
+        return bytes
     }
+    /** Parses metadata of this package. The limits for data from callers and servers don't apply to it. */
+    internal fun metadata(text: String): JsonValue =
+        Parser(text, JsonBudget(JsonLimits(), {}, Int.MAX_VALUE, Int.MAX_VALUE)).document()
 
     /** Parse a document, retaining exact numbers and distinct Unicode keys. */
     public fun parse(text: String, limits: JsonLimits = JsonLimits()): JsonValue = parseChecked(text, limits) {}

@@ -797,6 +797,7 @@ pub(crate) fn reserved_types() -> BTreeSet<String> {
         "SchemaValidation",
         "ValidationSession",
         "ModelBudget",
+        "PlanRows",
         "ValidationProgram",
         "GeneratedExamples",
         "URI",
