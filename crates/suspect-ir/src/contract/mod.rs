@@ -8,6 +8,7 @@ mod compile;
 mod http;
 mod http_compile;
 mod http_validate;
+mod merge;
 mod method;
 mod payload;
 mod portable;
@@ -140,13 +141,13 @@ impl std::fmt::Display for ContractError {
 }
 impl std::error::Error for ContractError {}
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Document {
     raw: Value,
     spans: BTreeMap<String, Range<usize>>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct SchemaNode {
     id: SchemaId,
     span: Range<usize>,
@@ -282,7 +283,7 @@ fn method_and_route(op_source: &SourceId) -> Option<(String, String)> {
 }
 
 /// An immutable, owned snapshot independent of workspace/document lifetimes.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Contract {
     entry: Uri,
     openapi_version: String,
@@ -295,6 +296,8 @@ pub struct Contract {
     schema_contexts: BTreeMap<SourceId, Vec<SchemaContext>>,
     resources: resources::ResourceIndex,
     http: http::HttpIndex,
+    /// Where the parts of merged schemas were declared; see [`Contract::with_merged_objects`].
+    origins: BTreeMap<SourceId, SourceId>,
 }
 
 impl Contract {

@@ -2446,6 +2446,7 @@ dependencies = [
  "serde_json",
  "suspect-ir",
  "suspect-low",
+ "suspect-ref",
  "suspect-schema",
  "suspect-source",
  "tempfile",

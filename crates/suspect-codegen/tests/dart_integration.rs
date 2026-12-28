@@ -187,7 +187,7 @@ fn rich_api() -> Value {
         ),
         (
             "Checked",
-            json!({"allOf":[{"type":"object","required":["a"],"properties":{"a":{"type":"string"}}},{"type":"object","required":["b"],"properties":{"b":{"type":"number"}}}]}),
+            json!({"allOf":[{"type":"object","required":["a"],"properties":{"a":{"type":"string"}}},{"type":"object","required":["b"],"properties":{"b":{"type":"number"}},"patternProperties":{"^x-":true}}]}),
         ),
         (
             "Bag",

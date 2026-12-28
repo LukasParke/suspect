@@ -183,7 +183,14 @@ pub(super) fn capture(
     };
     if let Err(findings) = result {
         snapshot.status = PlanStatus::Unavailable;
-        snapshot.findings.extend(findings);
+        snapshot
+            .findings
+            .extend(findings.into_iter().map(|mut finding| {
+                if let Some(source) = &mut finding.source {
+                    source.declared(&contract);
+                }
+                finding
+            }));
     }
     if snapshot
         .models
