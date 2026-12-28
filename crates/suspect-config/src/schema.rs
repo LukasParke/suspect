@@ -723,7 +723,7 @@ pub static RELEASE_FIELDS: &[Setting] = &[
     row(
         "tag",
         Kind::Str,
-        "The tag that triggers the release workflow; `v` plus the version when unset.",
+        "The tag that starts the release workflow; `v` plus the version when unset.",
     ),
     row(
         "targets",
@@ -748,12 +748,18 @@ pub static RELEASE_TARGET_FIELDS: &[Setting] = &[
     row(
         "registry",
         Kind::Str,
-        "Registry id (`npm`, `pypi`, `maven-central`, ...).",
+        "Registry id (`npm`, `pypi`, `maven-central`, ...). Unset: the usual one of the backend.",
     ),
     row(
         "publish",
         Kind::Str,
-        "Exact publish command, run in `directory`.",
+        "The command that builds and publishes the package, run in `directory` with `VERSION` set. \
+         Unset: what the registry needs.",
+    ),
+    row(
+        "secrets",
+        Kind::List,
+        "GitHub secrets that the release workflow passes to `publish` as environment variables.",
     ),
     row(
         "version",

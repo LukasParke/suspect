@@ -47,7 +47,7 @@ pub fn manifest() -> Value {
     let mut target = json!({
         "type": "object",
         "additionalProperties": false,
-        "required": ["backend", "directory", "package", "registry", "publish"],
+        "required": ["backend", "directory", "package"],
         "properties": {},
     });
     for field in RELEASE_TARGET_FIELDS {
@@ -237,11 +237,10 @@ mod tests {
         let target = &release["properties"]["targets"]["items"];
         assert_eq!(target["additionalProperties"], false);
         assert_eq!(target["properties"]["depends_on"]["type"], "array");
-        assert!(
-            target["required"]
-                .as_array()
-                .unwrap()
-                .contains(&json!("publish"))
+        assert_eq!(
+            target["required"],
+            json!(["backend", "directory", "package"]),
+            "known registries need no command"
         );
     }
 }
