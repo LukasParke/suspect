@@ -221,11 +221,11 @@ impl std::fmt::Display for ResourceResolutionError {
 }
 impl std::error::Error for ResourceResolutionError {}
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct ResourceIndex {
     documents: BTreeMap<suspect_source::Uri, Option<ResourceScope>>,
     resources: BTreeMap<ResourceId, Vec<Resource>>,
-    scopes: BTreeMap<SourceId, Vec<Option<ResourceScope>>>,
+    pub(super) scopes: BTreeMap<SourceId, Vec<Option<ResourceScope>>>,
     aliases: BTreeMap<String, BTreeSet<ResourceId>>,
     dynamics: BTreeMap<SchemaId, DynamicReference>,
 }

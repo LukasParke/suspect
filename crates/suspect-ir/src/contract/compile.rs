@@ -105,6 +105,7 @@ pub(super) fn snapshot(entry: Uri, openapi_version: String) -> Contract {
         schema_contexts: BTreeMap::new(),
         resources: super::resources::ResourceIndex::default(),
         http: super::http::HttpIndex::default(),
+        origins: BTreeMap::new(),
     }
 }
 

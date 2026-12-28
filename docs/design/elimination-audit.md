@@ -455,8 +455,10 @@ Gate: `crates/suspect-codegen/tests/dart_elimination.rs` (Dart 3.9.4 via
 mise), two layers:
 
 - **Structural gate (runs, green):** the launcher byte-identity property
-  holds exactly — when the unrelated operation is added, only the 8
-  per-contract files differ (`doc/API.md`, `doc/validation-program.json`,
+  holds exactly — when the unrelated operation is added, only the 11
+  per-contract files differ (`README.md` and `example/quickstart.dart`, whose
+  first request is the simplest one in the API, `doc/API.md`,
+  `doc/operations/other.md`, `doc/validation-program.json`,
   `example/source_examples.dart`, `lib/src/client.dart`,
   `lib/src/models.dart`, `lib/src/program.dart`, `lib/src/protocol.dart`,
   `sdk-manifest.json`) and all 25 shared runtime parts are byte-identical;
@@ -642,7 +644,7 @@ measuring `$LOADED_FEATURES`:
 | Kotlin | per-operation classes + R8/JVM | `javap` consumer-unit gate (880 B unit, byte-identical) + pom dependency gate (stdlib+coroutines only) | R8 shrink measurement |
 | Java | per-operation classes + R8/JVM | `javap` consumer-unit gate (1 529 B unit, byte-identical) + zero-dependency pom gate | R8 shrink measurement |
 | C# | IL trimming | `PublishTrimmed` gate: unrelated ops trimmed from `Client`; consumer refs gate; zero-PackageReference gate; +17 920 B publish delta | trim-annotated SDK (IL2104) re-measurement |
-| Dart | AOT tree shaking + zero-dependency pubspec | structural emission gate green (launcher byte-identity: 8 per-contract files, 25 shared parts identical; zero-dep offline resolution); AOT consumer gate **blocked** — emitted package fails `dart analyze` (4 emission defects recorded, 1 universal); AOT behavior measured on repaired copies: **0 B additivity** for one-op/codec-only, function-level code shedding, validation-program data retention (size-neutral) recorded | emission-defect fixes, then unignore `dart_consumers_eliminate_unrelated_operations` |
+| Dart | AOT tree shaking + zero-dependency pubspec | structural emission gate green (launcher byte-identity: 11 per-contract files, 25 shared parts identical; zero-dep offline resolution); AOT consumer gate **blocked** — emitted package fails `dart analyze` (4 emission defects recorded, 1 universal); AOT behavior measured on repaired copies: **0 B additivity** for one-op/codec-only, function-level code shedding, validation-program data retention (size-neutral) recorded | emission-defect fixes, then unignore `dart_consumers_eliminate_unrelated_operations` |
 | C++ | `--gc-sections` / `-dead_strip` | `cmake`/`clang++` consumer binaries: codec-only sheds everything (byte-identical, 16 840 B); dead-strip sheds all unrelated operation code (identical 778-symbol table); schema codec-data retention (+16 512 B) recorded | — |
 | PHP | conditional emission + autoload | Composer classmap gate + `get_included_files()` reachability (codec consumer sheds the whole client surface) | — |
 | Ruby | conditional emission + require | gemspec dependency gate + `$LOADED_FEATURES` reachability (codec consumer sheds the whole client surface) | — |

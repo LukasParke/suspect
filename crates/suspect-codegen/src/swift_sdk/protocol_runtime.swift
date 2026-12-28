@@ -308,7 +308,7 @@ extension HTTPBuild {
             guard alternatives.indices.contains(selected), available(selected) else { throw JsonError(.representation, "selected security alternative has missing credentials") }
             index = selected
         } else {
-            guard let first = alternatives.indices.first(where: available) else { throw JsonError(.representation, "no security alternative has all required credentials") }
+            guard let first = alternatives.indices.first(where: available) else { throw JsonError(.representation, "no credentials: the operation needs \(alternatives.map { $0.map(\.name).joined(separator: " and ") }.joined(separator: ", or "))") }
             index = first
         }
         for requirement in alternatives[index] {

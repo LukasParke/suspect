@@ -106,16 +106,17 @@ fn emit_package(
         .into_iter()
         .map(|file| (file.path.clone(), file))
         .collect();
-    let mut packed_files: Vec<_> = files
-        .keys()
-        .map(|path| {
-            path.strip_prefix("typescript/")
-                .expect("codec plan artifacts share the TypeScript root")
-                .to_owned()
-        })
-        .chain(["dist", "source/index.ts", "README.md", "tsconfig.json"].map(str::to_owned))
-        .collect();
-    packed_files.sort();
+    // What an application loads or reads. The sources and the evidence about
+    // them stay in the repository, which the package names.
+    let mut packed_files = vec![
+        "dist/**/*.js",
+        "dist/**/*.d.ts",
+        "!dist/examples",
+        "README.md",
+    ];
+    if files.contains_key("typescript/http.md") {
+        packed_files.push("http.md");
+    }
     let mut exports = BTreeMap::from([
         (".", entry("source/index")),
         ("./models", entry("models")),
@@ -172,7 +173,7 @@ fn emit_package(
         "compilerOptions": {
             "target": "ES2022", "module": "NodeNext", "moduleResolution": "NodeNext",
             "strict": true, "exactOptionalPropertyTypes": true, "noUncheckedIndexedAccess": true,
-            "declaration": true, "declarationMap": true, "sourceMap": true,
+            "declaration": true,
             "rootDir": ".", "outDir": "dist", "noEmitOnError": true,
             "forceConsistentCasingInFileNames": true,
         },
@@ -246,21 +247,71 @@ fn emit_package(
 }
 
 fn http_readme(plan: &HttpPlan, config: &PackageConfig) -> String {
-    let example = plan.first_request().map_or_else(
-        || "No operations were selected.\n".into(),
-        |recipe| format!("```ts\n{}```\n", recipe.source(&config.name)),
-    );
     let label = view_label(plan.codecs());
     let views = if label == "Neutral" {
-        "`http-manifest.json` records `directionPolicy` as `neutral-equivalent`: the selected closure declares no directional annotations, so one neutral validation program serves both request and response directions and model names stay neutral.".to_owned()
+        "Requests and responses share their models, because no field is read-only or write-only (`directionPolicy` is `neutral-equivalent`).".to_owned()
     } else {
         format!(
             "The package implements the {label} model views: operation inputs bind Request-view models and declared success bodies bind Response-view models, and `models` plus `codecs` export every view's symbols and validated codecs. `http-manifest.json` records `directionPolicy` as `oas31-required-applicability-v1`: an explicit OpenAPI 3.1 context requiredness policy under which only the required presence proven directional for the view is relaxed. Supplied read-only and write-only values stay present and are validated; nothing is stripped, defaulted or reordered. This is not unmodified neutral validation and not OpenAPI 3.0 normative behavior. Directional annotations whose applicability cannot be proven are a source-linked planning error, not a silent fallback."
         )
     };
+    let opening = crate::first_request::Opening {
+        package: &config.name,
+        language: "TypeScript",
+        requires: &format!(
+            "Node.js {NODE_MINIMUM_MAJOR} or newer, a browser or another runtime with `fetch`"
+        ),
+        install: format!("```sh\nnpm install {}\n```", config.name),
+        fence: "ts",
+        example: plan.first_request().and_then(|first| {
+            let operation = plan
+                .protocol()
+                .operations()
+                .iter()
+                .find(|operation| operation.source().use_site().source() == &first.source)?;
+            Some((
+                operation,
+                first.program(&config.name, operation, plan.credential_env())?,
+            ))
+        }),
+        file: None,
+    }
+    .render(plan.protocol(), plan.credential_env());
     format!(
-        "# {}\n\nOpenAPI HTTP operations with validated native model codecs. The exact admitted capability profile, source operations and wire descriptors are recorded in [http-manifest.json](http-manifest.json). This package does not claim blanket OpenAPI protocol coverage.\n\n## First request\n\n{example}\nSupply explicit client policy as documented in [http.md](http.md). Operations with no required inputs can be called without an empty object; anonymous clients need no options. Ordinary values are native object literals, strings, booleans, bigint integers and exact JsonNumber decimals. This recipe is compiled in `examples/first-request.ts`.\n\nThe operation returns its declared success union; declared API errors have operation-specific guards. Pass cancellation through call options. SSE and JSON Lines expose native AsyncIterable items: consume them, break/return the iterator, or abort the call to release its reader. JSON-looking SSE data and [DONE] remain strings. Byte bodies and multipart files use finite in-memory Uint8Array data.\n\nCredentials are caller-supplied, redirects are errors, and requests are not retried. Required response headers and declared links are available as typed data/metadata. `mediaType` identifies the matched declaration for response narrowing; wildcard request bodies explicitly name their source range. Schema defaults are never injected. Request, response, part and streaming budgets are finite and caller limits can only reduce the generated ceilings. Native Fetch platform restrictions, including browser Cookie and TRACE limitations, are documented in [http.md](http.md).\n\n## Model views\n\n{views}\n\nThe package root exports `createClient`, the `operations`, `models` and `codecs` namespaces, and exact JSON support. The `/operations`, `/models`, `/codecs` and `/json` subpaths preserve module identities. TypeScript consumers should enable `strict`, `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`. JavaScript uses the same ESM exports.\n\n## Documentation\n\n[HTTP operations](http.md), [models](models.md), [codecs](codecs.md) and [validation](validation.md) retain source identities. The TypeDoc configuration and documentation manifests are included. Native HTML is built and verified separately. The package has zero runtime dependencies.\n\n## Build and pack\n\nThe build toolchain is pinned to Node {NODE_VERSION}, npm {NPM_VERSION} and TypeScript {TYPESCRIPT_VERSION}; the source tree includes the reviewed lock.\n\n```sh\nnpm ci --ignore-scripts\nnpm run build\nnode dist/examples/validated.js\nnpm pack --ignore-scripts\n```\n\nBuild and packing are explicit. No install, prepare or publication hook runs automatically. npm omits package-lock.json from tarballs; retain the source directory for reproducible rebuilds.\n",
-        config.name,
+        "{opening}\
+## How calls behave
+
+- A call returns the declared responses as a union with `status`, `data`, `headers` and `typedHeaders`. A declared error response is thrown and has a guard per operation, such as `operations.isGetPetError(error)`.
+- Requests are sent once. The client doesn't retry, and a redirect is an error.
+- `client.operation(input, {{ signal }})` cancels a call. An event stream is an `AsyncIterable`; leaving the loop closes it.
+- Integers that can exceed 2^53 are `bigint`, and decimals are `JsonNumber`, which keeps every digit.
+- A default that the API documents is not sent unless you pass it.
+- Requests, responses and stream items have size limits. Client options can lower them.
+
+[http.md](http.md) covers bodies, files, streams, servers, credentials and what browsers don't allow.
+
+## Imports
+
+The package root exports `createClient`, the `operations`, `models` and `codecs` namespaces, and exact JSON. `/operations`, `/models`, `/codecs` and `/json` export one of them each. Set `strict`, `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess` in your `tsconfig.json` to get everything the types can tell you. The package has no runtime dependencies.
+
+{views}
+
+## Reference
+
+- [Operations](http.md), [models](models.md), [codecs](codecs.md) and [validation](validation.md)
+- [http-manifest.json](http-manifest.json) lists every operation and the place in the API description it comes from
+
+## Build from source
+
+The build is pinned to Node {NODE_VERSION}, npm {NPM_VERSION} and TypeScript {TYPESCRIPT_VERSION}, and runs only when you ask for it:
+
+```sh
+npm ci --ignore-scripts
+npm run build
+node dist/examples/validated.js
+npm pack --ignore-scripts
+```
+"
     )
 }
 

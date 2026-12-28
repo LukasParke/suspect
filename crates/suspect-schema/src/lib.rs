@@ -48,7 +48,7 @@ use std::cell::RefCell;
 use rustc_hash::FxHashMap;
 use suspect_low::{NodeRef, Pointer};
 
-pub use config::Config;
+pub use config::{Config, DEFAULT_WORK};
 pub use errors::{CompileError, SchemaError, SchemaErrorKind};
 pub use owned::{
     OwnedCompileError, OwnedCompileErrorKind, OwnedCompiler, OwnedFinding, OwnedOutcome,

@@ -575,10 +575,9 @@ fn nested_input_status_sync_async_no_input_and_control_apis_are_captured() {
         no_input.descriptor["parameters"]["noInputAsyncMethod"]["parameters"],
         json!([])
     );
-    // An operation with optional query members still has the actual explicit
-    // input signature. Java does not invent a default argument or overload.
+    // The source requires none of these inputs, so the call needs none either.
     let list = operation(&native, "listThings");
-    assert_eq!(list.descriptor["parameters"]["canCallWithoutInput"], false);
+    assert_eq!(list.descriptor["parameters"]["canCallWithoutInput"], true);
     assert_eq!(
         list.descriptor["constructor"]["input"]["canInitializeWithoutArguments"],
         true
@@ -859,14 +858,13 @@ fn methods_no_input_overloads_and_status_return_shape_changes_are_reported() {
             renamed.native[0].changes
         );
     }
-    let no_input =
-        edit(
-            api(),
-            |api| {
-                api["paths"]["/status"]["get"]["parameters"] =
-                    json!([{"name":"optional","in":"query","schema":{"type":"string"}}])
-            },
-        );
+    let no_input = edit(
+        api(),
+        |api| {
+            api["paths"]["/status"]["get"]["parameters"] =
+                json!([{"name":"needed","in":"query","required":true,"schema":{"type":"string"}}])
+        },
+    );
     let next = operation(no_input.native[0].after.as_ref().unwrap(), "readStatus");
     assert_eq!(next.descriptor["parameters"]["canCallWithoutInput"], false);
     assert!(!next.symbols.contains_key("no-input-method"));
@@ -1394,7 +1392,11 @@ fn native_canonical_package_and_compatibility_metadata_match_public_jvm_types() 
         json!({"$ref":"#/components/schemas/Client"});
     let (path, contract) = fixture(&value);
     let root = path.parent().unwrap();
-    let native = snapshot(contract.clone(), &target());
+    // The installed codecs name the portable documents, so the snapshot must too.
+    let native = snapshot(
+        backend::portable(&contract, &selected(&contract)).0,
+        &target(),
+    );
     for file in backend::generate(contract.clone(), &selected(&contract), &target()).unwrap() {
         let path = root.join(file.path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

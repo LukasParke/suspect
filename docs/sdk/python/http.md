@@ -42,7 +42,7 @@ emission, including explicit reserved import names. The package uses Python
 - `src/<import>/__init__.py`, `py.typed`, `_client.py`, `_runtime.py`.
 - `src/<import>/models.py`, `model_codecs.py` and exact JSON/validation/codec
   runtime artifacts from the codec plan.
-- `src/<import>/http-manifest.json` and `examples.json`.
+- `src/<import>/http-manifest.json` and `examples.json`, which the wheel leaves out.
 - `docs/{index,api,operations,examples}.rst`, `docs/conf.py`, pinned
   `docs/requirements.txt` and `docs/source-bindings.json`.
 - `examples/validated.py`.

@@ -856,6 +856,32 @@ fn docs(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
     if !aggregates.is_empty() {
         coverage["validatedAggregates"] = json!(aggregates);
     }
+    let first = super::protocol_examples::first_request(plan, module);
+    let snippet = first.as_ref().map(|(_, program)| OutFile {
+        path: "Snippets/Quickstart.swift".into(),
+        content: program.clone(),
+    });
+    let mut readme = crate::first_request::Opening {
+        package: &package.name,
+        language: "Swift",
+        requires: "Swift 6 on macOS 13, iOS 16, tvOS 16, watchOS 9 or Linux",
+        install: format!(
+            "Add the package to your `Package.swift`, with the path or URL you keep it at:\n\n```swift\n.package(name: {name}, path: \"../{}\")\n```\n\nThen add the product to your target:\n\n```swift\n.product(name: {name}, package: {name})\n```",
+            package.name,
+            name = q(&package.name),
+        ),
+        fence: "swift",
+        example: first,
+        file: Some("Snippets/Quickstart.swift"),
+    }
+    .render(&plan.protocol, plan.credential_env.as_ref());
+    if snippet.is_some() {
+        readme.push_str("Run it with `swift run Quickstart`.\n\n");
+    }
+    let _ = write!(
+        readme,
+        "## Documentation\n\nThe DocC catalog in `Sources/{module}/{module}.docc` has a guide, every operation and every model. Xcode builds it with Product > Build Documentation.\n"
+    );
     vec![
         OutFile {
             path: format!("Sources/{module}/{module}.docc/{module}.md"),
@@ -879,14 +905,11 @@ fn docs(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
         },
         OutFile {
             path: "README.md".into(),
-            content: format!(
-                "# {}\n\nGenerated Swift 6 package, version {}.\n\n```sh\nswift build\nswift test\nswift package dump-symbol-graph\n```\n\nNative documentation is in `Sources/{module}/{module}.docc`. Build it with\n`docc convert` using the symbol graphs produced by SwiftPM.\nSee GettingStarted for the compiled source-backed call sites; OperationReference\nlists every operation one article per API tag, and ModelsAndCodecs links bounded\nalphabetical model-declaration articles.\n`validation-program.json`, `sdk-manifest.json` and `example-coverage.json`\nrecord source identities, runtime policy, symbols and example origins.\n",
-                escaped(&package.name),
-                escaped(&package.version)
-            ),
+            content: readme,
         },
     ]
     .into_iter()
+    .chain(snippet)
     .chain(
         operation_articles
             .into_iter()

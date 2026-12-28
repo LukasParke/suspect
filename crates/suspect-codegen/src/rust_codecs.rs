@@ -25,10 +25,10 @@ pub struct JsonLimits {
 impl Default for JsonLimits {
     fn default() -> Self {
         Self {
-            max_input_bytes: 8 * 1024 * 1024,
-            max_output_bytes: 8 * 1024 * 1024,
+            max_input_bytes: crate::limits::BODY_BYTES,
+            max_output_bytes: crate::limits::BODY_BYTES,
             max_depth: 128,
-            max_work: 32 * 1024 * 1024,
+            max_work: crate::limits::WORK,
         }
     }
 }
@@ -53,7 +53,7 @@ impl Default for CodecConfig {
             schema: Config::default(),
             json_limits: JsonLimits::default(),
             max_conversion_depth: 128,
-            max_conversion_steps: 32 * 1024 * 1024,
+            max_conversion_steps: crate::limits::WORK,
             dialect: crate::schema_view::DialectPolicy::default(),
         }
     }
@@ -130,7 +130,7 @@ pub(crate) fn cargo_manifest(package_name: &str, version: &str, http: bool) -> S
     };
     let default = if http { "\"reqwest-rustls\"" } else { "" };
     let include = if http {
-        "[\"src/**\", \"README.md\", \"models.md\", \"docs/**\", \"http-manifest.json\", \"examples.json\", \"examples.md\", \"examples/**\"]"
+        "[\"src/**\", \"README.md\", \"models.md\", \"docs/**\", \"examples/**\"]"
     } else {
         "[\"src/**\", \"README.md\", \"docs/**\"]"
     };

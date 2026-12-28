@@ -1,6 +1,6 @@
 import { stringifyJson } from './json.js';
 import type { ApiResponse, CallOptions, ClientOptions as TransportOptions, CredentialValue, MediaPlan, OperationDescriptor, RuntimeLimits } from './http/types.js';
-import { ApiError, BodyReader, Control, RuntimeError, budget, byteLength, copyBytes, isBytes, cancelBody, capture, decodeJson, decodeUtf8, encodeJson, utf8Length, errorSnapshot, freezeMetadata, isSdkError, limitBytes, objectData, plainObject, requestFailure, responseFailure, validatedWire } from './http/common.js';
+import { ApiError, BodyReader, Control, RuntimeError, budget, byteLength, copyBytes, isBytes, cancelBody, capture, decodeJson, decodeUtf8, encodeJson, utf8Length, errorSnapshot, freezeMetadata, inputHint, isSdkError, limitBytes, objectData, plainObject, requestFailure, responseFailure, validatedWire } from './http/common.js';
 import { canonicalMedia, forbiddenBody, parseMedia, selectMedia, selectResponse } from './http/media.js';
 import { decodeForm, decodeMultipart, encodeForm, encodeMultipart } from './http/parts.js';
 import { credentials, serverURL, setHeader } from './http/security.js';
@@ -113,8 +113,10 @@ export async function executeOperation<I, S>(descriptor: OperationDescriptor<I>,
         let data: Record<string, unknown>;
         try {
             data = objectData(input);
-            if (Object.keys(data).some(key => !descriptor.inputMembers.includes(key))) throw new TypeError('undeclared operation input member');
         } catch (error) { throw new RuntimeError('request-validation', 'operation input must have only declared own data members', descriptor.source, descriptor.source, error); }
+        // The name is code the caller wrote, so it helps and gives nothing away.
+        const undeclared = Object.keys(data).find(key => !descriptor.inputMembers.includes(key));
+        if (undeclared !== undefined) throw new RuntimeError('request-validation', `the operation has no input named ${JSON.stringify(undeclared.slice(0, 64))}; ${inputHint(undeclared, descriptor.inputMembers)}`, descriptor.source, descriptor.source);
         const limits = limitsFor(descriptor, client);
         const captureMaximum = budget(client.maxErrorCaptureBytes, 64 * 1024, 'maxErrorCaptureBytes', descriptor.source);
         const headers = new Headers();
@@ -211,7 +213,7 @@ export async function executeOperation<I, S>(descriptor: OperationDescriptor<I>,
         } catch (error) {
             if (isSdkError(error)) throw error;
             control.check();
-            throw new RuntimeError('transport', 'request transport failed', descriptor.source, descriptor.source, error);
+            throw new RuntimeError('transport', 'the request failed', descriptor.source, descriptor.source, error);
         }
         control.check();
         const selected = selectResponse(descriptor.wire, response.status);

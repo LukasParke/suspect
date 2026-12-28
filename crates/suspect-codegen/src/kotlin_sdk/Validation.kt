@@ -53,32 +53,32 @@ public class EvaluationException(/** The source-linked evaluation failure. */ pu
  * traversal, selected-branch checks, parent checks and logical trials in a call.
  * Callers may lower ceilings, including to zero; source constraints are unchanged.
  * @property json JSON parsing/writing ceilings.
- * @property maxModelSteps Native traversal visits, at most 100000.
- * @property maxModelBytes Bytes examined/copied by native conversion, at most 16 MiB.
- * @property maxEvaluationSteps Schema/keyword/collection/NFA visits, at most 100000.
- * @property maxEqualitySteps Structural equality pairs, at most 100000.
- * @property maxNumericSteps Bounded exact arithmetic work, at most 100000.
- * @property maxValidationBytes Text scanned/compared by assertions, at most 16 MiB.
+ * @property maxModelSteps Native traversal visits, at most 134217728.
+ * @property maxModelBytes Bytes examined/copied by native conversion, at most 128 MiB.
+ * @property maxEvaluationSteps Schema/keyword/collection/NFA visits, at most 134217728.
+ * @property maxEqualitySteps Structural equality pairs, at most 134217728.
+ * @property maxNumericSteps Bounded exact arithmetic work, at most 134217728.
+ * @property maxValidationBytes Text scanned/compared by assertions, at most 128 MiB.
  */
 public data class CodecLimits(
     /** JSON representation ceilings. */
     public val json: JsonLimits = JsonLimits(),
     /** Shared native traversal visits. */
-    public val maxModelSteps: Int = 100_000,
+    public val maxModelSteps: Int = Json.MAX_WORK,
     /** Shared native conversion UTF-8 bytes. */
-    public val maxModelBytes: Int = 16 * 1024 * 1024,
+    public val maxModelBytes: Int = Json.MAX_WORK,
     /** Shared schema/keyword/collection/NFA visits. */
-    public val maxEvaluationSteps: Int = 100_000,
+    public val maxEvaluationSteps: Int = Json.MAX_WORK,
     /** Shared structural equality pairs. */
-    public val maxEqualitySteps: Int = 100_000,
+    public val maxEqualitySteps: Int = Json.MAX_WORK,
     /** Shared exact arithmetic work. */
-    public val maxNumericSteps: Int = 100_000,
+    public val maxNumericSteps: Int = Json.MAX_WORK,
     /** Shared UTF-8 text examined by assertions. */
-    public val maxValidationBytes: Int = 16 * 1024 * 1024,
+    public val maxValidationBytes: Int = Json.MAX_WORK,
 ) {
     init {
-        require(listOf(maxModelSteps, maxEvaluationSteps, maxEqualitySteps, maxNumericSteps).all { it in 0..100000 }
-            && maxModelBytes in 0..16777216 && maxValidationBytes in 0..16777216) { "codec limits must be within the finite profile" }
+        require(listOf(maxModelSteps, maxEvaluationSteps, maxEqualitySteps, maxNumericSteps).all { it in 0..Json.MAX_WORK }
+            && maxModelBytes in 0..Json.MAX_WORK && maxValidationBytes in 0..Json.MAX_WORK) { "codec limits must be within the finite profile" }
     }
 }
 

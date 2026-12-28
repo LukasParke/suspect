@@ -539,6 +539,9 @@ fn annotation(key: &str) -> bool {
 }
 
 fn schema_name(contract: &Contract, id: &SchemaId) -> String {
+    if let Some(name) = crate::model_naming::component(id.pointer()) {
+        return type_name(&name);
+    }
     let parts: Vec<_> = id
         .pointer()
         .split('/')
@@ -577,7 +580,12 @@ fn schema_name(contract: &Contract, id: &SchemaId) -> String {
         } else if tail.first() == Some(&"responses") {
             tokens.push(format!("Response{}", tail.get(1).unwrap_or(&"")));
         } else if tail.first() == Some(&"parameters") {
-            tokens.push(format!("Parameter{}", tail.get(1).unwrap_or(&"")));
+            tokens.push(
+                crate::model_naming::parameter(&op, id.pointer()).map_or_else(
+                    || format!("Parameter{}", tail.get(1).unwrap_or(&"")),
+                    |name| format!("{name}_Parameter"),
+                ),
+            );
         }
         if let Some(at) = tail.iter().position(|p| *p == "schema") {
             tokens.extend(

@@ -221,7 +221,7 @@ fn discriminated_sse_operations_emit_typed_event_members() {
     assert!(!events.contains("StreamLogsEvent"));
     assert!(!events.contains("StreamRowsEvent"));
     // The untyped direct calls and their item codecs stay exactly as before.
-    assert!(client.contains("public Task<StreamChatResult> StreamChatAsync(StreamChatInput input, RequestOptions? requestOptions = null, CancellationToken cancellationToken = default)"));
+    assert!(client.contains("public Task<StreamChatResult> StreamChatAsync(StreamChatInput? input = null, RequestOptions? requestOptions = null, CancellationToken cancellationToken = default)"));
     assert!(client.contains("raw.Stream(static bytes => Codecs.DecodeStreamChatItem(bytes))"));
 }
 

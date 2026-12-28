@@ -101,27 +101,27 @@ public class JsonException(message: String, /** UTF-16 text offset, or zero for 
     IllegalArgumentException("$message at offset $offset")
 
 /** Finite JSON policy; callers may lower each ceiling, including to zero.
- * @property maxBytes Maximum input/output UTF-8 bytes, at most 4 MiB.
+ * @property maxBytes Maximum input/output UTF-8 bytes, at most 128 MiB.
  * @property maxDepth Maximum nesting depth, at most 128.
- * @property maxValues Maximum visited values, at most 100000.
+ * @property maxValues Maximum visited values, at most 134217728.
  * @property maxNumberBytes Maximum bytes in one numeric token, at most 4096.
- * @property maxWorkBytes Maximum scanned/copied text units, at most 16 MiB.
+ * @property maxWorkBytes Maximum scanned/copied text units, at most 128 MiB.
  */
 public data class JsonLimits(
     /** Input/output UTF-8 byte ceiling. */
-    public val maxBytes: Int = 4 * 1024 * 1024,
+    public val maxBytes: Int = Json.DEFAULT_BYTES,
     /** Maximum nesting depth. */
     public val maxDepth: Int = 128,
     /** Maximum visited values. */
-    public val maxValues: Int = 100_000,
+    public val maxValues: Int = Json.MAX_WORK,
     /** Maximum bytes in one exact numeric token. */
     public val maxNumberBytes: Int = 4096,
     /** Maximum scanned/copied text units. */
-    public val maxWorkBytes: Int = 16 * 1024 * 1024,
+    public val maxWorkBytes: Int = Json.MAX_WORK,
 ) {
     init {
-        require(maxBytes in 0..4194304 && maxDepth in 0..128 && maxValues in 0..100000
-            && maxNumberBytes in 0..4096 && maxWorkBytes in 0..16777216) { "JSON limits must be within the finite profile" }
+        require(maxBytes in 0..Json.MAX_BYTES && maxDepth in 0..128 && maxValues in 0..Json.MAX_WORK
+            && maxNumberBytes in 0..4096 && maxWorkBytes in 0..Json.MAX_WORK) { "JSON limits must be within the finite profile" }
     }
 }
 
@@ -145,7 +145,9 @@ internal class JsonBudget(
 
 /** Strict, finite exact JSON I/O. Duplicate keys and trailing data are rejected. */
 public object Json {
-    internal const val MAX_BYTES: Int = 4 * 1024 * 1024
+    internal const val MAX_BYTES: Int = 128 * 1024 * 1024
+    internal const val DEFAULT_BYTES: Int = 32 * 1024 * 1024
+    internal const val MAX_WORK: Int = 128 * 1024 * 1024
     // The generator refuses to write larger package metadata.
     private const val MAX_METADATA_BYTES: Int = 16 * 1024 * 1024
 

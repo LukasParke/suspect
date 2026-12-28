@@ -636,8 +636,7 @@ raise 'cache hit issued a request' unless transport.requests.length == 1
 url, authorization, body = transport.requests[0]
 raise 'token request URL changed' unless url == 'https://auth.oauth.test/token'
 raise 'Basic auth missing' unless authorization.to_s.start_with?('Basic ')
-require 'base64'
-raise 'Basic identity changed' unless Base64.decode64(authorization.split(' ', 2)[1]) == 'consumer-client:consumer-secret'
+raise 'Basic identity changed' unless authorization.split(' ', 2)[1].unpack1('m') == 'consumer-client:consumer-secret'
 raise 'grant form changed' unless form_of(body) == { 'grant_type' => 'client_credentials' }
 credential = provider.call(nil)
 raise 'attach path minted the wrong credential' unless credential.is_a?(OauthSdk::AuthorizationCredential) && credential.scheme == 'Bearer' && credential.token == 't1'
@@ -669,7 +668,7 @@ begin
   environment = OauthSdk::OAuth.client_credential('userAuth', transport: transport)
   raise 'environment identity changed' unless environment.acquire.access_token == 'env'
   _, authorization, = transport.requests[0]
-  raise 'environment Basic changed' unless Base64.decode64(authorization.split(' ', 2)[1]) == 'env-client:env-secret'
+  raise 'environment Basic changed' unless authorization.split(' ', 2)[1].unpack1('m') == 'env-client:env-secret'
 ensure
   ENV.delete('OAUTH_SDK_CLIENT_ID')
   ENV.delete('OAUTH_SDK_CLIENT_SECRET')
@@ -886,8 +885,7 @@ raise 'discovery accept changed' unless discovery_hit[3] == 'application/json'
 token_hit = transport.hits('/oauth/token', method: 'POST').first
 raise 'token endpoint changed' unless token_hit
 raise 'token form changed' unless form_of(token_hit[4]) == { 'grant_type' => 'client_credentials' }
-require 'base64'
-raise 'token basic changed' unless token_hit[2] == 'Basic ' + Base64.encode64('disc-id:disc-secret').delete("\n")
+raise 'token basic changed' unless token_hit[2] == 'Basic ' + ['disc-id:disc-secret'].pack('m0')
 second = provider.acquire
 raise 'cache miss changed' unless second.access_token == 'discovered-1'
 raise 'discovery was re-fetched' unless transport.hits('.well-known/openid-configuration').length == 1

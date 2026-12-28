@@ -4,6 +4,7 @@ package sdk
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"reflect"
 	"regexp"
 	"runtime"
@@ -32,7 +34,8 @@ type HTTPProvenance struct {
 }
 
 // SDKError is a public transport, representation, codec or resource failure.
-// Error/Format omit captures and causes; inspect fields and Unwrap explicitly.
+// The message names the operation, the place and the reason. It never holds a
+// value that was sent or received: read RawCapture or Unwrap for those.
 type SDKError struct {
 	Kind              string
 	Operation, Source HTTPSource
@@ -43,10 +46,85 @@ type SDKError struct {
 	Cause             error
 }
 
-func (e *SDKError) Error() string                 { return "SDK " + e.Kind + " failure" }
+func (e *SDKError) Error() string {
+	text := httpOperationName(e.Operation)
+	if text != "" {
+		text += ": "
+	}
+	switch e.Kind {
+	case "transport":
+		text += "the request failed"
+	case "cancelled":
+		text += "the call was cancelled"
+	case "request-validation":
+		text += "the input is not valid"
+	case "request-representation":
+		text += "the input cannot be sent"
+	case "response-decoding":
+		text += "the response does not match the API description"
+	case "unexpected-response":
+		text += "the API description does not declare this response"
+	case "resource-limit":
+		text += "a size limit was reached"
+	default:
+		text += e.Kind
+	}
+	if e.Status != 0 {
+		text += " (HTTP " + strconv.Itoa(e.Status) + ")"
+	}
+	if reason := httpReason(e.Cause); reason != "" {
+		text += ": " + reason
+	}
+	return text
+}
 func (e *SDKError) Unwrap() error                 { return e.Cause }
 func (e *SDKError) ResourceLimited() bool         { return e.Kind == "resource-limit" }
 func (e *SDKError) Format(s fmt.State, verb rune) { _, _ = io.WriteString(s, e.Error()) }
+
+// httpText is a reason written here, so it never holds a caller's value.
+type httpText string
+
+func (e httpText) Error() string  { return string(e) }
+func (e httpText) reason() string { return string(e) }
+
+// httpOperationName is the operation as people know it: "GET /pets/{petId}" for
+// "/paths/~1pets~1{petId}/get".
+func httpOperationName(source HTTPSource) string {
+	parts := strings.Split(source.Pointer, "/")
+	if len(parts) < 4 || parts[1] != "paths" {
+		return source.Pointer
+	}
+	return strings.ToUpper(parts[len(parts)-1]) + " " + strings.NewReplacer("~1", "/", "~0", "~").Replace(parts[2])
+}
+
+// httpReason explains a cause without its values. A text from net/http can hold
+// the URL and its query, so only the parts known to be plain are used.
+func httpReason(cause error) string {
+	var nested *SDKError
+	if errors.As(cause, &nested) && nested.Cause != nil {
+		return httpReason(nested.Cause)
+	}
+	var written interface{ reason() string }
+	if errors.As(cause, &written) {
+		return written.reason()
+	}
+	if errors.Is(cause, context.DeadlineExceeded) {
+		return "the deadline passed"
+	}
+	var name *net.DNSError
+	if errors.As(cause, &name) {
+		return "host lookup: " + name.Err
+	}
+	var system *os.SyscallError
+	if errors.As(cause, &system) {
+		return system.Syscall + ": " + system.Err.Error()
+	}
+	var certificate *tls.CertificateVerificationError
+	if errors.As(cause, &certificate) {
+		return certificate.Error()
+	}
+	return ""
+}
 
 // Doer injects ordinary net/http transport policy.
 type Doer interface {
@@ -122,7 +200,7 @@ func NewClient(credentials Credentials, options ClientOptions) (*Client, error) 
 			return nil, err
 		}
 		if options.ServerIndex != 0 || len(options.ServerVariables) != 0 {
-			return nil, &SDKError{Kind: "request-representation", Cause: errors.New("server override conflicts with candidate selection")}
+			return nil, &SDKError{Kind: "request-representation", Cause: httpText("server override conflicts with candidate selection")}
 		}
 	}
 	if options.DocumentURL != "" {
@@ -316,12 +394,13 @@ func httpBind[T any](codec Codec[T]) httpValueCodec {
 				var zero T
 				value = zero
 			} else {
-				return nil, errors.New("invalid native codec input")
+				return nil, httpText("invalid native codec input")
 			}
 		}
 		return codec.EncodeValue(value)
 	}, decode: func(v Value) (any, error) { return codec.DecodeValue(v) }}
 }
+
 // httpLazyOperation parses its description on first use. A program pays nothing
 // at startup, and the linker can drop the operations it never calls.
 type httpLazyOperation struct {
@@ -356,13 +435,13 @@ func httpNative[T any](v any) (T, error) {
 	}
 	value, ok := v.(T)
 	if !ok {
-		return zero, errors.New("invalid native representation")
+		return zero, httpText("invalid native representation")
 	}
 	return value, nil
 }
 func httpOptional[T any](v Optional[T], op httpOperation, at HTTPSource) error {
 	if !v.IsSet && !reflect.ValueOf(&v.Value).Elem().IsZero() {
-		return httpError("request-validation", op, at, errors.New("inconsistent absent wrapper"))
+		return httpError("request-validation", op, at, httpText("inconsistent absent wrapper"))
 	}
 	return nil
 }
@@ -496,7 +575,7 @@ func (c *Client) server(op httpOperation) (string, error) {
 		return c.options.ServerURL, nil
 	}
 	if c.options.ServerIndex >= len(op.Servers) {
-		return "", httpError("request-representation", op, op.Source, errors.New("unknown server candidate"))
+		return "", httpError("request-representation", op, op.Source, httpText("unknown server candidate"))
 	}
 	s := op.Servers[c.options.ServerIndex]
 	at := op.Source
@@ -511,7 +590,7 @@ func (c *Client) server(op httpOperation) (string, error) {
 	}
 	for name, value := range c.options.ServerVariables {
 		if _, ok := variables[name]; !ok {
-			return "", httpError("request-representation", op, at, errors.New("undeclared server variable"))
+			return "", httpError("request-representation", op, at, httpText("undeclared server variable"))
 		}
 		variables[name] = value
 	}
@@ -522,7 +601,7 @@ func (c *Client) server(op httpOperation) (string, error) {
 				found = found || allowed == variables[v.Name]
 			}
 			if !found {
-				return "", httpError("request-representation", op, v.Source.UseSite, errors.New("server variable outside enum"))
+				return "", httpError("request-representation", op, v.Source.UseSite, httpText("server variable outside enum"))
 			}
 		}
 	}
@@ -568,7 +647,7 @@ func (c *Client) server(op httpOperation) (string, error) {
 		}
 		b, e := url.Parse(base)
 		if e != nil || (b.Scheme != "http" && b.Scheme != "https") || b.Host == "" || b.User != nil {
-			return "", httpError("request-representation", op, at, errors.New("relative server requires an HTTP document URL"))
+			return "", httpError("request-representation", op, at, httpText("relative server requires an HTTP document URL"))
 		}
 		u = b.ResolveReference(u)
 	}
@@ -632,7 +711,7 @@ func httpURL(op httpOperation, base string, parameters []httpParameter) (string,
 			request := &http.Request{Header: http.Header{"Cookie": {fragment}}}
 			for _, cookie := range request.Cookies() {
 				if previous, exists := names[cookie.Name]; exists && previous != group {
-					return "", nil, httpError("request-representation", op, op.Source, errors.New("conflicting cookie parameters"))
+					return "", nil, httpError("request-representation", op, op.Source, httpText("conflicting cookie parameters"))
 				}
 				names[cookie.Name] = group
 			}
@@ -648,7 +727,7 @@ func httpURL(op httpOperation, base string, parameters []httpParameter) (string,
 	}
 	for _, segment := range strings.Split(parsed.EscapedPath(), "/") {
 		if segment == "." || segment == ".." {
-			return "", nil, httpError("request-representation", op, op.Source, errors.New("ambiguous path segment"))
+			return "", nil, httpError("request-representation", op, op.Source, httpText("ambiguous path segment"))
 		}
 	}
 	return uri, headers, nil
@@ -716,11 +795,11 @@ func (c *Client) exchange(ctx context.Context, op httpOperation, parameters []ht
 	request.Header = headers
 	if hosts := httpHeaderValues(headers, "Host"); len(hosts) > 0 {
 		if len(hosts) != 1 {
-			return nil, httpError("request-representation", op, op.Source, errors.New("one Host value is required"))
+			return nil, httpError("request-representation", op, op.Source, httpText("one Host value is required"))
 		}
 		host, e := httpBaseURL("http://" + hosts[0])
 		if e != nil || host.Host != hosts[0] || host.Path != "" {
-			return nil, httpError("request-representation", op, op.Source, errors.New("invalid Host parameter"))
+			return nil, httpError("request-representation", op, op.Source, httpText("invalid Host parameter"))
 		}
 		request.Host = hosts[0]
 	}
@@ -761,7 +840,7 @@ func (c *Client) exchange(ctx context.Context, op httpOperation, parameters []ht
 		return nil, httpError("transport", op, op.Source, e)
 	}
 	if response == nil || response.Body == nil {
-		return nil, httpError("transport", op, op.Source, errors.New("transport returned no response body"))
+		return nil, httpError("transport", op, op.Source, httpText("transport returned no response body"))
 	}
 	owned := &httpOwnedBody{body: response.Body, ctx: ctx, cancel: cancel}
 	owned.stop = context.AfterFunc(ctx, func() { _ = owned.close() })

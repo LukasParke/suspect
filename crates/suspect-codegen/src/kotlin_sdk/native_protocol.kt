@@ -103,7 +103,7 @@ private suspend fun wire() {
             check(scopes[0].scopes==listOf("read:items")&&scopes[0].scheme=="oauth")
             check(Json.stringify(scopes[0].metadata).contains("https://identity.test/token"))
             check(Json.stringify(scopes[1].metadata).contains("openid-configuration"))
-            client.parameters(ParametersInput(id=listOf("one","two"),where=Presence.Present(ParametersParameter1(name="a b",count=Presence.Present(JsonNumber.of(2)))),xNumbers=Presence.Present(listOf(JsonNumber.of(1),JsonNumber.parse("2.0"))),p=Presence.Present("hello%20world"),reserved=Presence.Present("a/b?x%3D1%26y"),filter=Presence.Present(ParametersParameter5(JsonNumber.of(3)))))
+            client.parameters(ParametersInput(id=listOf("one","two"),where=Presence.Present(ParametersWhereParameter(name="a b",count=Presence.Present(JsonNumber.of(2)))),xNumbers=Presence.Present(listOf(JsonNumber.of(1),JsonNumber.parse("2.0"))),p=Presence.Present("hello%20world"),reserved=Presence.Present("a/b?x%3D1%26y"),filter=Presence.Present(ParametersFilterParameter(JsonNumber.of(3)))))
             val parameters=records.last()
             check(parameters.target=="/api/params/.one.two?where%5Bcount%5D=2&where%5Bname%5D=a%20b&reserved=a/b?x%3D1%26y&filter=%7B%22count%22%3A3%7D") {parameters.target}
             check(parameters.header("X-Key")=="header-token"&&parameters.header("X-Numbers")=="1,2.0")
@@ -170,7 +170,7 @@ private suspend fun wire() {
             val undocumented=fails<SdkException>{client.undocumented()}
             check(undocumented.kind==FailureKind.UNEXPECTED_STATUS&&undocumented.response!!.status==200)
             client.custom();check(records.last().method=="REPORT")
-            client.search(SearchInput(SearchParameter0(JsonNumber.of(1),"a b+雪")))
+            client.search(SearchInput(SearchQueryParameter(JsonNumber.of(1),"a b+雪")))
             check(records.last().target=="/api/search?a=1&z=a+b%2B%E9%9B%AA")
             val sent=records.size
             fails<SdkException>{client.matrix(MatrixInput(listOf("a"),pipe=Presence.Present(listOf("x|y"))))}
@@ -236,7 +236,9 @@ private suspend fun resources() {
         val pending=launch{client.postLines(PostLinesInput(items))};producerEntered.await();pending.cancelAndJoin()
     }}
     check(producerClosed&&calls.get()==0)
-    Client(transport=transport).use{client->check(Quickstart.firstRequest(client).response.status==200)}
+    // The quickstart calls `anonymous`, whose response declares two required headers.
+    val opening=Transport{calls.incrementAndGet();HttpResponse(200,mapOf("Content-Type" to listOf("application/json"),"X-Count" to listOf("9007199254740993"),"X-Json" to listOf("{\"ok\":true}")),REPLY.toByteArray())}
+    Client(transport=opening).use{client->check(Quickstart.firstRequest(client).response.status==200)}
     check(calls.get()==1)
     Client(transport=transport).use{client->check(uploadBytes(client,FILE).name=="ok")}
     check(calls.get()==2)

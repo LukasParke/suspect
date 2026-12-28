@@ -75,6 +75,12 @@ func (e *CodecError) Error() string {
 	return "codec " + e.Kind + " at " + e.Source.Document + "#" + e.Source.Pointer + " " + e.Path + ": " + e.Message
 }
 func (e *CodecError) Unwrap() error         { return e.Cause }
+func (e *CodecError) reason() string {
+	if e.Path == "" {
+		return e.Message
+	}
+	return e.Path + ": " + e.Message
+}
 func (e *CodecError) ResourceLimited() bool { return e.Kind == "resource" }
 
 type codecContext struct {

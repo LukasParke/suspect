@@ -117,7 +117,7 @@ final class Protocol
             $available=true;foreach(self::list($alternative,'requirements') as$requirement){if(!$credentials->has(self::text($requirement,'name'))){$available=false;}}
             if($available){$chosen=$alternative;break;}
         }
-        if($chosen===null){throw new SdkError('credentials','no complete source security alternative has credentials');}
+        if($chosen===null){throw new SdkError('credentials','no credentials for a security alternative of this operation');}
         $attach=[];$queries=[];$cookieValues=[];
         foreach(self::list($chosen,'requirements') as$requirement){
             $name=self::text($requirement,'name');$hook=self::get($requirement,'credential');$kind=self::text($hook,'kind');

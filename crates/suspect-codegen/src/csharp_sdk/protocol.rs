@@ -181,9 +181,9 @@ pub fn capabilities() -> p::Capabilities {
         ],
     )
     .with_limits(p::ByteLimits::new(
-        8 * 1024 * 1024,
-        1024 * 1024,
-        1024 * 1024,
+        crate::limits::BODY_BYTES as u64,
+        crate::limits::BODY_BYTES as u64,
+        crate::limits::STREAM_ITEM_BYTES as u64,
     ))
 }
 pub(super) fn plan(
@@ -655,7 +655,7 @@ pub(super) fn plan_with_capabilities(
             .parameters()
             .iter()
             .map(|p| PlannedParameter {
-                property_name: allocate(&exported(p.name()), &mut members),
+                property_name: allocate(&exported(&crate::model_naming::spoken(p.name())), &mut members),
                 source: p.source().use_site().source().clone(),
                 schema: p.codec().schema().id().clone(),
                 native_type: models.native_type(p.codec().schema().id()),

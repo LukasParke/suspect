@@ -873,6 +873,15 @@ pub(super) fn client(
                 .description()
                 .map_or(&op.operation_id, |v| v.value()),
         );
+        if !op.parameters.is_empty() {
+            out.push_str("///\n");
+        }
+        for p in &op.parameters {
+            doc(
+                &mut out,
+                &format!("- `{}`: {}", p.name, crate::param_docs::line(&p.wire)),
+            );
+        }
         writeln!(out, "  {} {}({{", op.return_type, op.method_name).unwrap();
         for p in &op.parameters {
             writeln!(
@@ -1058,112 +1067,136 @@ pub(super) fn examples(plan: &Plan) -> String {
     out.push_str("  print('Validated $checked source model examples.');\n}\n");
     out
 }
-pub(super) fn quickstart(plan: &Plan) -> String {
+/// The operation of the first request and a complete program that calls it:
+/// credentials and the server come from the environment, and the answer is
+/// printed.
+pub(super) fn quickstart(plan: &Plan) -> Option<(&w::OperationPlan, String)> {
+    use crate::first_request::{CredentialKind, SERVER, credentials, needs_server, ranked};
     let name = &plan.config.package.name;
-    for op in &plan.operations {
-        if op.stream {
-            continue;
-        }
-        let Some(examples) = plan
-            .examples
-            .operations()
-            .iter()
-            .find(|e| e.source == op.source)
-        else {
-            continue;
-        };
-        let mut args = Vec::new();
-        let mut missing = false;
-        for p in &op.parameters {
-            if let Some(e) = examples.entries.iter().find(|e| e.container == p.source) {
-                args.push(format!(
-                    "{}: {}",
-                    p.name,
-                    if p.required {
-                        native_value(plan, plan.models.model(&p.schema).unwrap().index, &e.value)
-                    } else {
-                        format!(
-                            "Present({})",
-                            native_value(
-                                plan,
-                                plan.models.model(&p.schema).unwrap().index,
-                                &e.value
-                            )
-                        )
-                    }
-                ));
-            } else if p.required {
-                missing = true;
-            }
-        }
-        if let Some(body) = &op.body {
-            let found = body.media.iter().find_map(|m| {
-                let id = match &m.payload {
-                    P::Json { schema, .. } | P::Text { schema, .. } => schema.as_ref(),
-                    _ => None,
-                }?;
-                let e = examples.entries.iter().find(|e| {
-                    e.container == *m.wire.source().use_site().source()
-                        && e.role == crate::examples::ExampleRole::RequestBody
-                })?;
-                let value = native_value(plan, plan.models.model(id)?.index, &e.value);
-                Some(if body.choice_name.is_some() {
-                    format!("{}({value})", m.variant_name)
-                } else {
-                    value
-                })
-            });
-            if let Some(value) = found {
-                args.push(format!(
-                    "body: {}",
-                    if body.required {
-                        value
-                    } else {
-                        format!("Present({value})")
-                    }
-                ));
-            } else if body.required {
-                missing = true;
-            }
-        }
-        if missing {
-            continue;
-        }
-        let credential = op
+    let (op, arguments) = ranked(&plan.protocol, &plan.operations, |op| {
+        op.wire.source().use_site().source()
+    })
+    .into_iter()
+    .filter(|op| !op.stream)
+    .find_map(|op| Some((op, required_arguments(plan, op)?)))?;
+    let environment = |variable: &str| format!("io.Platform.environment['{variable}']");
+    let mut options = String::from("    transport: IoTransport(),\n");
+    let credentials = credentials(&op.wire, plan.credential_env());
+    if plan.credential_env().is_none() {
+        let requirements = op
             .wire
             .security()
             .alternatives()
+            .first()
+            .map_or(&[][..], |alternative| alternative.requirements());
+        let values = credentials
             .iter()
-            .find(|a| a.requirements().len() == 1)
-            .and_then(|a| a.requirements().first())
-            .and_then(|r| {
-                plan.credentials
+            .zip(requirements)
+            .map(|(credential, requirement)| {
+                let native = plan
+                    .credentials
                     .iter()
-                    .find(|c| &c.source == r.scheme().use_site().source())
-            });
-        let credentials = credential
-            .filter(|c| c.native_type == "String?")
-            .map_or_else(
-                || "const Credentials()".into(),
-                |c| {
-                    format!(
-                        "Credentials({}: host.Platform.environment['API_TOKEN'])",
-                        c.name
-                    )
-                },
-            );
-        let credentials_argument = if plan.credential_env().is_some() {
-            String::new()
-        } else {
-            format!("credentials:{credentials},")
-        };
-        return format!("import 'dart:io' as host show Platform;\nimport 'package:{name}/{name}_io.dart';\nFuture<void> main() async {{\n  final override=host.Platform.environment['API_SERVER'];\n  final client=Client(transport:IoTransport(),{credentials_argument}server:override==null?null:Uri.parse(override));\n  final cancellation=CancellationToken();\n  try {{\n    final response=await client.{}({},cancellation:cancellation,timeout:const Duration(seconds:20));\n    print('HTTP ${{response.status}}');\n  }} finally {{ await client.close(); }}\n}}\n",op.method_name,args.join(", ")).replace("(,cancellation:","(cancellation:");
+                    .find(|native| &native.source == requirement.scheme().use_site().source())?;
+                let variable = environment(&credential.variable);
+                Some(format!(
+                    "{}: {}",
+                    native.name,
+                    match credential.kind {
+                        CredentialKind::Token => variable,
+                        CredentialKind::Basic => format!(
+                            "BasicCredentials({}!, {variable}!)",
+                            environment(&credential.user_variable())
+                        ),
+                        CredentialKind::Authorization => format!(
+                            "(_) => AuthorizationCredential.bearer({variable}!)"
+                        ),
+                    }
+                ))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let prefix = if values.is_empty() { "const " } else { "" };
+        writeln!(
+            options,
+            "    credentials: {prefix}Credentials({}),",
+            values.join(", ")
+        )
+        .unwrap();
     }
-    if plan.program.version == suspect_schema::OwnedProgram::V2_VERSION {
-        "// This selection needs a schema-valid declared input/byte recipe; see the manifest.\nvoid main() {}\n".into()
+    if needs_server(&op.wire) {
+        writeln!(
+            options,
+            "    server: Uri.parse({}!),",
+            environment(SERVER)
+        )
+        .unwrap();
+    }
+    let answer = crate::first_request::answer(&op.wire)
+        .and_then(|schema| plan.models.model(schema))
+        .map_or_else(
+            || "response.status".to_owned(),
+            |model| format!("{}.encode(response.data)", model.codec_name),
+        );
+    let import = if options.contains("io.Platform") {
+        "import 'dart:io' as io;\n\n"
     } else {
-        "// This selection needs caller-provided byte/credential examples; see the manifest.\nvoid main() {}\n".into()
+        ""
+    };
+    Some((
+        &op.wire,
+        format!(
+            "{import}import 'package:{name}/{name}_io.dart';\n\nFuture<void> main() async {{\n  final client = Client(\n{options}  );\n  try {{\n    final response = await client.{}({});\n    print({answer});\n  }} finally {{\n    await client.close();\n  }}\n}}\n",
+            op.method_name,
+            arguments.join(", ")
+        ),
+    ))
+}
+
+/// The named arguments of the inputs that the source requires; `None` when one
+/// of them has no example.
+fn required_arguments(plan: &Plan, op: &PlannedOperation) -> Option<Vec<String>> {
+    let mut arguments = Vec::new();
+    let mut parameters = op.parameters.iter().filter(|p| p.required).peekable();
+    let body = op.body.as_ref().filter(|body| body.required);
+    if parameters.peek().is_none() && body.is_none() {
+        return Some(arguments);
     }
+    let examples = plan
+        .examples
+        .operations()
+        .iter()
+        .find(|examples| examples.source == op.source)?;
+    for parameter in parameters {
+        let entry = examples
+            .entries
+            .iter()
+            .find(|entry| entry.container == parameter.source)?;
+        let model = plan.models.model(&parameter.schema)?;
+        arguments.push(format!(
+            "{}: {}",
+            parameter.name,
+            native_value(plan, model.index, &entry.value)
+        ));
+    }
+    if let Some(body) = body {
+        let value = body.media.iter().find_map(|m| {
+            let id = match &m.payload {
+                P::Json { schema, .. } | P::Text { schema, .. } => schema.as_ref(),
+                _ => None,
+            }?;
+            let e = examples.entries.iter().find(|e| {
+                e.container == *m.wire.source().use_site().source()
+                    && e.role == crate::examples::ExampleRole::RequestBody
+            })?;
+            let value = native_value(plan, plan.models.model(id)?.index, &e.value);
+            Some(if body.choice_name.is_some() {
+                format!("{}({value})", m.variant_name)
+            } else {
+                value
+            })
+        })?;
+        arguments.push(format!("body: {value}"));
+    }
+    Some(arguments)
 }
 /// One generated documentation file: path and content.
 pub(super) struct DocFile {

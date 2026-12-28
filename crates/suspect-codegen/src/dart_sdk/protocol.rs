@@ -367,8 +367,8 @@ pub fn plan_sdk_with_profiles(
         || config.schema.max_number_bytes > 65536
         || config.schema.max_errors == 0
         || config.schema.max_errors > 10000
-        || config.schema.max_evaluation_steps > 100_000_000
-        || config.schema.max_equality_steps > 100_000_000
+        || config.schema.max_evaluation_steps > i32::MAX as usize
+        || config.schema.max_equality_steps > i32::MAX as usize
     {
         errors.push(diag(&contract,entry.clone(),"dart-resource-policy","Dart requires finite positive 31-bit budgets, capture <= response, stream buffer >= item, depth <=128 and bounded schema work"));
     }
@@ -610,7 +610,7 @@ pub fn plan_sdk_with_profiles(
                 source: p.source().use_site().source().clone(),
                 schema: p.codec().schema().id().clone(),
                 wire_name: p.name().into(),
-                name: models::allocate(&models::member(p.name()), &mut members),
+                name: models::allocate(&models::member(&crate::model_naming::spoken(p.name())), &mut members),
                 required: p.required(),
                 native_type: model_plan
                     .native_type(p.codec().schema().id())

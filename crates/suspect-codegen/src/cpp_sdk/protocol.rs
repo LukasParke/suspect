@@ -481,9 +481,13 @@ pub(super) fn plan_capabilities(
                 );
             }
             for header in response.headers() {
+                let id = header.codec().schema().id();
                 seeds.insert(
-                    header.codec().schema().id().clone(),
-                    format!("{stem}Header{}", models::pascal(header.name())),
+                    id.clone(),
+                    crate::model_naming::component(id.pointer()).map_or_else(
+                        || format!("{stem}Header{}", models::pascal(header.name())),
+                        |name| models::pascal(&name),
+                    ),
                 );
             }
         }
@@ -496,7 +500,12 @@ pub(super) fn plan_capabilities(
                 .codec_roots()
                 .contains(parameter.codec().schema().id())
             {
-                seeds.insert(parameter.codec().schema().id().clone(), base);
+                let id = parameter.codec().schema().id();
+                seeds.insert(
+                    id.clone(),
+                    crate::model_naming::component(id.pointer())
+                        .map_or(base, |name| models::pascal(&name)),
+                );
             }
         }
     }
@@ -604,7 +613,7 @@ pub(super) fn plan_capabilities(
             };
             parameters.push(PlannedParameter {
                 source: parameter.source().use_site().source().clone(),
-                field_name: models::allocate(&models::snake(parameter.name()), &mut members),
+                field_name: models::allocate(&models::snake(&crate::model_naming::spoken(parameter.name())), &mut members),
                 wire_name: parameter.name().into(),
                 required: parameter.required(),
                 cpp_type: present(&value.cpp_type, parameter.required()),

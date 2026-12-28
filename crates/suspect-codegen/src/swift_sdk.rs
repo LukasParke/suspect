@@ -88,11 +88,11 @@ impl Default for SwiftConfig {
                 max_depth: 128,
                 ..Default::default()
             },
-            max_response_bytes: 8 * 1024 * 1024,
-            max_request_bytes: 8 * 1024 * 1024,
+            max_response_bytes: crate::limits::BODY_BYTES,
+            max_request_bytes: crate::limits::BODY_BYTES,
             max_stream_capture_bytes: 8 * 1024 * 1024,
-            max_part_bytes: 8 * 1024 * 1024,
-            max_stream_item_bytes: 1024 * 1024,
+            max_part_bytes: crate::limits::BODY_BYTES,
+            max_stream_item_bytes: crate::limits::STREAM_ITEM_BYTES,
             max_stream_buffer_bytes: 64 * 1024,
             compatibility_profiles: BTreeSet::new(),
             credential_env: None,
@@ -745,7 +745,7 @@ pub fn plan_sdk(
             .parameters()
             .iter()
             .map(|p| {
-                let base = member(p.name());
+                let base = member(&crate::model_naming::spoken(p.name()));
                 let proposed = if members.contains(&base) {
                     format!(
                         "{}{base}",

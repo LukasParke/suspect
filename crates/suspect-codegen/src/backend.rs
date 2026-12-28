@@ -296,19 +296,21 @@ pub fn generate(
     generate_with_options(contract, operations, config, &GenerationOptions::default())
 }
 
-/// The contract and operations as [`generate`] hands them to a backend, with
-/// local documents under names that don't depend on this machine.
+/// The contract and operations as [`generate`] hands them to a backend: each
+/// `allOf` that describes one object is that object, and local documents have
+/// names that don't depend on this machine.
 #[must_use]
 pub fn portable(
     contract: &Arc<Contract>,
     operations: &[SourceId],
 ) -> (Arc<Contract>, Vec<SourceId>) {
+    let merged = contract.with_merged_objects();
     match LocalRoot::of(contract) {
         Some(root) => (
-            Arc::new(contract.with_portable_documents(&root)),
+            Arc::new(merged.with_portable_documents(&root)),
             operations.iter().map(|id| root.portable(id)).collect(),
         ),
-        None => (contract.clone(), operations.to_vec()),
+        None => (Arc::new(merged), operations.to_vec()),
     }
 }
 
@@ -328,13 +330,30 @@ pub fn generate_with_options(
     crate::guard::catch(backend.name(), || {
         // Generated files name each source document, so give local ones names
         // that are the same on every machine and don't publish its folders.
-        let Some(root) = LocalRoot::of(&contract) else {
-            return generate_unguarded(contract, operations, config, options);
-        };
+        let root = LocalRoot::of(&contract);
         let (contract, operations) = portable(&contract, operations);
-        generate_unguarded(contract, &operations, config, options).map_err(|mut errors| {
+        let generated = generate_unguarded(contract.clone(), &operations, config, options);
+        let generated = generated.map(|mut files| {
+            if crate::declared_http::is_declared(&contract, &operations) {
+                crate::declared_http::allow(config.backend, &mut files);
+            }
+            if let Some(about) = &options.publication {
+                crate::publication::apply(
+                    config.backend,
+                    &config.package_version,
+                    about,
+                    &mut files,
+                );
+            }
+            files
+        });
+        generated.map_err(|mut errors| {
             for error in &mut errors {
-                error.source = error.source.as_ref().map(|source| root.original(source));
+                error.source = error.source.as_ref().map(|source| {
+                    let origin = contract.origin(source);
+                    root.as_ref()
+                        .map_or_else(|| origin.clone(), |root| root.original(&origin))
+                });
             }
             errors
         })
@@ -356,6 +375,13 @@ fn generate_unguarded(
     options: &GenerationOptions,
 ) -> Result<Vec<OutFile>, Vec<BackendDiagnostic>> {
     if let Some(error) = configuration_error(config) {
+        return Err(package(error));
+    }
+    if let Some(error) = options
+        .publication
+        .as_ref()
+        .and_then(crate::publication::Publication::error)
+    {
         return Err(package(error));
     }
     if let Some(error) = credential_env_admission_error(config, options) {

@@ -62,7 +62,7 @@ pub(super) fn package(plan: &Plan) -> Vec<OutFile> {
     push(
         "pubspec.yaml",
         format!(
-            "name: {name}\nversion: {version}\ndescription: Source-selected exact-value native OpenAPI SDK.\nenvironment:\n  sdk: '>=3.9.4 <4.0.0'\n"
+            "name: {name}\nversion: {version}\ndescription: Source-selected exact-value native OpenAPI SDK.\npublish_to: none\nenvironment:\n  sdk: '>=3.9.4 <4.0.0'\n"
         ),
     );
     push("analysis_options.yaml","analyzer:\n  language:\n    strict-casts: true\n    strict-inference: true\n    strict-raw-types: true\n  errors:\n    unused_import: error\n    unused_local_variable: error\n    unused_element: error\n    dead_code: error\n".into());
@@ -233,16 +233,29 @@ pub(super) fn package(plan: &Plan) -> Vec<OutFile> {
             include_str!("io_exact.dart")
         ),
     );
-    let readme = include_str!("README.md").to_owned();
+    let mut readme = crate::first_request::Opening {
+        package: name,
+        language: "Dart",
+        requires: "Dart 3.9.4 or newer",
+        install: format!("```sh\ndart pub add {name}\n```"),
+        fence: "dart",
+        example: http_emit::quickstart(plan),
+        file: Some("example/quickstart.dart"),
+    }
+    .render(&plan.protocol, plan.credential_env());
+    readme.push_str(&format!(
+        "\
+The package has no dependencies. `{name}_io.dart` includes the transport for `dart:io`; import `{name}.dart` to bring your own, in a browser for example.
+
+"
+    ));
     push(
         "README.md",
         format!(
-            "{}{}{}",
-            readme
+            "{readme}{}{}{}",
+            include_str!("README.md")
                 .replace("__PACKAGE__", name)
-                .replace("__VERSION__", version)
-                .replace("__OPENAPI__", plan.contract.openapi_version())
-                .replace("__QUICKSTART__", http_emit::quickstart(plan).trim_end()),
+                .replace("__VERSION__", version),
             if plan.program.version == suspect_schema::OwnedProgram::V3_VERSION {
                 format!(
                     "\n{}",
@@ -271,9 +284,14 @@ pub(super) fn package(plan: &Plan) -> Vec<OutFile> {
             }
         ),
     );
+    // Dart reads this instead of .gitignore, so it also names what builds leave.
+    push(
+        ".pubignore",
+        ".dart_tool/\nbuild/\npubspec.lock\nsdk-manifest.json\ndoc/validation-program.json\n".into(),
+    );
     push(
         "CHANGELOG.md",
-        format!("# {version}\n\nGenerated source-selected native SDK; see sdk-manifest.json.\n"),
+        format!("# {version}\n\nGenerated from the OpenAPI description of the API.\n"),
     );
     push("dartdoc_options.yaml","dartdoc:\n  showUndocumentedCategories: true\n  linkToSource:\n    excludes: ['**/*.dart']\n".into());
     for doc in http_emit::reference(plan) {
@@ -299,7 +317,9 @@ pub(super) fn package(plan: &Plan) -> Vec<OutFile> {
         format!("{}\n", crate::shared_json::evidence(&plan.program)),
     );
     push("example/source_examples.dart", http_emit::examples(plan));
-    push("example/quickstart.dart", http_emit::quickstart(plan));
+    if let Some((_, program)) = http_emit::quickstart(plan) {
+        push("example/quickstart.dart", program);
+    }
     push("sdk-manifest.json", http_emit::manifest(plan));
     files.sort_by(|a, b| a.path.cmp(&b.path));
     files

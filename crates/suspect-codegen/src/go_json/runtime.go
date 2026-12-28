@@ -68,6 +68,7 @@ type JSONError struct {
 	Message string
 }
 
+func (e *JSONError) reason() string { return e.Error() }
 func (e *JSONError) Error() string {
 	if e.Offset < 0 {
 		return fmt.Sprintf("json %s: %s", e.Kind, e.Message)
@@ -88,7 +89,7 @@ type Limits struct {
 // DefaultLimits returns the recommended budgets: 64 MiB input and output,
 // depth 256, one million values, and 4096 numeric characters.
 func DefaultLimits() Limits {
-	return Limits{MaxBytes: 64 << 20, MaxOutputBytes: 64 << 20, MaxDepth: 256, MaxNodes: 1 << 20, MaxNumberLength: 4096}
+	return Limits{MaxBytes: 64 << 20, MaxOutputBytes: 64 << 20, MaxDepth: 256, MaxNodes: 1 << 27, MaxNumberLength: 4096}
 }
 
 // check validates shared budgets; parse selects which size budget applies.

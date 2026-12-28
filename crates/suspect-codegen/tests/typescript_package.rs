@@ -373,12 +373,7 @@ fn native_artifacts(
         "dist/source/index.d.ts",
         "dist/models.d.ts",
         "dist/model-codecs.js",
-        "source/index.ts",
         "README.md",
-        "models.md",
-        "codecs.md",
-        "validation.md",
-        "docs-manifest.json",
     ] {
         assert!(
             packed_files.contains(required),
@@ -386,9 +381,9 @@ fn native_artifacts(
         );
     }
     assert!(
-        !packed_files
-            .iter()
-            .any(|path| path.starts_with("node_modules/") || path.ends_with(".tgz"))
+        !packed_files.iter().any(|path| !path.starts_with("dist/")
+            && !["README.md", "http.md", "package.json"].contains(path)),
+        "an application uses none of the rest: {packed_files:?}"
     );
     let tarball = root.join(packed[0]["filename"].as_str().unwrap());
     let common = r#"
@@ -420,20 +415,11 @@ for (const [key, target] of Object.entries(metadata.exports)) {
     assert.ok(existsSync(path.join(installed, target.types)));
     assert.ok(existsSync(path.join(installed, target.import)));
 }
-function maps(directory) {
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-        const file = path.join(directory, entry.name);
-        if (entry.isDirectory()) { maps(file); continue; }
-        if (!file.endsWith('.map')) continue;
-        const map = JSON.parse(readFileSync(file, 'utf8'));
-        for (const source of map.sources) {
-            const target = path.resolve(path.dirname(file), map.sourceRoot ?? '', source);
-            assert.ok(target.startsWith(installed + path.sep));
-            assert.ok(existsSync(target), `missing map source: ${source}`);
-        }
-    }
+// A map without its sources, or a link to one, only makes tools warn.
+for (const file of readdirSync(installed, { recursive: true })) {
+    assert.ok(!file.endsWith('.map'), file);
+    if (file.endsWith('.js')) assert.ok(!readFileSync(path.join(installed, file), 'utf8').includes('sourceMappingURL'), file);
 }
-maps(path.join(installed, 'dist'));
 "#;
     for language in ["javascript", "typescript"] {
         let consumer = directory.path().join(language);
@@ -459,9 +445,9 @@ maps(path.join(installed, 'dist'));
         let installed = consumer.join("node_modules/@suspect-fixtures/model-codecs");
         for file in &files {
             let relative = file.path.strip_prefix("typescript/").unwrap();
-            if relative == "package-lock.json" {
+            if !["README.md", "http.md", "package.json"].contains(&relative) {
                 continue;
-            } // npm intentionally omits it.
+            }
             assert_eq!(
                 std::fs::read_to_string(installed.join(relative)).unwrap(),
                 file.content,
@@ -491,7 +477,30 @@ maps(path.join(installed, 'dist'));
                 .split_once("\n```")
                 .unwrap()
                 .0;
-            std::fs::write(consumer.join("readme-example.ts"), example).unwrap();
+            // The first request reads Node's environment, and this consumer has
+            // no Node types.
+            let ambient = if http {
+                "declare const process: { env: Record<string, string | undefined> };\n"
+            } else {
+                ""
+            };
+            std::fs::write(
+                consumer.join("readme-example.ts"),
+                format!("{example}\n{ambient}"),
+            )
+            .unwrap();
+            if http {
+                std::fs::write(
+                    consumer.join("first-request.ts"),
+                    content(&files, "typescript/examples/first-request.ts")
+                        .replace(
+                            "'../operations.js'",
+                            "'@suspect-fixtures/model-codecs/operations'",
+                        )
+                        .replace("'../json.js'", "'@suspect-fixtures/model-codecs/json'"),
+                )
+                .unwrap();
+            }
             checked(
                 tools
                     .node()
@@ -516,12 +525,16 @@ maps(path.join(installed, 'dist'));
                     ]),
             );
             checked(tools.node().current_dir(&consumer).arg("out/consumer.js"));
-            checked(
-                tools
-                    .node()
-                    .current_dir(&consumer)
-                    .arg("out/readme-example.js"),
-            );
+            // The first request of an HTTP client calls the real server, so it
+            // is only compiled.
+            if !http {
+                checked(
+                    tools
+                        .node()
+                        .current_dir(&consumer)
+                        .arg("out/readme-example.js"),
+                );
+            }
         }
     }
 }
@@ -557,7 +570,7 @@ import { operations, createClient } from '@suspect-fixtures/model-codecs';
 import * as directOperations from '@suspect-fixtures/model-codecs/operations';
 assert.equal(operations.getCredits, directOperations.getCredits);
 assert.equal(metadata.suspect.kind, 'http-client');
-assert.ok(existsSync(path.join(installed, 'http-manifest.json')));
+assert.ok(existsSync(path.join(installed, 'http.md')));
 const observed = [];
 const server = createServer(async (request, response) => {
   let body = '';
@@ -580,7 +593,7 @@ try {
 "#,
         r#"
 import { operations, createClient } from '@suspect-fixtures/model-codecs';
-import { firstRequest } from './readme-example.js';
+import { firstRequest } from './first-request.js';
 const options: operations.ClientOptions = {
   auth: {apiKey:'fixture-key'},
   fetch: async (input, init) => {

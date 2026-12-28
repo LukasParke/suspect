@@ -831,6 +831,7 @@ fn installed_scoped_sdk_preserves_models_values_examples_and_docs() {
             "scoped installed declarations: {}",
             String::from_utf8_lossy(&version.stdout).trim()
         );
+        crate::install_examples(&package, &consumer.join("node_modules/@fixture/scoped-sdk"));
         for node in [
             node.clone().into_os_string(),
             node24.clone().into_os_string(),

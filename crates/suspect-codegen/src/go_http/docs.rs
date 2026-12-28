@@ -1094,6 +1094,12 @@ pub(super) fn artifacts(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile
         },
     ]
     .into_iter()
+    .chain(
+        super::native_examples::quickstart(plan, package).map(|(_, content)| OutFile {
+            path: "go/examples/quickstart/main.go".into(),
+            content,
+        }),
+    )
     .chain(api_files)
     .chain(operation_files)
     .collect()
@@ -1275,10 +1281,6 @@ pub(super) fn operation_comment(_plan: &HttpPlan, op: &PlannedOperation) -> Stri
 
 fn validated_examples(plan: &HttpPlan, package: &PackageConfig) -> (String, Vec<Value>) {
     super::native_examples::render(plan, package)
-}
-
-pub(super) fn quickstart(plan: &HttpPlan, package: &PackageConfig) -> String {
-    super::native_examples::quickstart(plan, package)
 }
 
 // go doc owns native declaration extraction. Its output is a literal node,

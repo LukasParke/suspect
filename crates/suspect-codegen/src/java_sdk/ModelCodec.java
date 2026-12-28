@@ -24,11 +24,11 @@ public final class ModelCodec<T> {
         public Limits {
             Objects.requireNonNull(json);
             if (maxConversionDepth < 0 || maxConversionDepth > MAX_DEPTH || maxConversionSteps < 0 || maxConversionSteps > 256L * MAX_BYTES
-                    || maxEvaluationSteps < 0 || maxEvaluationSteps > 100_000_000 || maxEqualitySteps < 0 || maxEqualitySteps > 100_000_000)
+                    || maxEvaluationSteps < 0 || maxEvaluationSteps > Integer.MAX_VALUE || maxEqualitySteps < 0 || maxEqualitySteps > Integer.MAX_VALUE)
                 throw new IllegalArgumentException("invalid codec resource limits");
         }
         /** Default finite codec policy. @return immutable policy */
-        public static Limits defaults() { return new Limits(JsonRuntime.Limits.defaults(), MAX_DEPTH, 32L * 1024 * 1024, 100_000, 100_000); }
+        public static Limits defaults() { return new Limits(JsonRuntime.Limits.defaults(), MAX_DEPTH, 128L * 1024 * 1024, 128L * 1024 * 1024, 128L * 1024 * 1024); }
         /** Set parser/writer limits. @param value policy @return new policy */
         public Limits withJson(JsonRuntime.Limits value) { return new Limits(value, maxConversionDepth, maxConversionSteps, maxEvaluationSteps, maxEqualitySteps); }
         /** Set conversion/byte work. @param value units @return new policy */

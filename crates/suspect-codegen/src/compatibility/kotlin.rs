@@ -386,9 +386,9 @@ fn runtime_types(package: &str) -> Value {
         "ClientOptions":declaration("ClientOptions",vec![
             argument("serverUrl",nullable(named("java.net.URI")),null()),
             argument("timeout",named("java.time.Duration"),Some(json!({"kind":"static-call","name":"java.time.Duration.ofSeconds","arguments":[30]}))),
-            argument("maxResponseBytes",integer(),lit(json!(4194304))),
+            argument("maxResponseBytes",integer(),lit(json!(crate::limits::BODY_BYTES))),
             argument("captureBytes",integer(),Some(json!({"kind":"expression","value":"minOf(8192, maxResponseBytes)"}))),
-            argument("maxRequestBytes",integer(),lit(json!(4194304))),
+            argument("maxRequestBytes",integer(),lit(json!(crate::limits::BODY_BYTES))),
             argument("codecLimits",ty("CodecLimits"),Some(construct(&qualified(package,"CodecLimits")))),
             argument("serverIndex",integer(),lit(json!(0))),argument("serverVariables",variables(),Some(json!({"kind":"empty-map"}))),
             argument("documentUrl",nullable(named("java.net.URI")),null()),

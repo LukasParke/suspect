@@ -26,29 +26,35 @@ pub(crate) fn client(plan: &SdkPlan) -> String {
                     p.native_name.clone(),
                     JavaValue::Model(p.schema.clone()),
                     p.required,
+                    javadoc(&crate::param_docs::line(&p.wire)),
                 )
             })
             .collect::<Vec<_>>();
         if let Some(body) = &op.body {
-            fields.push((body.native_name.clone(), body.value.clone(), body.required));
+            fields.push((
+                body.native_name.clone(),
+                body.value.clone(),
+                body.required,
+                "The request body.".into(),
+            ));
         }
         out.push_str(&format!(
             "    /** Immutable inputs for {}. */\n    public static final class {input} {{\n",
             javadoc(&op.operation_id)
         ));
-        for (name, value, required) in &fields {
+        for (name, value, required, docs) in &fields {
             let ty = value.native_type(plan.models());
             let ty = if *required {
                 ty
             } else {
                 format!("Presence<{ty}>")
             };
-            out.push_str(&format!("        private final {ty} {name};\n        /** Source input. @return immutable value or presence */\n        public {ty} {name}() {{ return {name}; }}\n"));
+            out.push_str(&format!("        private final {ty} {name};\n        /** {docs} @return the value{} */\n        public {ty} {name}() {{ return {name}; }}\n", if *required { "" } else { ", or absence" }));
         }
         out.push_str(&format!(
             "        private {input}(Builder b,ModelCodec.Context c) {{\n"
         ));
-        for (name, value, required) in &fields {
+        for (name, value, required, _) in &fields {
             let snapshot = wire_emit::snapshot(
                 plan,
                 value,
@@ -69,9 +75,9 @@ pub(crate) fn client(plan: &SdkPlan) -> String {
             out.push_str(&format!("            _builder.{0}={0};\n", argument.name));
         }
         out.push_str("            return _builder;\n        }\n        /** Mutable input construction. */\n        public static final class Builder {\n            private Builder() {}\n");
-        for (name, value, required) in &fields {
+        for (name, value, required, docs) in &fields {
             let ty = value.native_type(plan.models());
-            out.push_str(&format!("            private {} {name}{};\n            /** Set a source input. @param value input @return builder */\n            public Builder {name}({ty} value) {{ this.{name}={}; return this; }}\n",if *required{ty.clone()}else{format!("Presence<{ty}>")},if *required{""}else{"=Presence.absent()"},if *required{"value"}else{"Presence.of(value)"}));
+            out.push_str(&format!("            private {} {name}{};\n            /** {docs} @param value the value @return this builder */\n            public Builder {name}({ty} value) {{ this.{name}={}; return this; }}\n",if *required{ty.clone()}else{format!("Presence<{ty}>")},if *required{""}else{"=Presence.absent()"},if *required{"value"}else{"Presence.of(value)"}));
             if !required {
                 out.push_str(&format!("            /** Restore absence. @return builder */\n            public Builder omit{}() {{ this.{name}=Presence.absent(); return this; }}\n",crate::rust_models::pascal(name)));
             }
@@ -156,7 +162,7 @@ pub(crate) fn client(plan: &SdkPlan) -> String {
         out.push_str(&format!("    /** {description}\n     * @param input source inputs\n     * @return declared success\n     */\n    public {success} {method}({input} input) {{ return {method}(input,RequestOptions.defaults()); }}\n    /** Explicit per-call source choices and deadline.\n     * @param input source inputs\n     * @param options request policy\n     * @return declared success\n     */\n    public {success} {method}({input} input,RequestOptions options) {{ return HttpRuntime.await({asynchronous}(input,options),OP{index}.source()); }}\n    /** Cancellable asynchronous call. @param input inputs @return future */\n    public java.util.concurrent.CompletableFuture<{success}> {asynchronous}({input} input) {{ return {asynchronous}(input,RequestOptions.defaults()); }}\n    /** Asynchronous call with explicit source choices. @param input inputs @param options policy @return future */\n    public java.util.concurrent.CompletableFuture<{success}> {asynchronous}({input} input,RequestOptions options) {{\n        return runtime.call(OP{index},options,c->{{\n"));
         out.push_str(&prepare_fragment(plan, op));
         out.push_str(&format!("            return new HttpRuntime.Prepared(parameters,body);\n        }},{api}::decode{index});\n    }}\n"));
-        if fields.is_empty() {
+        if op.input_is_optional() {
             out.push_str(&format!("    /** No-input call. @return declared success */\n    public {success} {method}() {{ return {method}({input}.builder().build()); }}\n    /** No-input call with policy. @param options policy @return declared success */\n    public {success} {method}(RequestOptions options) {{ return {method}({input}.builder().build(),options); }}\n    /** No-input asynchronous call. @return future */\n    public java.util.concurrent.CompletableFuture<{success}> {asynchronous}() {{ return {asynchronous}({input}.builder().build()); }}\n    /** No-input asynchronous call with policy. @param options policy @return future */\n    public java.util.concurrent.CompletableFuture<{success}> {asynchronous}(RequestOptions options) {{ return {asynchronous}({input}.builder().build(),options); }}\n"));
         }
     }

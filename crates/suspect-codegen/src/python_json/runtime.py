@@ -57,10 +57,10 @@ class JsonLimits:
 
     def __init__(
         self,
-        max_input_bytes: int = 8 * 1024 * 1024,
-        max_output_bytes: int = 8 * 1024 * 1024,
+        max_input_bytes: int = 32 * 1024 * 1024,
+        max_output_bytes: int = 32 * 1024 * 1024,
         max_depth: int = 128,
-        max_work: int = 32 * 1024 * 1024,
+        max_work: int = 128 * 1024 * 1024,
     ) -> None:
         for name, value in (
             ("max_input_bytes", max_input_bytes),

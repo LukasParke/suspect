@@ -914,7 +914,8 @@ fn rejects_missing_documented_symbol(package: &Path, installed: Option<&Path>) {
     // inventory that promises a symbol without a page must fail even when all
     // generated native code still compiles and Sphinx has an incremental cache.
     let path = package.join("docs/source-bindings.json");
-    let mut bindings: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let mut bindings: Value =
+        suspect_codegen::shared_json::read(&std::fs::read_to_string(&path).unwrap()).unwrap();
     bindings["symbols"]
         .as_array_mut()
         .unwrap()
@@ -949,6 +950,9 @@ package, site = map(Path, sys.argv[1:])
 assert Path(sdk.__file__).is_relative_to(site), 'docs consumer must import the installed wheel'
 coverage = json.loads((package / 'docs/_build/html/coverage.json').read_text())
 bindings = json.loads((package / 'docs/source-bindings.json').read_text())
+if 'shared' in bindings:
+    from __IMPORT__._registry import restore
+    bindings = restore(bindings)
 documented = set(coverage['documented'])
 for name in ('Client', 'AsyncClient', 'SdkError', 'ApiError', 'Unset', 'UNSET', 'models', 'codecs'):
     assert '__IMPORT__.' + name in documented, name
@@ -1061,7 +1065,7 @@ impl RecordingFixture {
         let mut expected = Vec::new();
         for _ in 0..repetitions {
             for (method, target, body) in [
-                ("GET", "/api/v1/widgets?tag=x&limit=1", ""),
+                ("GET", "/api/v1/widgets?tag=x&tags=x&labels=x&limit=1", ""),
                 ("POST", "/api/v1/widgets", r#"{"name":"alpha"}"#),
                 ("GET", "/api/v1/widgets/x", ""),
                 ("PATCH", "/api/v1/widgets/x", "{}"),

@@ -43,7 +43,7 @@
           },
           "options": {
             "additionalProperties": false,
-            "description": "Generation options in the `gen sdk --defaults` schema (`compatibility_profiles`, `credential_env`, `sdk_defaults`). A key may be set here or beside it, not both.",
+            "description": "Generation options in the `gen sdk --defaults` schema (`compatibility_profiles`, `credential_env`, `sdk_defaults`, `publication`). A key may be set here or beside it, not both.",
             "properties": {
               "compatibility_profiles": {
                 "description": "Interpretation profiles applied to the source (`--compatibility-profile`).",
@@ -54,6 +54,10 @@
               },
               "credential_env": {
                 "description": "Credential environment variable mapping (`gen sdk --defaults` schema).",
+                "type": "object"
+              },
+              "publication": {
+                "description": "What registries show: description, license, authors, repository, homepage, keywords (`gen sdk --defaults` schema). Without it the package stays private.",
                 "type": "object"
               },
               "sdk_defaults": {
@@ -79,6 +83,10 @@
           "profile": {
             "description": "The native profile id (`typescript-http`, `python-http`, ...).",
             "type": "string"
+          },
+          "publication": {
+            "description": "What registries show: description, license, authors, repository, homepage, keywords (`gen sdk --defaults` schema). Without it the package stays private.",
+            "type": "object"
           },
           "sdk_defaults": {
             "description": "SDK defaults: pagination, OAuth lifecycle (`gen sdk --defaults` schema).",

@@ -4,6 +4,61 @@ use crate::http_protocol as p;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use suspect_ir::contract::SourceId;
+/// A docstring in triple quotes, with every line at `indent`.
+fn docstring(text: &str, indent: &str) -> String {
+    let text = text
+        .replace('\\', "\\\\")
+        .replace("\"\"\"", "\\\"\\\"\\\"")
+        .replace(['\r', '\u{c}', '\u{2028}', '\u{2029}'], " ")
+        .replace('\0', "");
+    let mut out = String::from("\"\"\"");
+    for (index, line) in text.trim().lines().enumerate() {
+        if index > 0 {
+            out.push('\n');
+            if !line.trim().is_empty() {
+                out.push_str(indent);
+            }
+        }
+        out.push_str(line.trim_end());
+    }
+    out.push('\n');
+    out.push_str(indent);
+    out.push_str("\"\"\"");
+    out
+}
+fn method_docs(op: &PlannedOperation, result: &str, error: &str) -> String {
+    let mut docs = op.description().trim().to_owned();
+    if docs.is_empty() {
+        docs = format!("{} {}", op.wire.method().as_str(), op.wire.path());
+    }
+    if !op.parameters.is_empty() || op.body.is_some() {
+        docs.push_str("\n\nArgs:");
+    }
+    for parameter in &op.parameters {
+        docs.push_str(&format!(
+            "\n    {}: {}",
+            parameter.name,
+            crate::param_docs::line(&parameter.wire)
+        ));
+    }
+    if let Some(body) = &op.body {
+        docs.push_str("\n    body: The request body.");
+        if body.content_type_parameter {
+            docs.push_str("\n    content_type: The media type to send the body as.");
+        }
+    }
+    if op.responses.iter().any(|response| response.succeeds()) {
+        docs.push_str(&format!(
+            "\n\nReturns:\n    operations.{result}: The successful response. Close streaming data when you stop early."
+        ));
+    }
+    docs.push_str(&format!(
+        "\n\nRaises:\n    operations.{error}: The API answered with an error it declares.\n    SdkError: The request or the response could not be handled.\n\nSource: {}#{}",
+        op.source.document(),
+        op.source.pointer()
+    ));
+    docs
+}
 fn q(value: &str) -> String {
     super::native_examples::quote(value)
 }
@@ -233,7 +288,7 @@ pub(super) fn package(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile> 
             super::incoming::emit(&plan.incoming_receipts),
         );
     }
-    files.insert("python/pyproject.toml".into(),format!("[build-system]\nrequires=[\"hatchling==1.29.0\"]\nbuild-backend=\"hatchling.build\"\n[project]\nname={}\nversion={}\nrequires-python=\">=3.11\"\ndependencies=[\"httpx>=0.28.1,<0.29\"]\nreadme=\"README.md\"\n[tool.hatch.build.targets.wheel]\npackages=[{}]\n",q(&package.name),q(&package.version),q(&format!("src/{}",package.import_name))));
+    files.insert("python/pyproject.toml".into(),format!("[build-system]\nrequires=[\"hatchling==1.29.0\"]\nbuild-backend=\"hatchling.build\"\n[project]\nname={}\nversion={}\nrequires-python=\">=3.11\"\ndependencies=[\"httpx>=0.28.1,<0.29\"]\nreadme=\"README.md\"\nclassifiers=[\"Private :: Do Not Upload\"]\n[tool.hatch.build.targets.wheel]\npackages=[{}]\nexclude=[\"http-manifest.json\",\"manifest.json\",\"examples.json\"]\n",q(&package.name),q(&package.version),q(&format!("src/{}",package.import_name))));
     files.insert(
         format!("{prefix}http-manifest.json"),
         http_manifest(plan, package),
@@ -595,7 +650,10 @@ fn method(plan: &HttpPlan, op: &PlannedOperation, index: usize, asynchronous: bo
     let signature = if args.is_empty() {
         "self".into()
     } else {
-        format!("self, *, {}", args.join(", "))
+        format!(
+            "\n        self,\n        *,\n        {},\n    ",
+            args.join(",\n        ")
+        )
     };
     let result = if asynchronous {
         &op.async_success_type
@@ -611,12 +669,7 @@ fn method(plan: &HttpPlan, op: &PlannedOperation, index: usize, asynchronous: bo
         "\n    {}def {}({signature}) -> operations.{result}:\n        {}\n",
         if asynchronous { "async " } else { "" },
         op.snake_name,
-        q(&format!(
-            "{}\n\nReturns operations.{result}. Declared API exceptions: operations.{error}.\nInput codec and SDK errors propagate separately. Close streaming data when stopping early.\nSource: {}#{}",
-            op.description(),
-            op.source.document(),
-            op.source.pointer()
-        ))
+        docstring(&method_docs(op, result, error), "        ")
     );
     let arguments = format!(
         "{{{}}}",

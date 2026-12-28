@@ -125,7 +125,7 @@ ResponseMetadata metadata(const HttpResponse& response,std::size_t capture,bool 
     result.body_capture=response.body.substr(0,capture);result.truncated=interrupted||result.body_capture.size()!=response.body.size();return result;
 }
 SdkError transport_error(TransportError error,const Source& source){
-    SdkError result;result.kind=SdkError::Kind::Transport;result.source=source;result.message="HTTP transport failed";
+    SdkError result;result.kind=SdkError::Kind::Transport;result.source=source;result.message="the request failed";if(!error.message.empty())result.message+=": "+error.message;
     switch(error.kind){case TransportError::Kind::Cancelled:result.kind=SdkError::Kind::Cancelled;break;case TransportError::Kind::Timeout:result.kind=SdkError::Kind::Timeout;break;case TransportError::Kind::ResourceLimit:result.kind=SdkError::Kind::ResourceLimit;break;case TransportError::Kind::Configuration:result.kind=SdkError::Kind::Configuration;break;default:break;}
     result.response=error.response;result.cause=error.cause;result.transport=std::move(error);return result;
 }
@@ -196,7 +196,8 @@ SdkError codec_error(const Operation& operation,CodecError error,Presence<Respon
     if(error.kind==CodecError::Kind::ResourceLimit||error.kind==CodecError::Kind::EvaluationFailure)result.kind=SdkError::Kind::ResourceLimit;
     if(error.kind==CodecError::Kind::Cancelled)result.kind=SdkError::Kind::Cancelled;
     if(error.kind==CodecError::Kind::Timeout)result.kind=SdkError::Kind::Timeout;
-    result.source=error.source;result.operation_source=operation.source;result.operation_id=operation.id;result.message=response?"response codec failed":"request codec failed";
+    result.source=error.source;result.operation_source=operation.source;result.operation_id=operation.id;result.message=response?"the response does not match the API description":"the input is not valid";
+    result.message+=": "+(error.instance_path.empty()?std::string{}:error.instance_path+": ")+error.message;
     result.codec=std::move(error);result.response=std::move(response);return result;
 }
 } // namespace detail

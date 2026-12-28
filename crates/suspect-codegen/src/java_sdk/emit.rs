@@ -172,8 +172,8 @@ pub(crate) fn render(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>
   <properties><maven.compiler.release>{release}</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding><project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding><project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp></properties>
   <build><plugins>
     <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.14.1</version><configuration><compilerArgs><arg>-Xlint:all</arg><arg>-Werror</arg></compilerArgs></configuration></plugin>
-    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-jar-plugin</artifactId><version>3.4.2</version></plugin>
-    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-source-plugin</artifactId><version>3.3.1</version><executions><execution><id>sources</id><goals><goal>jar-no-fork</goal></goals></execution></executions></plugin>
+    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-jar-plugin</artifactId><version>3.4.2</version><configuration><excludes><exclude>**/sdk-manifest.json</exclude><exclude>**/doc-coverage.json</exclude><exclude>**/examples.json</exclude><exclude>**/credential-env.json</exclude></excludes></configuration></plugin>
+    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-source-plugin</artifactId><version>3.3.1</version><configuration><excludes><exclude>**/sdk-manifest.json</exclude><exclude>**/doc-coverage.json</exclude><exclude>**/examples.json</exclude><exclude>**/credential-env.json</exclude></excludes></configuration><executions><execution><id>sources</id><goals><goal>jar-no-fork</goal></goals></execution></executions></plugin>
     <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-javadoc-plugin</artifactId><version>3.11.3</version><configuration><doclint>all,-missing</doclint><failOnWarnings>true</failOnWarnings></configuration><executions><execution><id>javadoc</id><goals><goal>jar</goal></goals></execution></executions></plugin>
     <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-install-plugin</artifactId><version>3.1.4</version></plugin>
   </plugins></build>
@@ -188,8 +188,7 @@ pub(crate) fn render(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>
             &format!("java -ea -cp target/{artifact}-{version}.jar {package}.SdkExamples"),
         ),
     );
-    let quickstart = super::docs::quickstart(plan);
-    if !quickstart.is_empty() {
+    if let Some((_, quickstart)) = super::docs::quickstart(plan) {
         files.insert("java/examples/GettingStarted.java".into(), quickstart);
     }
     if files.values().map(String::len).sum::<usize>() > 256 * 1024 * 1024 {

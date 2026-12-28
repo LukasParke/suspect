@@ -14,7 +14,7 @@ internal sealed class ValidationProgramGuard
 {
     private JsonElement _nodes;
     private int _numberBytes;
-    private int _work = 1_000_000;
+    private int _work = JsonRuntime.MaxWork;
     private string _at = "";
     internal static void Check(JsonElement program)
     {
@@ -84,8 +84,8 @@ internal sealed class ValidationProgramGuard
         Integer(limits.GetProperty("maxDepth"), 128);
         Integer(limits.GetProperty("maxErrors"));
         _numberBytes = Integer(limits.GetProperty("maxNumberBytes"), 4096);
-        Integer(limits.GetProperty("maxEqualitySteps"), 1_000_000);
-        Integer(limits.GetProperty("maxEvaluationSteps"), 1_000_000);
+        Integer(limits.GetProperty("maxEqualitySteps"), JsonRuntime.MaxWork);
+        Integer(limits.GetProperty("maxEvaluationSteps"), JsonRuntime.MaxWork);
         _nodes = Array(program.GetProperty("nodes"));
         Need(_nodes.GetArrayLength() <= 65_536, "Validation node limit exceeded");
         var sources = new HashSet<string>(StringComparer.Ordinal);

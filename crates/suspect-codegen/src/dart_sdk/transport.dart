@@ -99,19 +99,19 @@ abstract class ApiException extends SdkException {
   final RawResponse response;
   final List<LinkMetadata> links;
   int get status=>response.status;
-  @override String toString()=>'ApiException(HTTP $status)';
+  @override String toString()=>'ApiException: the server answered with HTTP $status';
 }
 final class CancelledException extends SdkException {
   const CancelledException({this.response}); final RawResponse? response;
-  @override String toString()=>'CancelledException: call cancelled';
+  @override String toString()=>'CancelledException: the call was cancelled';
 }
 final class TimeoutException extends SdkException {
   const TimeoutException({this.response}); final RawResponse? response;
-  @override String toString()=>'TimeoutException: exchange deadline exceeded';
+  @override String toString()=>'TimeoutException: the request took too long';
 }
 final class ClientClosedException extends SdkException {
   const ClientClosedException({this.response}); final RawResponse? response;
-  @override String toString()=>'ClientClosedException: client closed';
+  @override String toString()=>'ClientClosedException: the client is closed';
 }
 final class ConfigurationException extends SdkException {
   const ConfigurationException(this.message); final String message;
@@ -119,23 +119,23 @@ final class ConfigurationException extends SdkException {
 }
 final class ResourceLimitException extends SdkException {
   const ResourceLimitException(this.resource,{this.response}); final String resource; final RawResponse? response;
-  @override String toString()=>'ResourceLimitException: $resource ceiling exceeded';
+  @override String toString()=>'ResourceLimitException: a size limit was reached: $resource';
 }
 final class TransportException extends SdkException {
   const TransportException({this.cause,this.response}); final Object? cause; final RawResponse? response;
-  @override String toString()=>'TransportException: HTTP exchange failed';
+  @override String toString()=>'TransportException: the request failed${cause==null?'':': ${cause.runtimeType}'}';
 }
 final class UnexpectedResponseException extends SdkException {
   const UnexpectedResponseException(this.response); final RawResponse response;
-  @override String toString()=>'UnexpectedResponseException(HTTP ${response.status})';
+  @override String toString()=>'UnexpectedResponseException: the API description does not declare HTTP ${response.status} for this operation';
 }
 final class MediaTypeException extends SdkException {
   const MediaTypeException(this.response); final RawResponse response;
-  @override String toString()=>'MediaTypeException(HTTP ${response.status})';
+  @override String toString()=>'MediaTypeException: the API description does not declare the content type of this response (HTTP ${response.status})';
 }
 final class InvalidResponseException extends SdkException {
   const InvalidResponseException(this.response,{this.codecFailure}); final RawResponse response; final CodecException? codecFailure;
-  @override String toString()=>'InvalidResponseException(HTTP ${response.status})';
+  @override String toString()=>'InvalidResponseException: the response does not match the API description (HTTP ${response.status})${codecFailure==null?'':': ${codecFailure!.instancePath}: ${codecFailure!.message}'}';
 }
 
 final class _BodyContent {

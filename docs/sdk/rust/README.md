@@ -15,8 +15,9 @@ suspect gen sdk examples/contract-testing/petstore.openapi.yaml \
   -o generated
 ```
 
-Output is rooted under `generated/rust/` (`Cargo.toml` with `publish = false`
-by default, `src/`, `README.md`, and `http-manifest.json`). Rust derives the
+Output is rooted under `generated/rust/` (`Cargo.toml`, `src/`, `README.md`, and
+`http-manifest.json`). The crate can't be published until the configuration has
+a [`publication`](../../guide/sdk-release-checklist.md#publication-what-registries-show). Rust derives the
 crate import identifier from `--package-name` and rejects `--import-name`.
 
 ## Key capabilities

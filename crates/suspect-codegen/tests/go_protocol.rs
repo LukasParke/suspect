@@ -1022,7 +1022,7 @@ fn native_protocol_documentation_builds_from_real_symbols() {
             .find(|f| f.path == "go/README.md")
             .unwrap()
             .content
-            .contains("NewGetItemInput")
+            .contains("err := client.")
     );
     eprintln!(
         "Go 1.23.12 / Sphinx: {} documented symbols",

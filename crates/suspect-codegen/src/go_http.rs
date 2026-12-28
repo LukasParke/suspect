@@ -54,11 +54,11 @@ impl Default for HttpConfig {
     fn default() -> Self {
         Self {
             codecs: crate::go_codecs::CodecConfig::default(),
-            max_response_bytes: 8 * 1024 * 1024,
-            max_request_bytes: 8 * 1024 * 1024,
-            max_part_bytes: 1024 * 1024,
+            max_response_bytes: crate::limits::BODY_BYTES,
+            max_request_bytes: crate::limits::BODY_BYTES,
+            max_part_bytes: crate::limits::BODY_BYTES,
             max_parts: 4096,
-            max_stream_item_bytes: 64 * 1024,
+            max_stream_item_bytes: crate::limits::STREAM_ITEM_BYTES,
             compatibility_profiles: BTreeSet::new(),
             credential_env: None,
             sdk_defaults: None,

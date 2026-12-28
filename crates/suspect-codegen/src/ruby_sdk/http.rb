@@ -42,7 +42,7 @@ module __NAMESPACE__
     attr_reader :data, :content_type, :typed_headers, :links
     def initialize(data:, content_type: nil, typed_headers: nil, links: {}, **context)
       @data, @content_type, @typed_headers, @links = data, content_type, typed_headers, links
-      super('declared API error response', kind: :api, **context)
+      super('the server answered with an error', kind: :api, **context)
     end
   end
 
@@ -332,10 +332,10 @@ module __NAMESPACE__
     rescue SdkError
       raise
     rescue ::Net::OpenTimeout, ::Net::ReadTimeout, ::Net::WriteTimeout => error
-      raise TimeoutError.new('HTTP transport timed out', source: op[:source], operation_id: op[:id]), cause: error
+      raise TimeoutError.new('the request took too long', source: op[:source], operation_id: op[:id]), cause: error
     rescue StandardError => error
       raise if error.instance_of?(ArgumentError) && context.nil?
-      raise TransportError.new('HTTP transport failed', source: op[:source], operation_id: op[:id]), cause: error
+      raise TransportError.new('the request failed', source: op[:source], operation_id: op[:id]), cause: error
     ensure
       lease&.close unless streaming
     end
@@ -368,7 +368,7 @@ module __NAMESPACE__
         context = CredentialContext.new(requirement, op[:id], server_url: server_url)
         value = @auth[context.name]
         value = @credential_provider.call(context) if value.nil? && @credential_provider
-        raise RequestError.new('missing declared credential', source: context.source, operation_id: op[:id]) if value.nil?
+        raise RequestError.new("no credentials: the operation needs #{context.name}", source: context.source, operation_id: op[:id]) if value.nil?
         hook = requirement.fetch('credential')
         case hook.fetch('kind')
         when 'bearer'
@@ -476,7 +476,7 @@ module __NAMESPACE__
       end
       PreparedRequest.new(method: op[:wire]['method'], url: url, headers: headers, body: bytes, source: op[:source], operation_id: op[:id])
     rescue CodecError, JsonError, ArgumentError => error
-      raise RequestError.new('request does not satisfy its source-bound wire/codec plan', source: error.respond_to?(:source) && error.source || op[:source], instance_path: error.respond_to?(:instance_path) ? error.instance_path : '', operation_id: op[:id]), cause: error
+      raise RequestError.new('the input is not valid', source: error.respond_to?(:source) && error.source || op[:source], instance_path: error.respond_to?(:instance_path) ? error.instance_path : '', operation_id: op[:id]), cause: error
     rescue ResourceLimitError => error
       raise ResourceLimitError.new(error.message, source: error.source || op[:source], operation_id: op[:id]), cause: error
     end
@@ -528,15 +528,15 @@ module __NAMESPACE__
           bytes << chunk.b
         end
       end
-      raise ResponseError.new('undeclared HTTP status', kind: :unexpected_status, **chunks.details) unless selected
-      raise ResponseError.new('unexpected response media', kind: :unexpected_media, **chunks.details), cause: media_error if media_error
+      raise ResponseError.new('the API description does not declare this status', kind: :unexpected_status, **chunks.details) unless selected
+      raise ResponseError.new('the API description does not declare this content type', kind: :unexpected_media, **chunks.details), cause: media_error if media_error
       if !forbidden && length && bytes.bytesize != length[0].to_i
         raise TransportError.new('response content length was not satisfied', **chunks.details)
       end
       begin
         data = forbidden ? NO_CONTENT : media ? payload.decode(media, bytes, actual) : Bytes.new(bytes)
       rescue JsonError, CodecError => error
-        raise ResponseError.new('response does not satisfy its source codec', **chunks.details), cause: error
+        raise ResponseError.new('the response does not match the API description', **chunks.details), cause: error
       end
       if status.between?(200, 299)
         native[:success].new(data: data, content_type: headers['content-type']&.first, typed_headers: typed_headers, links: links, **metadata)

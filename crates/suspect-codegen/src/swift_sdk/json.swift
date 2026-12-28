@@ -7,8 +7,8 @@ public struct JsonLimits: Sendable {
     public var maxNodes: Int
     public var maxNumberBytes: Int
 
-    public init(maxBytes: Int = 8 * 1024 * 1024, maxDepth: Int = 128,
-                maxNodes: Int = 100_000, maxNumberBytes: Int = 4096) {
+    public init(maxBytes: Int = 32 * 1024 * 1024, maxDepth: Int = 128,
+                maxNodes: Int = 128 * 1024 * 1024, maxNumberBytes: Int = 4096) {
         self.maxBytes = maxBytes
         self.maxDepth = maxDepth
         self.maxNodes = maxNodes
@@ -17,7 +17,7 @@ public struct JsonLimits: Sendable {
 
     func check() throws {
         guard (1...Int(Int32.max)).contains(maxBytes), (1...512).contains(maxDepth),
-              (1...1_000_000).contains(maxNodes), (1...65_536).contains(maxNumberBytes) else {
+              (1...Int(Int32.max)).contains(maxNodes), (1...65_536).contains(maxNumberBytes) else {
             throw JsonError(.resourceLimit, "invalid JSON resource policy")
         }
     }

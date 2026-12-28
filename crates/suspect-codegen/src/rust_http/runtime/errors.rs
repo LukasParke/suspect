@@ -12,8 +12,9 @@ pub enum SdkErrorKind {
     ResponseDecoding,
 }
 
-/// Source-linked native failure. Display/debug omit captures and credentials;
-/// the underlying cause and bounded capture are available explicitly.
+/// Source-linked native failure. Display names the operation, the place and the
+/// reason. It never holds a value that was sent or received; the underlying
+/// cause and bounded capture are available explicitly.
 pub struct SdkError {
     pub kind: SdkErrorKind,
     pub operation_source: Source,
@@ -78,8 +79,44 @@ impl fmt::Debug for SdkError {
 }
 impl fmt::Display for SdkError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message)
+        write!(f, "{}: {}", operation_name(&self.operation_source), self.message)?;
+        if let Some(status) = self.status {
+            write!(f, " (HTTP {status})")?;
+        }
+        match self.cause.as_ref().and_then(|cause| reason(cause.as_ref())) {
+            Some(reason) => write!(f, ": {reason}"),
+            None => Ok(()),
+        }
     }
+}
+/// The operation as people know it: `GET /pets/{petId}` for
+/// `/paths/~1pets~1{petId}/get`.
+pub(crate) fn operation_name(source: &Source) -> String {
+    let parts = source.pointer.split('/').collect::<Vec<_>>();
+    match parts[..] {
+        ["", "paths", path, .., method] => format!(
+            "{} {}",
+            method.to_ascii_uppercase(),
+            path.replace("~1", "/").replace("~0", "~")
+        ),
+        _ => source.pointer.to_string(),
+    }
+}
+/// The reason below a failure. It names places and rules, and never a value.
+/// Texts of other libraries can hold the URL and its query, so of those only
+/// the operating system's reason is used.
+fn reason(cause: &(dyn std::error::Error + 'static)) -> Option<String> {
+    let mut below = Some(cause);
+    while let Some(error) = below {
+        if let Some(codec) = error.downcast_ref::<CodecError>() {
+            return Some(codec.to_string());
+        }
+        if let Some(io) = error.downcast_ref::<std::io::Error>() {
+            return Some(io.kind().to_string());
+        }
+        below = error.source();
+    }
+    None
 }
 impl std::error::Error for SdkError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
@@ -93,15 +130,15 @@ pub fn request_codec_error(operation: Source, source: Source, error: CodecError)
     let (kind, message) = match &error {
         CodecError::Invalid(_) => (
             SdkErrorKind::RequestValidation,
-            "input violates its source schema",
+            "the input is not valid",
         ),
         e if codec_resource_limit(e) => (
             SdkErrorKind::ResourceLimit,
-            "codec evaluation exceeded its finite budget",
+            "a size limit was reached",
         ),
         _ => (
             SdkErrorKind::RequestRepresentation,
-            "input cannot be represented by its source codec",
+            "the input cannot be sent",
         ),
     };
     SdkError::new(kind, operation, source, message).with_cause(Box::new(error))

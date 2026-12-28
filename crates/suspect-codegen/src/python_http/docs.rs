@@ -668,18 +668,34 @@ pub(super) fn artifacts(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile
     .chain(api_files)
     .chain(operation_files)
     .collect::<Vec<_>>();
-    let mut readme = format!(
-        "# {}\n\nA Python 3.11+ SDK with native dataclasses, synchronous and asynchronous clients, and exact source-bound validation. The selected operations are documented in the [operation reference](docs/operations.rst).\n\n",
-        package.name
-    );
+    let mut readme = crate::first_request::Opening {
+        package: &package.name,
+        language: "Python",
+        requires: "Python 3.11 or newer",
+        install: format!("```sh\npip install {}\n```", package.name),
+        fence: "python",
+        example: guides
+            .first
+            .as_ref()
+            .map(|(index, code)| (plan.operations()[*index].wire(), code.clone())),
+        file: Some("examples/quickstart.py"),
+    }
+    .render(plan.protocol(), plan.credential_env());
+    readme.push_str("`response.data` holds the typed answer; `response.status` and `response.headers` hold the rest. Use one client for many calls. The [operation reference](docs/operations.rst) lists every call.\n\n");
     for recipe in &guides.recipes {
         let mut page = format!("{}{}\n\n", heading(recipe.title, '='), recipe.prose);
-        readme.push_str(&format!("## {}\n\n{}\n\n", recipe.title, recipe.prose));
+        // The README opens with its own version of this one.
+        let opening = recipe.slug == "getting-started";
+        if !opening {
+            readme.push_str(&format!("## {}\n\n{}\n\n", recipe.title, recipe.prose));
+        }
         if let Some(example) = recipe.example {
             page.push_str(&format!(
                 ".. literalinclude:: ../examples/{example}\n   :language: python\n\n"
             ));
-            readme.push_str(&format!("```python\n{}```\n\n", recipe.code));
+            if !opening {
+                readme.push_str(&format!("```python\n{}```\n\n", recipe.code));
+            }
             files.push(OutFile {
                 path: format!("python/examples/{example}"),
                 content: recipe.code.clone(),
@@ -706,7 +722,6 @@ pub(super) fn artifacts(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile
         {
             page.push_str("Operation guidance from the source:\n\n");
             page.push_str(&literal(description, "text"));
-            readme.push_str(&format!("<details><summary>Operation guidance from the source</summary>\n<pre>{}</pre>\n</details>\n\n", description.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")));
         }
         files.push(OutFile {
             path: format!("python/docs/{}.rst", recipe.slug),
@@ -1038,6 +1053,76 @@ fn call_source(
     )
 }
 
+/// A complete program: credentials and the server come from the environment, and
+/// the answer is printed.
+fn program(
+    plan: &HttpPlan,
+    package: &PackageConfig,
+    examples: &Examples<'_>,
+    call: &NativeCall<'_>,
+) -> String {
+    use crate::first_request::{CredentialKind, SERVER, credentials, needs_server};
+    let operation = plan.operations()[call.index].wire();
+    let (setup, invoke) = call_source(plan, examples, call, false, None);
+    let mut options = String::new();
+    let credentials = credentials(operation, plan.credential_env())
+        .iter()
+        .map(|credential| {
+            let variable = q(&credential.variable);
+            let value = match credential.kind {
+                CredentialKind::Token => format!("os.environ[{variable}]"),
+                CredentialKind::Basic => format!(
+                    "BasicAuth(username=os.environ[{}], password=os.environ[{variable}])",
+                    q(&credential.user_variable())
+                ),
+                CredentialKind::Authorization => {
+                    format!("Authorization(\"Bearer \" + os.environ[{variable}])")
+                }
+            };
+            format!("{}: {value}", q(&credential.scheme))
+        })
+        .collect::<Vec<_>>();
+    if !credentials.is_empty() {
+        options.push_str(&format!("    auth={{{}}},\n", credentials.join(", ")));
+    }
+    if needs_server(operation) {
+        options.push_str(&format!("    server_url=os.environ[{}],\n", q(SERVER)));
+    }
+    if !options.is_empty() {
+        options.insert(0, '\n');
+    }
+    let body = format!(
+        "with Client({options}) as client:\n{}",
+        native_examples::indent(
+            &format!("{setup}response = {invoke}\nprint(response.data)\n"),
+            4
+        )
+    );
+    let mut names = vec!["Client"];
+    for (name, usage) in [
+        ("Authorization", "Authorization("),
+        ("BasicAuth", "BasicAuth("),
+        ("JsonNumber", "JsonNumber"),
+        ("models", "models."),
+        ("operations", "operations."),
+    ] {
+        if body.contains(usage) {
+            names.push(name);
+        }
+    }
+    names.sort_by_key(|name| (name.starts_with(char::is_lowercase), *name));
+    format!(
+        "{}from {} import {}\n\n{body}",
+        if body.contains("os.environ[") {
+            "import os\n\n"
+        } else {
+            ""
+        },
+        package.import_name,
+        names.join(", ")
+    )
+}
+
 fn provenance(examples: &Examples<'_>, call: &NativeCall<'_>) -> String {
     let mut text = String::new();
     for member in &call.members {
@@ -1158,6 +1243,8 @@ struct Recipe {
 
 struct Guides {
     recipes: Vec<Recipe>,
+    /// The operation of the first request and the program that calls it.
+    first: Option<(usize, String)>,
     presence: Option<Presence>,
     records: Value,
 }
@@ -1570,10 +1657,7 @@ fn guides(
 ) -> Guides {
     let import = &package.import_name;
     let mut recipes = Vec::new();
-    // Prefer a complete native body construction, then a parameter/no-input
-    // operation. Selection depends on accepted examples, never prose or a name
-    // guessed from generated Python source.
-    let mut candidates: Vec<_> = examples
+    let candidates = examples
         .calls
         .iter()
         .filter(|call| {
@@ -1586,43 +1670,41 @@ fn guides(
                     .iter()
                     .any(|response| response.ty.streaming())
         })
-        .collect();
-    candidates.sort_by_key(|call| plan.operations()[call.index].body().is_none());
-    let first = candidates.first().copied();
+        .map(|call| {
+            // Optional inputs would only distract from the call.
+            NativeCall {
+                index: call.index,
+                members: call
+                    .members
+                    .iter()
+                    .filter(|member| member.required)
+                    .cloned()
+                    .collect(),
+            }
+        })
+        .collect::<Vec<_>>();
+    let ranked = crate::first_request::ranked(plan.protocol(), &candidates, |call| {
+        plan.operations()[call.index]
+            .wire()
+            .source()
+            .use_site()
+            .source()
+    });
+    let first = ranked.first().copied();
     let mut quickstart_record = json!({"available":false,"reason":"no operation has both a native input example and a declared successful response"});
     if let Some(call) = first {
         let op = &plan.operations()[call.index];
         let auth = auth_example(op);
-        let (setup, invoke) = call_source(plan, examples, call, false, None);
-        let source = format!("{setup}return {invoke}\n");
-        let imports = format!(
-            "from __future__ import annotations\n\nfrom {import} import Client, JsonNumber, BasicAuth, Authorization, models, operations\n"
-        );
-        let quickstart = format!(
-            "{imports}\n\ndef first_request(token: str) -> operations.{}:\n    with Client({auth}) as client:\n{}\n\nif __name__ == \"__main__\":\n    response = first_request(\"replace-with-your-bearer-token\")\n    print(response.status)\n",
-            op.success_type,
-            native_examples::indent(&source, 8)
-        );
-        let origins = call
-            .members
-            .iter()
-            .map(|member| {
-                http_examples::origin(
-                    &examples.entries[&(call.index, member.example_index)]
-                        .entry
-                        .origin,
-                )
-            })
-            .collect::<std::collections::BTreeSet<_>>();
-        let origins = if origins.is_empty() {
-            "This operation has no example-valued inputs.".into()
-        } else {
-            format!(
-                "Input values are {} examples accepted by the source-schema validator. Their original locations are in the example inventory.",
-                origins.into_iter().collect::<Vec<_>>().join(" and ")
-            )
-        };
-        recipes.push(Recipe { slug: "getting-started", title: "Make your first request", prose: format!("Python 3.11 or newer is required. From the generated package directory, install with ``python -m pip install .``. To build a distributable wheel, run ``python -m build --wheel`` and install the resulting file from ``dist/``.\n\nThe first request calls ``Client.{}``. Supply a bearer token from your application. The source supplies the server URL. Construct request models with keyword arguments and read the typed response through ``response.data``; ``response.status`` and ``response.headers`` retain HTTP metadata.\n\n{origins}\n\nReuse a Client inside one ``with`` block for several calls. Its context manager closes the SDK-owned connection pool. Required inputs are keywords; model constructors and literals are the ordinary request interface.", op.snake_name), example: Some("quickstart.py"), code: quickstart });
+        recipes.push(Recipe {
+            slug: "getting-started",
+            title: "First request",
+            prose: format!(
+                "Install the package with ``pip install {}``. The program below calls ``Client.{}`` and prints the answer. Pass inputs as keyword arguments. ``response.data`` holds the typed answer; ``response.status`` and ``response.headers`` hold the rest.\n\nUse one Client for many calls. Leaving its ``with`` block closes its connections.",
+                package.name, op.snake_name
+            ),
+            example: Some("quickstart.py"),
+            code: program(plan, package, examples, call),
+        });
         let (setup, invoke) = call_source(plan, examples, call, true, None);
         let asynchronous = format!(
             "from __future__ import annotations\n\nimport asyncio\nfrom {import} import AsyncClient, JsonNumber, BasicAuth, Authorization, models, operations\n\n\nasync def first_request_async(token: str) -> operations.{}:\n    async with AsyncClient({auth}) as client:\n        async with asyncio.timeout(30):\n{}\n\nif __name__ == \"__main__\":\n    response = asyncio.run(first_request_async(\"replace-with-your-bearer-token\"))\n    print(response.status)\n",
@@ -1641,10 +1723,17 @@ fn guides(
         }
         errors.push_str("        except ApiError as error:\n            print(\"Other declared API failure:\", error.status)\n        except CodecError as error:\n            print(\"Invalid input:\", error.kind, error.path)\n        except JsonError as error:\n            print(\"JSON representation failure:\", error.kind)\n        except SdkError as error:\n            print(\"SDK failure:\", error.kind)\n    return None\n");
         recipes.push(Recipe { slug: "errors", title: "Handle API and SDK failures", prose: format!("Import concrete response classes from ``{import}.operations`` or use the root ``operations`` namespace. Successful statuses return frozen classes with typed data. Declared non-success statuses raise concrete subclasses of ApiError, also with validated data. Catch one concrete class when its particular status matters; catch ApiError for other declared responses.\n\nOperation ``Success`` and ``ApiError`` aliases are type annotations, including ``typing.Never`` for an empty set. A union alias is not an exception handler.\n\nInput CodecError or JsonError can occur before transport. Unexpected status/media, invalid response data, transport failures and response limits raise SdkError. Normal HTTP error formatting omits response bodies, headers and causes. Inspect ``data`` or the bounded ``capture`` and ``cause`` attributes explicitly when needed; this recipe logs only classifications."), example: Some("errors.py"), code: errors });
-        let response = examples.entries.iter().find(|((op_index, _), entry)| *op_index == call.index && matches!(entry.entry.role, crate::examples::ExampleRole::Response { status } if (200..300).contains(&status)));
-        if let Some(((_, response_index), response)) = response
-            && let Some((response_headers, response_body)) =
-                response_fixture(plan, op, examples, call.index, response.entry)
+        // The fixture needs a source response example, which the first request may lack.
+        let fixture = ranked.iter().copied().find_map(|call| {
+            let op = &plan.operations()[call.index];
+            let ((_, response_index), response) = examples.entries.iter().find(|((index, _), entry)| {
+                *index == call.index
+                    && matches!(entry.entry.role, crate::examples::ExampleRole::Response { status } if (200..300).contains(&status))
+            })?;
+            let (headers, body) = response_fixture(plan, op, examples, call.index, response.entry)?;
+            Some((call, op, response_index, response, headers, body))
+        });
+        if let Some((call, op, response_index, response, response_headers, response_body)) = fixture
         {
             let crate::examples::ExampleRole::Response { status } = response.entry.role else {
                 unreachable!()
@@ -1678,7 +1767,9 @@ fn guides(
                 q(token)
             );
             recipes.push(Recipe { slug: "transport", title: "Transports, timeouts and response limits", prose: format!("Inject an httpx BaseTransport into Client, or an AsyncBaseTransport into AsyncClient, to control TLS, proxies or instrumentation. ``httpx.MockTransport`` supplies a local fixture; the response below is a {} source example.\n\nThe client ``timeout`` sets httpx connect/read/write/pool phase timeouts. It is not a whole-operation deadline, and a custom transport must honor request timeout extensions. Use the async cancellation recipe for an awaited-call deadline.\n\nGenerated request and response ceilings are {} and {} bytes. A caller may lower the response ceiling; a larger override fails before transport. Captures have their own byte limit. Limits apply while reading even when Content-Length is absent or incorrect.\n\nSDK-created transports ignore environment proxy discovery and use zero retries. The SDK performs no redirect, cookie-persistence, decompression or pagination loop. Custom transports choose their own policy. Responses close on success, failure and cancellation. Client exit closes only SDK-owned transports; the outer transport context below closes the injected transport.", http_examples::origin(&response.entry.origin), plan.config.max_request_bytes, plan.config.max_response_bytes), example: Some("transport.py"), code: transport });
-            quickstart_record["mockResponseEntry"] = json!(response_index);
+            if first.is_some_and(|first| first.index == call.index) {
+                quickstart_record["mockResponseEntry"] = json!(response_index);
+            }
         }
         quickstart_record["available"] = json!(true);
         quickstart_record.as_object_mut().unwrap().remove("reason");
@@ -1694,7 +1785,13 @@ fn guides(
                 .collect::<Vec<_>>()
         );
     } else {
-        recipes.push(Recipe { slug: "getting-started", title: "Make your first request", prose: "Install the generated package with ``python -m pip install .`` (Python 3.11+). A complete native first-request example is unavailable for this selection. See the example inventory for located missing values or unsupported native constructions and the operation reference for the actual required inputs.".into(), example: None, code: String::new() });
+        recipes.push(Recipe {
+            slug: "getting-started",
+            title: "First request",
+            prose: format!("Install the package with ``pip install {}``. The API description has no examples for the inputs its operations need, so there is no complete call to show here. The operation reference lists the inputs of every operation.", package.name),
+            example: None,
+            code: String::new(),
+        });
     }
     let auth = String::from(
         "Credentials are explicit constructor arguments keyed by the source security-scheme names. A bearer scheme accepts a token string; an API-key scheme attaches its string at the declared header, query or cookie location. BasicAuth supplies username/password and an explicit UTF-8 (default) or Latin-1 charset. OAuth/OIDC uses Authorization with a complete header, including its scheme, or a caller callback receiving CredentialRequest. The callback sees operation/scheme sources, scopes versus roles, flow URLs and discovery metadata. Async callbacks stay on the caller task. Token acquisition, refresh and discovery are application responsibilities.\n\nSecurity alternatives are OR; requirements within one alternative are AND. The first fully available alternative is selected, including an explicitly anonymous alternative. ``auth_alternative`` chooses an index explicitly. Disabled or undeclared security attaches no credentials. Conflicting attachments are rejected.\n\n``server`` selects a source server by index or declared name; ``server_variables`` overrides declared variables with enum/unknown-name checks. ``server_url`` is an explicit absolute override: HTTPS, or plain HTTP to a loopback host unless ``allow_insecure_http=True`` (ADR 0035); source-declared servers keep their scheme. Relative servers use the URL serving their source document; local files require an explicit ``document_url`` or ``server_url``. Source descriptions preserve business credential guidance; the SDK does not validate management-key permissions locally. ",
@@ -1820,6 +1917,7 @@ fn guides(
     });
     let files:Vec<_>=recipes.iter().filter_map(|recipe|recipe.example.map(|file|json!({"file":format!("examples/{file}"),"page":format!("docs/{}.rst",recipe.slug),"title":recipe.title}))).collect();
     Guides {
+        first: first.map(|call| (call.index, program(plan, package, examples, call))),
         recipes,
         presence,
         records: json!({"quickstart":quickstart_record,"presence":presence_record,"authentication":authentication,"files":files}),

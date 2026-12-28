@@ -126,6 +126,11 @@ impl Contract {
                     .map(|operation| operation.renamed(root))
                     .collect(),
             },
+            origins: self
+                .origins
+                .iter()
+                .map(|(merged, origin)| (id(merged), id(origin)))
+                .collect(),
         }
     }
 }

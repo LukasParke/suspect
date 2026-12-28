@@ -22,7 +22,6 @@ pub(super) fn generic_example(op: &PlannedOperation, crate_name: &str) -> String
 /// validated example, never by parsing or rewriting generated Rust snippets.
 pub(super) fn example(plan: &HttpPlan, op: &PlannedOperation, crate_name: &str) -> String {
     let mut args = Vec::new();
-    let mut values = Vec::new();
     let mut imports = format!("use {crate_name}::{{Client,Credentials}};\n");
     if op.default_function_name.is_none() {
         imports.push_str(&format!(
@@ -58,6 +57,41 @@ pub(super) fn example(plan: &HttpPlan, op: &PlannedOperation, crate_name: &str) 
         args.push("credentials: Credentials".into());
         "credentials".into()
     };
+    let inputs = required_inputs(plan, op, crate_name);
+    let values = inputs.values;
+    args.extend(inputs.missing);
+    imports.push_str(&format!("\npub async fn first_request({})->std::result::Result<(),Box<dyn std::error::Error>> {{\n    let client=Client::with_reqwest({credentials})?;\n",args.join(", ")));
+    if let Some(default) = &op.default_function_name {
+        imports.push_str(&format!("    let response=client.{default}().await?;\n"));
+    } else {
+        imports.push_str(&format!(
+            "    let input=operation::{}::new({}){};\n    let response=client.{}(input).await?;\n",
+            op.input_type,
+            values.join(", "),
+            if inputs.content_type {
+                ".with_content_type(content_type)"
+            } else {
+                ""
+            },
+            op.function_name
+        ));
+    }
+    imports.push_str("    let _=response;\n    Ok(())\n}");
+    imports
+}
+
+/// The inputs that an operation requires, as native expressions.
+struct RequiredInputs {
+    values: Vec<String>,
+    /// Function parameters for the inputs without an example.
+    missing: Vec<String>,
+    /// Whether the call has to name the body's content type.
+    content_type: bool,
+}
+
+fn required_inputs(plan: &HttpPlan, op: &PlannedOperation, crate_name: &str) -> RequiredInputs {
+    let mut args = Vec::new();
+    let mut values = Vec::new();
     let examples = plan
         .examples
         .operations()
@@ -141,24 +175,119 @@ pub(super) fn example(plan: &HttpPlan, op: &PlannedOperation, crate_name: &str) 
     if content_type.is_some() {
         args.push("content_type: String".into());
     }
-    imports.push_str(&format!("\npub async fn first_request({})->std::result::Result<(),Box<dyn std::error::Error>> {{\n    let client=Client::with_reqwest({credentials})?;\n",args.join(", ")));
-    if let Some(default) = &op.default_function_name {
-        imports.push_str(&format!("    let response=client.{default}().await?;\n"));
+    RequiredInputs {
+        values,
+        content_type: content_type.is_some(),
+        missing: args,
+    }
+}
+
+/// The operation of the first request and a complete program that calls it:
+/// credentials and the server come from the environment, and the answer is
+/// printed.
+fn program<'a>(plan: &'a HttpPlan, crate_name: &str) -> Option<(&'a wire::OperationPlan, String)> {
+    use crate::first_request::{CredentialKind, SERVER, credentials, needs_server, ranked};
+    let (op, inputs) = ranked(plan.protocol(), &plan.operations, |op| {
+        op.wire.source().use_site().source()
+    })
+    .into_iter()
+    .map(|op| (op, required_inputs(plan, op, crate_name)))
+    .find(|(_, inputs)| inputs.missing.is_empty())?;
+    let credentials = credentials(&op.wire, plan.credential_env());
+    let mut imports = vec!["Client"];
+    let environment = plan.credential_env().is_some() && credentials.is_empty();
+    let mut client = if environment {
+        "Client::from_env()?".to_owned()
     } else {
-        imports.push_str(&format!(
-            "    let input=operation::{}::new({}){};\n    let response=client.{}(input).await?;\n",
+        imports.push("Credentials");
+        let requirements = op
+            .wire
+            .security()
+            .alternatives()
+            .first()
+            .map_or(&[][..], |alternative| alternative.requirements());
+        let variable = |name: &str| format!("std::env::var({name:?})?");
+        let mut value = String::from("Credentials::new()");
+        for (index, (credential, requirement)) in credentials.iter().zip(requirements).enumerate() {
+            let secret = variable(&credential.variable);
+            // One credential has a constructor of its own; more are added by name.
+            if index == 0 && credentials.len() == 1 {
+                let constructor = &plan
+                    .credentials
+                    .get(requirement.scheme().use_site().source())?
+                    .constructor;
+                let arguments = match credential.kind {
+                    CredentialKind::Token => secret,
+                    CredentialKind::Basic => {
+                        format!("{}, {secret}", variable(&credential.user_variable()))
+                    }
+                    CredentialKind::Authorization => format!("format!(\"Bearer {{}}\", {secret})"),
+                };
+                value = format!("Credentials::{constructor}({arguments})");
+                break;
+            }
+            let scheme = &credential.scheme;
+            value.push_str(&match credential.kind {
+                CredentialKind::Token
+                    if crate::first_request::bearer(plan.protocol(), credential) =>
+                {
+                    format!(".with_bearer({scheme:?}, {secret})")
+                }
+                CredentialKind::Token => format!(".with_api_key({scheme:?}, {secret})"),
+                CredentialKind::Basic => format!(
+                    ".with_basic({scheme:?}, {}, {secret})",
+                    variable(&credential.user_variable())
+                ),
+                CredentialKind::Authorization => {
+                    format!(".with_authorization({scheme:?}, format!(\"Bearer {{}}\", {secret}))")
+                }
+            });
+        }
+        format!("Client::with_reqwest({value})?")
+    };
+    if needs_server(&op.wire) {
+        imports.insert(1, "ClientOptions");
+        client.push_str(&format!(
+            ".with_options(ClientOptions {{\n        server_url: Some(std::env::var({SERVER:?})?),\n        ..Default::default()\n    }})"
+        ));
+    }
+    let call = if let Some(default) = &op.default_function_name {
+        format!("{default}()")
+    } else {
+        format!(
+            "{}(operation::{}::new({}){})",
+            op.function_name,
             op.input_type,
-            values.join(", "),
-            if content_type.is_some() {
+            inputs.values.join(", "),
+            if inputs.content_type {
                 ".with_content_type(content_type)"
             } else {
                 ""
-            },
-            op.function_name
+            }
+        )
+    };
+    let answer = if crate::first_request::answer(&op.wire).is_some() {
+        ".data"
+    } else {
+        ""
+    };
+    let mut uses = String::new();
+    if call.contains("operation::") {
+        uses.push_str(&format!(
+            "use {crate_name}::operations::{} as operation;\n",
+            op.module_name
         ));
     }
-    imports.push_str("    let _=response;\n    Ok(())\n}");
-    imports
+    let imports = match imports.as_slice() {
+        [name] => (*name).to_owned(),
+        names => format!("{{{}}}", names.join(", ")),
+    };
+    Some((
+        &op.wire,
+        format!(
+            "{uses}use {crate_name}::{imports};\n\n#[tokio::main]\nasync fn main() -> Result<(), Box<dyn std::error::Error>> {{\n    let client = {client};\n    let response = client.{call}.await?;\n    println!(\"{{:#?}}\", response{answer});\n    Ok(())\n}}\n"
+        ),
+    ))
 }
 
 fn external_type(payload: &Payload, crate_name: &str) -> String {
@@ -703,22 +832,40 @@ fn credentials(policy: &crate::credential_env::CredentialEnvPlan) -> String {
 
 /// The lean README: title, install, quickstart, features and links.
 pub(super) fn readme(plan: &HttpPlan, package: &PackageConfig, crate_name: &str) -> String {
-    let mut docs = format!(
-        "# {}\n\nSource-selected OpenAPI Rust SDK. Rust 1.88 / edition 2024.\n\n## Install\n\n```toml\n[dependencies]\n{} = {{ path = \"./rust\" }}\ntokio = {{ version = \"1\", features = [\"macros\", \"rt-multi-thread\", \"time\"] }}\n```\n\n## Features\n\n- `reqwest-rustls` (default): the client, with the reqwest/rustls adapter\n- `http`: the client with your own transport, without reqwest\n- `default-features = false`: exact JSON, native models, validation and codecs, without any dependency\n- `serde-json`: source-bound serde_json codec adapters\n\n## First request\n\nRun the async call inside a caller-owned Tokio runtime. Supply credentials at runtime:\n\n",
-        package.name, package.name
-    );
-    if let Some(op) = plan.operations.first() {
-        docs.push_str(&format!(
-            "```rust\n{}\n```\n\n",
-            example(plan, op, crate_name)
-        ));
+    let mut docs = crate::first_request::Opening {
+        package: &package.name,
+        language: "Rust",
+        requires: "Rust 1.88 or newer",
+        install: format!(
+            "```sh\ncargo add {}\ncargo add tokio --features full\n```",
+            package.name
+        ),
+        fence: "rust",
+        example: program(plan, crate_name),
+        file: None,
     }
-    docs.push_str("Required native inputs are constructor arguments. Optional input builders preserve omission; schema defaults are never inserted. No-input `_default` helpers omit every optional input. A sole-success enum dereferences to its `ApiResponse` and provides `into_response()` and `into_data()`, so consumers can read `.data` directly while existing status matches remain usable.\n\n## Documentation\n\n- [Operations](docs/operations.md) — every operation, grouped by API tag\n- [Execution contract](docs/execution-contract.md) — transport, credentials, parameters, status, forms, streaming, limits\n- [Source policies](docs/policies.md) — document bases, validation, verification\n");
+    .render(plan.protocol(), plan.credential_env());
+    docs.push_str("\
+Required inputs are arguments of `new`; optional ones have a `with_…` method each, and one that you leave out isn't sent. When an operation can succeed in only one way, `response.data` is the answer; otherwise match on the response.
+
+## Features
+
+- `reqwest-rustls` (default): the client with reqwest and rustls
+- `http`: the client with your own transport, without reqwest
+- `serde-json`: serde support for the models
+- `default-features = false`: models, validation and exact JSON, without any dependency
+
+## Reference
+
+- [Operations](docs/operations.md), by tag
+- [How calls behave](docs/execution-contract.md): transport, credentials, parameters, forms, streams and limits
+- [Servers and validation](docs/policies.md)
+");
     if plan.credential_env().is_some() {
         docs.push_str(
             "- [Runtime credentials](docs/credentials.md) — environment-variable bindings\n",
         );
     }
-    docs.push_str("- [Models and codecs](models.md) — every model type with its native codec\n- [Validated examples](examples.md) — source-bound, codec-executed examples\n- Native API docs: `cargo doc --no-deps --all-features`\n");
+    docs.push_str("- [Models](models.md) and [example values](examples.md)\n- `cargo doc --open --no-deps --all-features` for the full reference\n");
     docs
 }

@@ -70,8 +70,8 @@ examples, `go doc`, Sphinx and manifests use that same name.
   its anonymous operations.
 - A protected operation with no complete credential alternative returns
   `*SDKError` with `Kind == "request-validation"` before invoking `Doer.Do`.
-  Normal formatting is `SDK request-validation failure`; source locations remain
-  available on the error, and formatting includes no credential value or header.
+  The message names the operation and what is missing; source locations remain
+  available on the error, and the message includes no credential value or header.
 - More than one options value returns `*SDKError` with
   `Kind == "request-representation"`. Ordinary options validation is delegated to
   `NewClient`.

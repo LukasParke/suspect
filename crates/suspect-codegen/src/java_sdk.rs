@@ -392,14 +392,14 @@ fn plan_sdk_internal(
     if !errors.is_empty() {
         return Err(errors);
     }
-    if protocol_config.limits.body() > 8 * 1024 * 1024
-        || protocol_config.limits.part() > 8 * 1024 * 1024
-        || protocol_config.limits.stream_item() > 8 * 1024 * 1024
+    if protocol_config.limits.body() > crate::limits::BODY_BYTES as u64
+        || protocol_config.limits.part() > crate::limits::BODY_BYTES as u64
+        || protocol_config.limits.stream_item() > crate::limits::BODY_BYTES as u64
     {
         return Err(vec![plan_diag(
             &contract,
             "java-protocol-resource-limit",
-            "Java wire byte ceilings must fit the finite 8 MiB native profile",
+            "Java wire byte ceilings must fit the finite 32 MiB native profile",
         )]);
     }
     let wire = if resources {

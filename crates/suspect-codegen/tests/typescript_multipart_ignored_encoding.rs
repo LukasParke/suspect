@@ -326,6 +326,10 @@ fn ignored_multipart_styles_preserve_content_in_installed_requests_and_responses
                 ]),
             &root,
         );
+        crate::install_examples(
+            &package,
+            &installed.join("node_modules/@fixture/ignored-multipart"),
+        );
         for executable in [node.as_os_str(), node24.as_os_str()] {
             checked(
                 Command::new(executable)

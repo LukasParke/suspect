@@ -101,7 +101,7 @@ void _checkUrl(Uri uri,int maximum,{bool loopbackOnly=false}){
   if(!const ['http','https'].contains(uri.scheme)||!uri.hasAuthority||uri.host.isEmpty||uri.userInfo.isNotEmpty||uri.hasQuery||uri.hasFragment||
       text.codeUnits.any((c)=>c<33||c>126||c==92)) {throw const ConfigurationException('server requires absolute HTTP(S), without userinfo, query or fragment');}
   if(uri.port<1||uri.port>65535){throw const ConfigurationException('invalid server port');}
-  if(loopbackOnly&&uri.scheme=='http'&&!const ['localhost','127.0.0.1','::1'].contains(uri.host.toLowerCase())){throw const ConfigurationException('plain HTTP servers must be loopback');}
+  if(loopbackOnly&&uri.scheme=='http'&&!const ['localhost','127.0.0.1','::1'].contains(uri.host.toLowerCase())){throw const ConfigurationException('plain HTTP to another machine needs allowInsecureHttp');}
   if(uri.path.split('/').any((s)=>s=='.'||s=='..')){throw const ConfigurationException('server path contains a literal dot segment');}
   _checkPercent(text);
 }
@@ -230,5 +230,5 @@ Future<void> _attachCredentials(Credentials values,_WireOperation op,_RequestBui
     for(final(location,name,value)in attachments){builder.key(location,name,value);}
     return;
   }
-  throw const ConfigurationException('no complete declared credential alternative is available');
+  throw ConfigurationException('no credentials: the operation needs ${op.security.map((a)=>a.map((r)=>r.info.member).join(' and ')).join(', or ')}');
 }

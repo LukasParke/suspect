@@ -116,6 +116,18 @@ impl Location {
         }
     }
 
+    /// Points at the declaration of a schema that merging moved.
+    pub(crate) fn declared(&mut self, contract: &Contract) {
+        let Some(origin) = contract.origin_at(&self.document, &self.pointer) else {
+            return;
+        };
+        if origin.document().as_str() != self.document {
+            self.document = origin.document().to_string();
+            self.span = None;
+        }
+        self.pointer = origin.pointer().to_owned();
+    }
+
     pub(crate) fn identifies(&self, source: &SourceId) -> bool {
         self.document == source.document().as_str() && self.pointer == source.pointer()
     }
@@ -471,7 +483,19 @@ pub fn compare_snapshots(
         finding.migration = "Review the versioned profile contract and verify the affected request/response bytes before accepting this transition.".into();
         wire.changes.push(finding);
     }
-    let native = native::compare(&old.native, &new.native, &wire.matches, &wire.schemas);
+    let mut native = native::compare(&old.native, &new.native, &wire.matches, &wire.schemas);
+    for change in wire
+        .changes
+        .iter_mut()
+        .chain(native.iter_mut().flat_map(|target| &mut target.changes))
+    {
+        if let Some(source) = &mut change.source_before {
+            source.declared(&old.contract);
+        }
+        if let Some(source) = &mut change.source_after {
+            source.declared(&new.contract);
+        }
+    }
     let summary = Summary::from_changes(
         wire.changes
             .iter()
@@ -508,6 +532,9 @@ fn capture(
     }
     let mut targets = targets.to_vec();
     targets.sort_by_key(|target| target.backend);
+    // Compare what is generated, and the wire values that it stands for.
+    let declared = contract;
+    let contract = Arc::new(declared.with_merged_objects());
     let native = targets
         .iter()
         .map(|target| {
@@ -531,7 +558,7 @@ fn capture(
         openapi_version: contract.openapi_version().into(),
         generator: "suspect-codegen".into(),
         generator_version: env!("CARGO_PKG_VERSION").into(),
-        documents: contract
+        documents: declared
             .documents()
             .map(|(uri, value)| DocumentFingerprint {
                 document: uri.to_string(),

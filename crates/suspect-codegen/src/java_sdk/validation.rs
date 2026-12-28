@@ -84,8 +84,8 @@ pub(crate) fn check(
     }
     if program.limits.max_depth > 128
         || program.limits.max_number_bytes > 65536
-        || program.limits.max_evaluation_steps > 100_000_000
-        || program.limits.max_equality_steps > 100_000_000
+        || program.limits.max_evaluation_steps > i32::MAX as usize
+        || program.limits.max_equality_steps > i32::MAX as usize
         || program.nodes.len() > 100_000
     {
         return Err(vec![plan_diag(

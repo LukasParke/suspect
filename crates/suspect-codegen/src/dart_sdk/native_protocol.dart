@@ -50,7 +50,7 @@ Future<void> httpCases() async {
     Step('POST','https://first.test/base/form',request:utf8.encode('name=a+b&options=%7B%22enabled%22%3Afalse%7D&tags=x&tags=y')),
   ]);
   final client=Client(transport:script,credentials:const Credentials(basic:BasicCredentials('u','p'),headerKey:'key',bearer:'t',queryKey:'a/b +',cookieKey:'a/b'));
-  final first=await client.echo(id:'a/b',labels:const Present(['x','y']),filter:Present(EchoParameterN2(a:Present(JsonInteger.fromInt(2)),b:const Present('space value'))),
+  final first=await client.echo(id:'a/b',labels:const Present(['x','y']),filter:Present(EchoFilterParameter(a:Present(JsonInteger.fromInt(2)),b:const Present('space value'))),
     allow:const Present('a%2Fb'),xFlags:const Present([true,false]),session:const Present('abc'),body:EchoBodyJson(Request(message:'hello')),securityAlternative:0);
   check(first is EchoStatus201,'exact status class');
   if(first is EchoStatus201){
@@ -75,7 +75,7 @@ Future<void> httpCases() async {
   check(_equal((await client.undocumented()).data,[0,255,32]),'undeclared content is bounded bytes');
   final free=await client.freeJson();check(free.data is JsonObject&&writeJson(free.data).contains('9007199254740993.000000000000000001'),'schema-free JSON exact');
   await client.queryMethod();await client.purge();
-  await client.search(query:SearchParameterN0ApplicationXWwwFormUrlencoded(q:'a b+',tags:const Present(['x','y'])));
+  await client.search(query:SearchQueryParameterApplicationXWwwFormUrlencoded(q:'a b+',tags:const Present(['x','y'])));
   await client.submitForm(body:SubmitFormBodyFields(name:'a b',tags:const Present(['x','y']),options:Present(SubmitFormBodyApplicationXWwwFormUrlencodedOptions(enabled:const Present(false)))));
   check(script.steps.isEmpty&&script.releases==15,'all response lifetimes released');await client.close();
 
@@ -116,8 +116,8 @@ Future<void> remainingStylesAndMedia() async {
     Step('get','https://first.test/base/custom'),
   ]);
   final client=Client(transport:script);
-  await client.styles(label:['a b','c'],matrix:StylesParameterN1(first:const Present('ann'),role:const Present('admin')),
-    space:Present([JsonInteger.parse('1.0'),JsonInteger.fromInt(2)]),pipe:const Present(['x','y']),object:Present(StylesParameterN4(a:const Present('z'),b:const Present(false))));
+  await client.styles(label:['a b','c'],matrix:StylesMatrixParameter(first:const Present('ann'),role:const Present('admin')),
+    space:Present([JsonInteger.parse('1.0'),JsonInteger.fromInt(2)]),pipe:const Present(['x','y']),object:Present(StylesObjectParameter(a:const Present('z'),b:const Present(false))));
   final header=await client.contentQuery(options:Request(message:'json value'),xOn:const Present(false));
   check(script.requests[1].headers['x-on']=='false'&&header.headers.xNumber.token=='1e+000008','content parameter/header representations');
   check((await client.negotiate()).data is NegotiateStatus200Json2,'most-specific media parameters');
@@ -125,7 +125,7 @@ Future<void> remainingStylesAndMedia() async {
   check((await client.negotiate()).data is NegotiateStatus200Json,'base concrete media');
   final bytes=await client.negotiate();check(bytes.data is NegotiateStatus200Bytes2,'type wildcard stays bytes even for text');
   await client.lowerGet();
-  await fails<ConfigurationException>(()=>client.styles(label:['x'],matrix:StylesParameterN1(first:const Present('a')),pipe:const Present(['a|b'])));
+  await fails<ConfigurationException>(()=>client.styles(label:['x'],matrix:StylesMatrixParameter(first:const Present('a')),pipe:const Present(['a|b'])));
   await fails<ConfigurationException>(()=>client.echo(id:'x',body:EchoBodyBytes(Uint8List(0),contentType:'application/json'),securityAlternative:2));
   check(script.requests.length==7,'invalid style/media controls do not send');await client.close();
 }

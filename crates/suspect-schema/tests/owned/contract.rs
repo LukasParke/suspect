@@ -675,6 +675,7 @@ fn a_small_acyclic_schema_graph_cannot_expand_into_unbounded_evaluation_work() {
     let program = OwnedCompiler::new(Config {
         max_errors: 1,
         max_equality_steps: 0,
+        max_evaluation_steps: 100_000,
         ..Config::default()
     })
     .compile(contract, std::slice::from_ref(&root))

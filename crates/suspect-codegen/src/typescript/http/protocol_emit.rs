@@ -644,7 +644,7 @@ pub(super) fn emit(
         )
         .unwrap();
     }
-    code.push_str("export type { ServerChoice, ServerPlan, CredentialRequirement, CredentialValue, OAuthFlow, Located, Provenance, SourceLocation, Location } from './runtime.js';\nexport type { StatusClass, Digit };\n");
+    code.push_str("export type { ServerChoice, ServerPlan, CredentialRequirement, CredentialValue, OAuthFlow, Located, Provenance, SourceLocation, Location } from './runtime.js';\nimport type * as Protocol from './http/types.js';\nexport type { Protocol, StatusClass, Digit };\n");
     code.push_str("/** Credentials keyed by the exact source scheme names. OAuth/OIDC uses a complete caller-chosen Authorization value. */\nexport interface Credentials {\n");
     for (name, types) in &credentials {
         writeln!(
@@ -692,12 +692,7 @@ pub(super) fn emit(
                 ),
                 ParameterSerialization::Content { .. } => ("content".into(), false),
             };
-            let location = serde_json::to_value(parameter.location())
-                .unwrap()
-                .as_str()
-                .unwrap()
-                .to_owned();
-            code.push_str(&crate::typescript::declaration_comment(&format!("{location} parameter `{}` (style={style}, explode={explode}).",parameter.name()),&src(&native.source),"Source-bound codec validation precedes wire serialization; defaults are never injected."));
+            code.push_str(&crate::typescript::declaration_comment(&crate::param_docs::line(parameter),&src(&native.source),&format!("Serialized with style={style}, explode={explode}. A declared default is documentation; it is never sent for you.")));
             writeln!(
                 code,
                 "  {}{}: {};",

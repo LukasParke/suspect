@@ -168,11 +168,21 @@ pub(super) fn plan(plan: &Plan) -> Result<Samples<'_>, Vec<HttpDiagnostic>> {
             response,
         });
     }
-    result.first = result
-        .calls
-        .iter()
-        .position(|c| c.response.is_some() && plan.operations[c.operation].body.is_some())
-        .or_else(|| result.calls.iter().position(|c| c.response.is_some()));
+    result.first = crate::first_request::ranked(&plan.protocol, &result.calls, |call| {
+        plan.operations[call.operation]
+            .wire
+            .source()
+            .use_site()
+            .source()
+    })
+    .into_iter()
+    .find(|call| call.response.is_some())
+    .and_then(|first| {
+        result
+            .calls
+            .iter()
+            .position(|call| call.operation == first.operation)
+    });
     Ok(result)
 }
 
@@ -516,79 +526,93 @@ fn fixture_credentials(plan: &Plan) -> String {
             .join(",")
     )
 }
-pub(super) fn quickstart(plan: &Plan, samples: &Samples<'_>) -> Option<String> {
+/// The operation of the first request and a complete program that calls it:
+/// credentials and the server come from the environment, and the answer is
+/// printed.
+pub(super) fn quickstart<'a>(
+    plan: &'a Plan,
+    samples: &Samples<'_>,
+) -> Option<(&'a wire::OperationPlan, String)> {
+    use crate::first_request::{CredentialKind, SERVER, credentials, needs_server};
     let sample = &samples.calls[samples.first?];
     let op = &plan.operations[sample.operation];
-    if plan.credential_env().is_some() {
-        let needs_document = op
-            .wire
-            .servers()
-            .candidates()
-            .iter()
-            .any(|s| s.resolve_document_url(&Default::default()).is_err());
-        let options = if needs_document {
-            "options = ClientOptions(documentUrl = java.net.URI(requireNotNull(System.getenv(\"API_DOCUMENT_URL\"))))"
-        } else {
-            ""
-        };
-        return Some(format!(
-            "import kotlinx.coroutines.runBlocking\nimport kotlinx.coroutines.flow.Flow\nimport kotlinx.coroutines.flow.collect\n\n/** First source request with explicitly configured runtime variable names. */\npublic object Quickstart {{\n    /** Snapshot credentials at creation, then perform the source request. */\n    @JvmStatic public fun main(args: Array<String>) = runBlocking {{\n        Client.fromEnv({options}).use {{ client ->\n            {}\n        }}\n    }}\n    /** Native source inputs; explicit clients retain their whole credential argument. */\n    public {}fun firstRequest(client: Client): {} = {}\n}}\n",
-            if op.flow {
-                "firstRequest(client).collect { println(it.response.status) }"
-            } else {
-                "println(firstRequest(client).response.status)"
-            },
-            if op.flow { "" } else { "suspend " },
-            if op.flow {
-                format!("Flow<{}>", op.result_type)
-            } else {
-                op.result_type.clone()
-            },
-            sample.invocation.replace('\n', "\n        ")
-        ));
-    }
-    let anonymous = op.wire.security().alternatives().is_empty()
-        || op
+    let mut arguments = Vec::new();
+    let credentials = credentials(&op.wire, plan.credential_env());
+    let environment = plan.credential_env().is_some() && credentials.is_empty();
+    if !environment {
+        let requirements = op
             .wire
             .security()
             .alternatives()
+            .first()
+            .map_or(&[][..], |alternative| alternative.requirements());
+        let values = credentials
             .iter()
-            .any(|a| a.is_anonymous());
-    let creds = if anonymous {
-        "Credentials()".into()
+            .zip(requirements)
+            .map(|(credential, requirement)| {
+                let name = &plan.credentials[plan.credential_source(requirement)].name;
+                let variable = format!("System.getenv({})", quote(&credential.variable));
+                match credential.kind {
+                    CredentialKind::Token => format!("{name} = {variable}"),
+                    CredentialKind::Basic => format!(
+                        "{name} = BasicCredentials(System.getenv({}), {variable})",
+                        quote(&credential.user_variable())
+                    ),
+                    CredentialKind::Authorization => {
+                        format!("{name} = CredentialProvider {{ \"Bearer \" + {variable} }}")
+                    }
+                }
+            })
+            .collect::<Vec<_>>();
+        arguments.push(format!("Credentials({})", values.join(", ")));
+    }
+    if needs_server(&op.wire) {
+        arguments.push(format!(
+            "options = ClientOptions(serverUrl = java.net.URI(System.getenv({})))",
+            quote(SERVER)
+        ));
+    }
+    let arguments = if arguments.len() > 1 {
+        format!(
+            "(\n{}        )",
+            arguments
+                .iter()
+                .map(|argument| format!("            {argument},\n"))
+                .collect::<String>()
+        )
     } else {
-        let args=op.wire.security().alternatives().first()?.requirements().iter().map(|c|{let native=&plan.credentials[plan.credential_source(c)];format!("{} = {}",native.name,match c.credential(){wire::CredentialHook::Basic=>"BasicCredentials(requireNotNull(System.getenv(\"API_USERNAME\")), token)",wire::CredentialHook::OAuth2{..}|wire::CredentialHook::OpenIdConnect{..}=>"CredentialProvider { \"Bearer $token\" }",_=>"token"})}).collect::<Vec<_>>();
-        call("Credentials", &args)
+        format!("({})", arguments.concat())
     };
-    let needs_document = op.wire.servers().candidates().iter().any(|s| {
-        s.resolve_url(plan.contract.entry().as_str(), &Default::default())
-            .is_err()
-    });
-    Some(format!(
-        "import kotlinx.coroutines.runBlocking\nimport kotlinx.coroutines.flow.Flow\nimport kotlinx.coroutines.flow.collect\n\n/** Native first request; environment lookup is application scaffolding. */\npublic object Quickstart {{\n    /** Run the source-defined request. */\n    @JvmStatic public fun main(args: Array<String>) = runBlocking {{\n        {}\n        Client({creds}{}).use {{ client ->\n            try {{ {} }} catch (error: {}) {{ println(\"HTTP ${{error.response.status}}\"); throw error }}\n        }}\n    }}\n    /** Required fields use native constructors; optional source values remain absent. */\n    public {}fun firstRequest(client: Client): {} = {}\n}}\n",
-        if anonymous {
-            ""
-        } else {
-            "val token = requireNotNull(System.getenv(\"API_TOKEN\"))"
-        },
-        if needs_document {
-            ", options = ClientOptions(documentUrl = java.net.URI(requireNotNull(System.getenv(\"API_DOCUMENT_URL\"))))"
-        } else {
-            ""
-        },
-        if op.flow {
-            "firstRequest(client).collect { println(it.response.status) }"
-        } else {
-            "println(firstRequest(client).response.status)"
-        },
-        op.error_type,
-        if op.flow { "" } else { "suspend " },
-        if op.flow {
-            format!("Flow<{}>", op.result_type)
-        } else {
-            op.result_type.clone()
-        },
-        sample.invocation.replace('\n', "\n        ")
+    let answer = if op.result_data_type.is_some() {
+        "data"
+    } else {
+        "response.status"
+    };
+    let (print, function, result) = if op.flow {
+        (
+            format!("firstRequest(client).collect {{ println(it.{answer}) }}"),
+            "fun",
+            format!("Flow<{}>", op.result_type),
+        )
+    } else {
+        (
+            format!("println(firstRequest(client).{answer})"),
+            "suspend fun",
+            op.result_type.clone(),
+        )
+    };
+    let flow = if op.flow {
+        "import kotlinx.coroutines.flow.Flow\nimport kotlinx.coroutines.flow.collect\n"
+    } else {
+        ""
+    };
+    Some((
+        &op.wire,
+        format!(
+            "{flow}import kotlinx.coroutines.runBlocking\n\n/** The first request from the README. */\npublic object Quickstart {{\n    /** Create a client, call the API and print the answer. */\n    @JvmStatic\n    public fun main(args: Array<String>): Unit = runBlocking {{\n        Client{}{arguments}.use {{ client ->\n            {print}\n        }}\n    }}\n\n    /** Call the API. */\n    public {function} firstRequest(client: Client): {result} =\n        {}\n}}\n",
+            if environment { ".fromEnv" } else { "" },
+            sample.invocation.replace('\n', "\n        ")
+        ),
     ))
 }
 

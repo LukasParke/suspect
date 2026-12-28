@@ -58,8 +58,9 @@ public struct APIResponse<Value: Sendable>: Sendable {
 }
 
 /// SDK failures are separate from generated per-operation API error enums and
-/// native CancellationError. Descriptions never print credentials or body bytes.
-public struct SDKError: Error, Sendable, CustomStringConvertible {
+/// native CancellationError. A description names the operation, the place and the
+/// reason, and never a credential or body bytes.
+public struct SDKError: LocalizedError, Sendable, CustomStringConvertible {
     public enum Kind: String, Sendable {
         case configuration, requestValidation, requestRepresentation, responseDecoding
         case unexpectedResponse, responseTooLarge, timeout, transport
@@ -72,16 +73,51 @@ public struct SDKError: Error, Sendable, CustomStringConvertible {
     public let bodyTruncated: Bool
     public let validation: ValidationError?
     public let json: JsonError?
-    public var description: String { "\(kind.rawValue) at \(source)\(status.map { " (HTTP \($0))" } ?? "")" }
+    let detail: String?
+    public var errorDescription: String? { description }
+    public var description: String {
+        let what = switch kind {
+        case .configuration: "the client is not configured correctly"
+        case .requestValidation: "the input is not valid"
+        case .requestRepresentation: "the input cannot be sent"
+        case .responseDecoding: "the response does not match the API description"
+        case .unexpectedResponse: "the API description does not declare this response"
+        case .responseTooLarge: "a size limit was reached"
+        case .timeout: "the request took too long"
+        case .transport: "the request failed"
+        }
+        var text = "\(operationName(source)): \(what)"
+        if let status { text += " (HTTP \(status))" }
+        if let validation { text += ": " + (validation.instancePath.isEmpty ? "" : validation.instancePath + ": ") + validation.message }
+        if let json { text += ": " + (json.path.isEmpty ? "" : json.path + ": ") + json.message }
+        if let detail { text += ": " + detail }
+        return text
+    }
 
     init(_ kind: Kind, source: SourceLocation, response: HTTPResponse? = nil,
-         captureLimit: Int = 0, validation: ValidationError? = nil, json: JsonError? = nil) {
+         captureLimit: Int = 0, validation: ValidationError? = nil, json: JsonError? = nil, detail: String? = nil) {
+        self.detail = detail
         self.kind = kind; self.source = source; status = response?.status
         headers = response?.headers ?? []
         body = Data((response?.body ?? Data()).prefix(max(0, captureLimit)))
         bodyTruncated = (response?.body.count ?? 0) > max(0, captureLimit)
         self.validation = validation; self.json = json
     }
+}
+
+/// The operation as people know it: `GET /pets/{petId}` for `/paths/~1pets~1{petId}/get`.
+func operationName(_ source: SourceLocation) -> String {
+    let parts = source.pointer.split(separator: "/", omittingEmptySubsequences: false)
+    guard parts.count >= 4, parts[1] == "paths", let method = parts.last else { return source.pointer }
+    let path = parts[2].replacingOccurrences(of: "~1", with: "/").replacingOccurrences(of: "~0", with: "~")
+    return "\(method.uppercased()) \(path)"
+}
+
+/// The plain part of a transport failure: never a URL or a header.
+func transportReason(_ error: any Error) -> String {
+    if let known = error as? TransportError { return "\(known)" }
+    let other = error as NSError
+    return "\(other.domain) \(other.code)"
 }
 
 /// Default transport faults, carrying no request URLs or credential values.

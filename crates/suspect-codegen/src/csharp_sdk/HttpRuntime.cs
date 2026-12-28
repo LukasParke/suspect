@@ -50,7 +50,7 @@ public sealed class ResponseMetadata
     internal ResponseMetadata(int status,Dictionary<string,IReadOnlyList<string>> headers,JsonElement? response=null)
     { Status=status;Headers=new ReadOnlyDictionary<string,IReadOnlyList<string>>(headers);Links=Array.AsReadOnly(response?.GetProperty("links").EnumerateArray().Select(v=>new ResponseLinkInfo(v)).ToArray()??Array.Empty<ResponseLinkInfo>()); }
 }
-/// <summary>A classified, source-bound failure. Default formatting excludes captures and transport messages.</summary>
+/// <summary>A classified, source-bound failure. The message names the operation, the place and the reason. It never holds a value that was sent or received.</summary>
 public class SdkException : Exception
 {
     private readonly byte[] _capture;
@@ -66,8 +66,40 @@ public class SdkException : Exception
     public bool CaptureTruncated { get; }
     /// <summary>Structured source codec cause, without adding it to default exception formatting.</summary>
     public CodecException? CodecError { get; }
-    internal SdkException(SdkErrorKind kind,string source="",ResponseMetadata? response=null,byte[]? capture=null,bool truncated=false,CodecException? codec=null)
-        : base("SDK call failed: "+kind) { Kind=kind;OperationSource=source;Response=response;_capture=capture??Array.Empty<byte>();CaptureTruncated=truncated;CodecError=codec; }
+    internal string? Detail { get; }
+    private static string Describe(SdkErrorKind kind,string source,ResponseMetadata? response,CodecException? codec,string? detail)
+    {
+        var what=kind switch {
+            SdkErrorKind.Authentication=>"the credentials are missing or malformed",
+            SdkErrorKind.RequestValidation=>"the input is not valid",
+            SdkErrorKind.RequestRepresentation=>"the input cannot be sent",
+            SdkErrorKind.Transport=>"the request failed",
+            SdkErrorKind.Timeout=>"the request took too long",
+            SdkErrorKind.Disposed=>"the client or response is disposed",
+            SdkErrorKind.ResourceLimit=>"a size limit was reached",
+            SdkErrorKind.ResponseDecode=>"the response does not match the API description",
+            SdkErrorKind.UnexpectedResponse=>"the API description does not declare this response",
+            _=>"the server answered with an error" };
+        var operation=Operation(source);var text=(operation.Length==0?"":operation+": ")+what;
+        if(response is not null)text+=" (HTTP "+response.Status.ToString(System.Globalization.CultureInfo.InvariantCulture)+")";
+        if(codec is not null)text+=": "+(codec.InstancePath.Length==0?"":codec.InstancePath+": ")+codec.Message;
+        return detail is null?text:text+": "+detail;
+    }
+    /// <summary>The operation as people know it: GET /pets/{petId} for #/paths/~1pets~1{petId}/get.</summary>
+    private static string Operation(string source)
+    {
+        var parts=source[(source.IndexOf('#')+1)..].Split('/');
+        return parts.Length<4||parts[1]!="paths"?source:parts[^1].ToUpperInvariant()+" "+parts[2].Replace("~1","/").Replace("~0","~");
+    }
+    /// <summary>The plain part of a transport failure. Other texts can hold the URL and its query.</summary>
+    internal static string Reason(Exception error)
+    {
+        for(var below=error;below is not null;below=below.InnerException)
+            if(below is System.Net.Sockets.SocketException or System.Security.Authentication.AuthenticationException)return below.Message;
+        return error is HttpRequestException request?request.HttpRequestError.ToString():error.GetType().Name;
+    }
+    internal SdkException(SdkErrorKind kind,string source="",ResponseMetadata? response=null,byte[]? capture=null,bool truncated=false,CodecException? codec=null,string? detail=null)
+        : base(Describe(kind,source,response,codec,detail)) { Detail=detail; Kind=kind;OperationSource=source;Response=response;_capture=capture??Array.Empty<byte>();CaptureTruncated=truncated;CodecError=codec; }
 }
 /// <summary>Base of public source-typed API error variants.</summary>
 public abstract class ApiException : SdkException, IAsyncDisposable
@@ -98,7 +130,7 @@ public sealed record ClientOptions
     /// <summary>Whole exchange and streaming lifetime deadline, in (0,10 minutes].</summary>
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(30);
     /// <summary>Buffered and total streamed response byte ceiling, at most 8 MiB.</summary>
-    public int MaxResponseBytes { get; init; } = JsonRuntime.MaxBytes;
+    public int MaxResponseBytes { get; init; } = JsonRuntime.DefaultBytes;
     /// <summary>Explicit failure capture, zero through 64 KiB, clamped to the response ceiling.</summary>
     public int MaxCaptureBytes { get; init; } = 4096;
     /// <summary>Materialized response header byte ceiling, at most 64 KiB.</summary>
@@ -304,12 +336,12 @@ internal sealed class HttpRuntime : IDisposable
             throw new SdkException(_lifetimeToken.IsCancellationRequested?SdkErrorKind.Disposed:cancel.IsCancellationRequested||error.InnerException is TimeoutException?SdkErrorKind.Timeout:SdkErrorKind.Transport,source,metadata,Capture(),true);
         }
         catch(HttpRequestException error)when(error.HttpRequestError==HttpRequestError.ConfigurationLimitExceeded){throw new SdkException(SdkErrorKind.ResourceLimit,source,metadata,Capture(),true);}
-        catch(SdkException error)when(error.OperationSource.Length==0){throw new SdkException(error.Kind,source,error.Response??metadata,error.BodyCapture,error.CaptureTruncated,error.CodecError);}
+        catch(SdkException error)when(error.OperationSource.Length==0){throw new SdkException(error.Kind,source,error.Response??metadata,error.BodyCapture,error.CaptureTruncated,error.CodecError,error.Detail);}
         catch(SdkException){throw;}
-        catch(Exception)
+        catch(Exception error)
         {
             if(caller.IsCancellationRequested)throw new OperationCanceledException(caller);
-            throw new SdkException(cancel.IsCancellationRequested?(_lifetimeToken.IsCancellationRequested?SdkErrorKind.Disposed:SdkErrorKind.Timeout):stage,source,metadata,Capture(),true);
+            throw new SdkException(cancel.IsCancellationRequested?(_lifetimeToken.IsCancellationRequested?SdkErrorKind.Disposed:SdkErrorKind.Timeout):stage,source,metadata,Capture(),true,detail:cancel.IsCancellationRequested?null:SdkException.Reason(error));
         }
         finally
         {
@@ -324,7 +356,7 @@ internal sealed class HttpRuntime : IDisposable
         var alternatives=security.GetProperty("alternatives");var selected=options?.SecurityAlternative??-1;
         string Key(JsonElement requirement)=>ProtocolRuntime.Source(requirement.GetProperty("scheme").GetProperty("terminal"));
         if(selected<0)for(var i=0;i<alternatives.GetArrayLength();i++)if(alternatives[i].GetProperty("requirements").EnumerateArray().All(r=>get(Key(r)) is not null)){selected=i;break;}
-        if(selected<0||selected>=alternatives.GetArrayLength())throw new SdkException(SdkErrorKind.Authentication);
+        if(selected<0||selected>=alternatives.GetArrayLength())throw new SdkException(SdkErrorKind.Authentication,detail:"the operation needs "+string.Join(", or ",alternatives.EnumerateArray().Select(a=>string.Join(" and ",a.GetProperty("requirements").EnumerateArray().Select(r=>r.GetProperty("name").GetString())))));
         foreach(var requirement in alternatives[selected].GetProperty("requirements").EnumerateArray())
         {
             var value=get(Key(requirement))??throw new SdkException(SdkErrorKind.Authentication);var attachment=requirement.GetProperty("credential");var kind=attachment.GetProperty("kind").GetString();

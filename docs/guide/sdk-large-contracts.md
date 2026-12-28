@@ -17,8 +17,8 @@ Large schemas exercise compiler and metadata limits separately from request-serv
 | TypeScript metadata declarations | Explicit property types refer to each operation's wire constant with `typeof`, preserving exact types without serializing the whole metadata object as one inferred declaration. |
 | Kotlin codec classes | Groups of at most 128 models distribute getters and conversion functions across files. The public `Codecs.member` surface inherits its getters through sealed, stateless groups. |
 | Kotlin executable examples | Individual values and fixture calls use separate methods, keeping the coroutine entrypoint below the JVM method-size ceiling. |
-| Kotlin static JSON metadata | Up to 16 MiB, 16,384 validation nodes, and 1,000,000 metadata values. Public payload JSON retains its 4 MiB and 100,000-value ceilings. |
-| Java HTTP metadata | A separate strict JSON loader permits up to 32 MiB of generated metadata. Public request/response JSON retains its 8 MiB ceiling. |
+| Kotlin static JSON metadata | Up to 16 MiB, 16,384 validation nodes, and 1,000,000 metadata values. Public payload JSON has its own limits. |
+| Java HTTP metadata | A separate strict JSON loader permits up to 32 MiB of generated metadata. Public request/response JSON has its own limit. |
 | Java and C# package text | A finite 256 MiB emitted-source package ceiling accounts for models, source metadata, examples, and documentation. |
 
 The static loaders retain strict UTF-8/JSON handling. Per-call validation work, numeric, depth, and HTTP limits remain independently enforced.

@@ -223,11 +223,11 @@ input and a Client copy until the call completes. A custom adapter must implemen
 the documented concurrent-call and cancellation contract; arbitrary application
 code cannot be preempted by the SDK.
 
-Default ceilings are 8 MiB for each request URL/body and response body, 64 KiB
+Default ceilings are 32 MiB for each request URL/body and response body, 64 KiB
 for captures and cumulative headers, 256 response header fields, 128 JSON/native
-levels and 32 MiB of shared JSON/conversion byte-and-node work. Validation defaults
-to 128 levels, 4,096-byte numeric operands, 100,000 evaluation visits, 100,000
-equality visits and 100,000 numeric work units. All trial branches share budgets;
+levels and 128 MiB of shared JSON/conversion byte-and-node work. Validation defaults
+to 128 levels, 4,096-byte numeric operands, 128 Mi evaluation visits, 128 Mi
+equality visits and 128 Mi numeric work units. All trial branches share budgets;
 an entire client call also shares its request/response codec work. The runtime
 bounds work and retained data, rather than promising a fixed process RSS.
 
@@ -236,7 +236,7 @@ at most one day, and no greater than the enclosing client timeout. Responses and
 failures retain a separately bounded body capture with explicit truncation,
 including incomplete transfers.
 
-Default part limits are 8 MiB and 1,024 parts; item frames are limited to 1 MiB,
+Default part limits are 32 MiB and 1,024 parts; item frames are limited to 1 MiB,
 with a 64 KiB receive window (caller minimum 16 KiB). Request and stream-item
 validation/conversion share one context: no counter is reset between items.
 Idle streams check their continuing deadline on the next pull; stop requests

@@ -235,7 +235,7 @@ pub(super) fn plan(
             .parameters()
             .iter()
             .map(|p| {
-                let base = exported(p.name());
+                let base = exported(&crate::model_naming::spoken(p.name()));
                 let base = if members.contains(&base) {
                     format!("{}{base}", exported(&format!("{:?}", p.location())))
                 } else {

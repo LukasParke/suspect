@@ -64,9 +64,9 @@ pub(super) fn capabilities() -> w::Capabilities {
         ],
     )
     .with_limits(w::ByteLimits::new(
-        4 * 1024 * 1024,
-        4 * 1024 * 1024,
-        1024 * 1024,
+        crate::limits::BODY_BYTES as u64,
+        crate::limits::BODY_BYTES as u64,
+        crate::limits::STREAM_ITEM_BYTES as u64,
     ))
 }
 
@@ -342,7 +342,7 @@ pub(super) fn plan(
                 source: p.source().use_site().source().clone(),
                 schema: p.codec().schema().id().clone(),
                 wire_name: p.name().into(),
-                name: models::allocate(&models::member_name(p.name()), &mut members),
+                name: models::allocate(&models::member_name(&crate::model_naming::spoken(p.name())), &mut members),
                 kotlin_type: String::new(),
                 codec_name: String::new(),
                 required: p.required(),

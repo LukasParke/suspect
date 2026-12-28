@@ -8,8 +8,8 @@ backend details.
 
 ## Generation inputs
 
-One package is defined by `(spec, sdk_defaults, TargetConfig)`. Record all
-three with the release.
+One package is defined by its spec, the generation options and its
+`TargetConfig`. Record all three with the release.
 
 ### Source spec
 
@@ -19,8 +19,8 @@ three with the release.
 - `suspect gen sdk` takes a positional `SPEC` path or `--pins MANIFEST` for
   offline generation from a verified cache populated by `suspect acquire`.
 - `suspect gen session --config session.json` accepts JSON or YAML with `spec`
-  or `pins`, plus `targets`, `operation_ids`, `credential_env`, and
-  `sdk_defaults`.
+  or `pins`, plus `targets`, `operation_ids`, `credential_env`, `sdk_defaults`,
+  and `publication`.
 
 ### `sdk_defaults` policy
 
@@ -39,6 +39,32 @@ three with the release.
 | `package_name` | TypeScript/JavaScript: npm `@scope/name`. Python: distribution name (import name `_`-normalized). Go: module path (package name is `sdk`). Rust: crate name. Swift: module name. Java and Kotlin: Maven `group:artifact`. PHP: `vendor/package`. C#: NuGet package ID. Dart and C++: package name. |
 | `package_version` | Exact package SemVer, independent of OpenAPI `info.version`. Feeds the `ua/v1` identity slot, package manifests, and compatibility reports. |
 | `import_name` | Optional native identity override for Python (import name), Swift (module), JVM (package), and Ruby/C#/PHP/C++ (namespace). Rejected by TypeScript, Rust, Go, and Dart. |
+
+### `publication`: what registries show
+
+An OpenAPI description doesn't say under which licence you publish an SDK, so
+packages are private until you do. `publication` sits next to `sdk_defaults`:
+
+```yaml
+publication:
+  description: A client for the Widget API
+  license: MIT                      # SPDX: `MIT`, `MIT OR Apache-2.0`
+  authors: [Ada Example <ada@example.com>]
+  repository: https://github.com/example/widgets
+  repositories:                     # only for SDKs with their own repository
+    python-http: https://github.com/example/widgets-python
+  homepage: https://widgets.example # the repository when omitted
+  keywords: [widgets, api]
+```
+
+Each fact goes to the field its ecosystem has for it, such as `license` in
+`package.json` or `<scm>` in `pom.xml`. That also removes what kept the package
+private: `"private": true` (npm), `Private :: Do Not Upload` (PyPI),
+`publish = false` (Cargo) and `publish_to: none` (pub). A value that a registry
+would refuse stops the generation.
+
+Put a `LICENSE` file next to the package manifest. Generation leaves it alone,
+the packages include it, and pub.dev and pkg.go.dev require one.
 
 Run `suspect gen sdk ... --check --format json` before writing and review the
 resulting attribution identity because it appears on every wire request.
@@ -81,6 +107,11 @@ installed.
 | Dart (`dart-http`) | `pubspec.yaml`, `CHANGELOG.md`, `analysis_options.yaml`, `dartdoc_options.yaml` | SDK constraint `>=3.9.4 <4.0.0`; portable `lib/<name>.dart` + `lib/<name>_io.dart`. |
 | C++ (`cpp-http`) | `CMakeLists.txt`, `cmake/<name>Config.cmake.in`, `Doxyfile`, `sdk-manifest.json` | C++20 (`cxx_std_20`), optional `libcurl` adapter, `find_package` export template. |
 
+Published packages hold what an application uses: code, types and the guide.
+The evidence about them (`http-manifest.json`, `sdk-manifest.json`, example and
+documentation coverage) and the source of compiled code stay in the repository.
+Go modules and Swift packages are their repository, so they include everything.
+
 Generation is pure ([ADR 0009](../adr/0009-generation-is-pure.md)): no registry
 credentials, signing material, or publish scripts are emitted or executed.
 
@@ -106,8 +137,8 @@ configuration error. See
 2. **Registry accounts and publishing**: configure trusted publishing / 2FA for
    the target registries (npm, PyPI, crates.io, Go tags, SwiftPM, RubyGems,
    NuGet, Maven Central, pub.dev, Packagist, or C++ distribution).
-3. **License metadata**: confirm the package license before publishing (only
-   PHP's `composer.json` emits a default license field today).
+3. **License metadata**: confirm that `publication.license` and the `LICENSE`
+   file agree.
 4. **Identity and compatibility review**: verify `package_name`,
    `package_version`, `env_prefix`, `import_name`, and archive the `diff sdk`
    compatibility report and migration notes with the release.

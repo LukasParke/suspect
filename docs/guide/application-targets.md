@@ -330,7 +330,7 @@ $ ./widgetctl widgets get --id w-1 --limit 1.5 …
 # exit 2 — rejected by the SDK's exact integer tokenizer before anything was sent
 
 $ ./widgetctl widgets get --id w-1 --server-url http://127.0.0.1:1/v1
-GET /widgets/{id} (getWidget) failed: SDK transport failure
+GET /widgets/{id} (getWidget): the request failed: connect: connection refused
 # exit 1
 ```
 

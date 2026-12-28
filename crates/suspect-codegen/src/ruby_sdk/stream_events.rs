@@ -618,15 +618,15 @@ const CONSUME_METHOD: &str = r#"
           bytes << chunk.b
         end
       end
-      raise ResponseError.new('undeclared HTTP status', kind: :unexpected_status, **chunks.details) unless selected
-      raise ResponseError.new('unexpected response media', kind: :unexpected_media, **chunks.details), cause: media_error if media_error
+      raise ResponseError.new('the API description does not declare this status', kind: :unexpected_status, **chunks.details) unless selected
+      raise ResponseError.new('the API description does not declare this content type', kind: :unexpected_media, **chunks.details), cause: media_error if media_error
       if !forbidden && length && bytes.bytesize != length[0].to_i
         raise TransportError.new('response content length was not satisfied', **chunks.details)
       end
       begin
         data = forbidden ? NO_CONTENT : media ? payload.decode(media, bytes, actual) : Bytes.new(bytes)
       rescue JsonError, CodecError => error
-        raise ResponseError.new('response does not satisfy its source codec', **chunks.details), cause: error
+        raise ResponseError.new('the response does not match the API description', **chunks.details), cause: error
       end
       if status.between?(200, 299)
         # A success response that is not the declared event stream carries no

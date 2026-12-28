@@ -110,7 +110,7 @@ public class ResponseInfo(
  * @property serverUrl Explicit HTTPS environment or loopback HTTP fixture override.
  * @property allowInsecureHttp Opt in to a plain-HTTP [serverUrl] on a non-loopback host.
  * @property timeout Total deadline, positive and at most one day.
- * @property maxResponseBytes Response-body ceiling, from 1 byte through 4 MiB.
+ * @property maxResponseBytes Response-body ceiling, from 1 byte through 128 MiB.
  * @property captureBytes Preview ceiling, from zero through maxResponseBytes.
  * @property maxRequestBytes Ceiling for each assembled URL and JSON request body.
  * @property codecLimits Per-codec shared validation and native traversal policy.
@@ -121,11 +121,11 @@ public data class ClientOptions(
     /** Positive total operation timeout, at most one day. */
     public val timeout: Duration = Duration.ofSeconds(30),
     /** Finite response-body ceiling. */
-    public val maxResponseBytes: Int = 4 * 1024 * 1024,
+    public val maxResponseBytes: Int = Json.DEFAULT_BYTES,
     /** Raw-body preview ceiling. */
     public val captureBytes: Int = minOf(8192, maxResponseBytes),
     /** Ceiling for each assembled URL and JSON request body. */
-    public val maxRequestBytes: Int = 4 * 1024 * 1024,
+    public val maxRequestBytes: Int = Json.DEFAULT_BYTES,
     /** Shared per-codec conversion and evaluation policy. */
     public val codecLimits: CodecLimits = CodecLimits(),
     /** Source server candidate index. */ public val serverIndex: Int = 0,
@@ -141,7 +141,7 @@ public data class ClientOptions(
     public val allowInsecureHttp: Boolean = false,
 ) {
     init {
-        require(maxResponseBytes in 1..Json.MAX_BYTES && maxRequestBytes in 1..Json.MAX_BYTES) { "HTTP byte ceilings must be in 1..4194304" }
+        require(maxResponseBytes in 1..Json.MAX_BYTES && maxRequestBytes in 1..Json.MAX_BYTES) { "HTTP byte ceilings must be in 1..134217728" }
         require(captureBytes in 0..maxResponseBytes) { "captureBytes must be in 0..maxResponseBytes" }
         timeoutMillis(timeout)
         require(serverIndex >= 0 && maxChunkBytes in 1..65536 && maxStreamItemBytes in 1..Json.MAX_BYTES)
@@ -199,6 +199,29 @@ public class SdkException(
     public val source: SourceLocation? = null,
 ) : RuntimeException(message, cause)
 
+/** The operation as people know it: `GET /pets/{petId}` for `/paths/~1pets~1{petId}/get`. */
+internal fun operationName(source: SourceLocation): String {
+    val parts = source.pointer.split('/')
+    return if (parts.size < 4 || parts[1] != "paths") source.pointer
+    else parts.last().uppercase() + " " + parts[2].replace("~1", "/").replace("~0", "~")
+}
+
+/** The reason below a failure. It names places and rules, and never a value that was sent or
+ * received; other texts can hold the URL and its query. */
+internal fun failureReason(cause: Throwable?): String = when (cause) {
+    null -> ""
+    is ValidationException -> cause.findings.firstOrNull()?.let(::placed) ?: ""
+    is EvaluationException -> placed(cause.finding)
+    is JsonException -> ": ${cause.message} at offset ${cause.offset}"
+    is java.net.ConnectException, is java.net.UnknownHostException, is javax.net.ssl.SSLException ->
+        ": ${cause.javaClass.simpleName}" + (cause.message?.let { ": ${diagnosticText(it)}" } ?: "")
+    is TransportException -> failureReason(cause.cause)
+    is SdkException, is IllegalArgumentException -> ""
+    else -> ": ${cause.javaClass.simpleName}"
+}
+private fun placed(finding: ValidationFinding): String =
+    ": " + (if (finding.instancePath.isEmpty()) "" else "${diagnosticText(finding.instancePath)}: ") + diagnosticText(finding.message)
+
 /** Base for source-declared, operation-specific typed API failures.
  * @property operationId Original operation ID.
  * @property source Original operation identity.
@@ -211,7 +234,7 @@ public abstract class ApiException internal constructor(
     public val source: SourceLocation,
     /** Bounded HTTP response information. */
     public val response: ResponseInfo,
-) : RuntimeException("declared HTTP API failure")
+) : RuntimeException("${operationName(source)}: the server answered with HTTP ${response.status}")
 
 internal class CallContext(private val context: CoroutineContext, timeout: Duration) {
     private val start = System.nanoTime()
@@ -219,7 +242,7 @@ internal class CallContext(private val context: CoroutineContext, timeout: Durat
     var response: ResponseInfo? = null
     fun check() {
         context.ensureActive()
-        if (System.nanoTime() - start >= nanos) throw SdkException(FailureKind.TIMEOUT, "operation deadline expired", response)
+        if (System.nanoTime() - start >= nanos) throw SdkException(FailureKind.TIMEOUT, "the request took too long", response)
     }
 }
 
@@ -236,11 +259,13 @@ internal suspend fun <T : Any> operation(id: String, source: SourceLocation, tim
                 active.check()
                 block(active).also { active.check() }
             }
-        } ?: throw SdkException(FailureKind.TIMEOUT, "operation deadline expired", control?.response)
+        } ?: throw SdkException(FailureKind.TIMEOUT, "the request took too long", control?.response)
     } catch (cancelled: CancellationException) { throw cancelled }
     catch (error: SdkException) {
         currentCoroutineContext().ensureActive()
-        val wrapped = SdkException(error.kind, error.message ?: "SDK operation failed", error.response, error.cause, id, source)
+        val status = error.response?.let { " (HTTP ${it.status})" } ?: ""
+        val text = "${operationName(source)}: ${error.message ?: "the call failed"}$status${failureReason(error.cause)}"
+        val wrapped = SdkException(error.kind, text, error.response, error.cause, id, source)
         error.suppressed.forEach(wrapped::addSuppressed)
         throw wrapped
     }
@@ -429,7 +454,7 @@ internal class WireUrl(server: URI, path: String, parameters: Map<String, String
 }
 
 internal inline fun <T> requestValue(block: () -> T): T = try { block() }
-catch (error: ValidationException) { throw SdkException(FailureKind.REQUEST_VALIDATION, "request schema validation failed", cause = error) }
+catch (error: ValidationException) { throw SdkException(FailureKind.REQUEST_VALIDATION, "the input is not valid", cause = error) }
 catch (error: JsonException) { throw SdkException(if (error.kind == JsonErrorKind.RESOURCE_LIMIT) FailureKind.EVALUATION else FailureKind.REQUEST_VALIDATION, "request JSON encoding failed", cause = error) }
 catch (error: EvaluationException) { throw SdkException(FailureKind.EVALUATION, "request validation could not complete", cause = error) }
 catch (error: IllegalArgumentException) { throw SdkException(FailureKind.REQUEST_REPRESENTATION, "request representation failed", cause = error) }
@@ -490,7 +515,7 @@ internal suspend fun exchange(transport: Transport, request: HttpRequest, captur
         control.check()
         if (error is SdkException) throw error
         val info = (error as? TransportException)?.response?.let { capture(it, captureBytes) }
-        throw SdkException(FailureKind.TRANSPORT, "HTTP transport failed", info, error)
+        throw SdkException(FailureKind.TRANSPORT, "the request failed", info, error)
     }
     val received = if (bodyForbidden(request.method, response.status)) HttpResponse(response.status, response.headers, byteArrayOf()) else response
     val info = capture(received, captureBytes)
@@ -538,7 +563,7 @@ internal fun <T> responseValue(codec: ModelCodec<T>, response: HttpResponse, inf
         val value = Json.parseChecked(response.body, limits.json, checkpoint)
         return codec.decodeChecked(value, limits, checkpoint)
     } catch (error: JsonException) {
-        throw SdkException(if (error.kind == JsonErrorKind.RESOURCE_LIMIT) FailureKind.EVALUATION else FailureKind.RESPONSE_VALIDATION, "response JSON parsing failed", info, error)
-    } catch (error: ValidationException) { throw SdkException(FailureKind.RESPONSE_VALIDATION, "response schema validation failed", info, error) }
+        throw SdkException(if (error.kind == JsonErrorKind.RESOURCE_LIMIT) FailureKind.EVALUATION else FailureKind.RESPONSE_VALIDATION, "the response is not valid JSON", info, error)
+    } catch (error: ValidationException) { throw SdkException(FailureKind.RESPONSE_VALIDATION, "the response does not match the API description", info, error) }
     catch (error: EvaluationException) { throw SdkException(FailureKind.EVALUATION, "response validation could not complete", info, error) }
 }

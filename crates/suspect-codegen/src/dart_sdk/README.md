@@ -1,26 +1,3 @@
-# __PACKAGE__
-
-Native, null-safe SDK generated from OpenAPI __OPENAPI__. **Dart >=3.9.4 <4.0.0**,
-with zero pub dependencies. Import `__PACKAGE__.dart` for the portable API or
-`__PACKAGE___io.dart` for the VM transport.
-
-## Install and make a first request
-
-```yaml
-dependencies:
-  __PACKAGE__: __VERSION__
-```
-
-The following is the shipped `example/quickstart.dart`, using actual allocated
-names and source-validated native values. `API_TOKEN` and `API_SERVER` are explicit
-application-selected environment variables. Missing byte/credential examples are
-reported in `sdk-manifest.json`; filenames and JSON null are never substituted
-for file data.
-
-```dart
-__QUICKSTART__
-```
-
 ## Native values
 
 Construct models with named arguments. Required fields use `required T` or
