@@ -63,6 +63,12 @@ private: `"private": true` (npm), `Private :: Do Not Upload` (PyPI),
 `publish = false` (Cargo) and `publish_to: none` (pub). A value that a registry
 would refuse stops the generation.
 
+Maven Central accepts only signed packages, so the Java and Kotlin `pom.xml`
+gets a profile for that. `mvn deploy -Prelease` signs the package and publishes
+it. The account is the server `central` in `settings.xml`. The key comes from
+the environment variables `MAVEN_GPG_KEY` and `MAVEN_GPG_PASSPHRASE`, so a CI job
+needs no GnuPG. Add `-DskipPublishing=true` to try it without uploading.
+
 Put a `LICENSE` file next to the package manifest. Generation leaves it alone,
 the packages include it, and pub.dev and pkg.go.dev require one.
 

@@ -639,7 +639,7 @@ func httpBaseURL(value string) (*url.URL, error) {
 	return u, nil
 }
 
-// httpServerURL applies the one server URL policy (ADR 0035): a declared
+// httpServerURL applies the one server URL policy: a declared
 // server keeps its scheme; a caller override (loopbackOnly) is https, or plain
 // http only to loopback unless AllowInsecureHTTP is set; no userinfo, query
 // or fragment; a valid port; literal dot segments refused, never resolved; percent-encoded octets are opaque path

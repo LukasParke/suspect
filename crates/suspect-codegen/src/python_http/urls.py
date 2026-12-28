@@ -51,7 +51,7 @@ def _remove_dots(path: str) -> str:
 def resolve_server(reference: str, document_url: str | None, *, loopback_only: bool = False) -> str:
     """Resolve one expanded server, preserving encoded and empty path segments.
 
-    One server URL policy (ADR 0035): a source-declared server keeps its
+    One server URL policy: a source-declared server keeps its
     scheme; a caller override (``loopback_only``) is https, or plain http only to
     loopback unless the caller passed ``allow_insecure_http=True``; no userinfo, query or fragment; a valid port; a literal ``.`` or
     ``..`` segment of an absolute URL is refused rather than resolved (only a

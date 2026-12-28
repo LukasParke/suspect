@@ -54,7 +54,7 @@ final class ServerInfo {
 /// Runtime choice of a declared server, or an explicit absolute URL override.
 ///
 /// An [override] is HTTPS, or plain HTTP to a loopback host unless
-/// [allowInsecureHttp] is true (ADR 0035). Declared servers keep their scheme.
+/// [allowInsecureHttp] is true. Declared servers keep their scheme.
 final class ServerSelection {
   const ServerSelection({this.index=0,this.variables=const {},this.documentUrl,this.override,this.allowInsecureHttp=false});
   final int index; final Map<String,String> variables; final Uri? documentUrl; final Uri? override; final bool allowInsecureHttp;
@@ -82,7 +82,7 @@ Uri _serverUrl(_WireOperation op,ServerSelection selection,int limit){
     if(parsed.scheme==null||!const ['http','https'].contains(parsed.scheme!.toLowerCase())||parsed.authority==null){throw const ConfigurationException('relative server needs an HTTP document URL');}
     value=_resolveUrlText(base,value,limit);
   }
-  // ADR 0035: an absolute server is checked as written; only a relative
+  // An absolute server is checked as written; only a relative
   // reference is resolved (RFC 3986, literal dot segments only).
   if(value.codeUnits.any((c)=>c>126)){throw const ConfigurationException('server URL must be ASCII');}
   final uri=_httpUri(value,limit);
@@ -91,7 +91,7 @@ Uri _serverUrl(_WireOperation op,ServerSelection selection,int limit){
 void _checkPercent(String value){
   for(var i=0;i<value.length;i++){if(value.codeUnitAt(i)==37){if(i+2>=value.length||!_hexDigit(value.codeUnitAt(i+1))||!_hexDigit(value.codeUnitAt(i+2))){throw const ConfigurationException('invalid URI percent escape');}i+=2;}}
 }
-// One server URL policy (ADR 0035): a declared server keeps its scheme; a
+// One server URL policy: a declared server keeps its scheme; a
 // caller override (loopbackOnly) is https, or plain http only to loopback
 // unless allowInsecureHttp is set; no userinfo, query or fragment; a valid port; literal `.`/`..`
 // segments refused; percent-encoded octets are opaque and sent verbatim.

@@ -141,7 +141,7 @@ public enum TransportError: Error, Sendable {
 }
 
 /// Client-wide server selection and finite transport policy. Cleartext overrides
-/// require loopback or allowHTTP; declared server URLs retain their scheme (ADR 0035).
+/// require loopback or allowHTTP; declared server URLs retain their scheme.
 /// Per-call limits may only lower generated ceilings. The timeout covers a whole call
 /// with its retries, and a stream.
 public struct ClientOptions: Sendable {
