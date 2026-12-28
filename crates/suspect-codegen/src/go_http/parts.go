@@ -2,7 +2,6 @@ package sdk
 
 import (
 	"bytes"
-	"errors"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -28,7 +27,7 @@ type httpPartInput struct {
 func httpEncodeQueryForm(a *httpAggregatePlan, value Value, limit, partLimit int) (string, error) {
 	object, ok := value.(map[string]Value)
 	if !ok {
-		return "", errors.New("form querystring requires an object")
+		return "", httpText("form querystring requires an object")
 	}
 	if len(object) > a.MaxParts {
 		return "", httpProblem("resource-limit")
@@ -53,20 +52,20 @@ func httpEncodeQueryForm(a *httpAggregatePlan, value Value, limit, partLimit int
 			p = a.Additional
 		}
 		if p == nil {
-			return "", errors.New("undeclared querystring form field")
+			return "", httpText("undeclared querystring form field")
 		}
 		values := []Value{object[name]}
 		if p.Repeated {
 			var ok bool
 			values, ok = object[name].([]Value)
 			if !ok {
-				return "", errors.New("repeated form field requires an array")
+				return "", httpText("repeated form field requires an array")
 			}
 			if err := httpCardinality(len(values), p.Min, p.Max); err != nil {
 				return "", err
 			}
 			if len(values) == 0 {
-				return "", errors.New("empty repeated querystring field cannot be serialized")
+				return "", httpText("empty repeated querystring field cannot be serialized")
 			}
 		}
 		if len(values) > a.MaxParts-fieldCount {
@@ -124,7 +123,7 @@ func (b *httpBuffer) Write(data []byte) (int, error) {
 }
 func httpCardinality(count int, min, max *uint64) error {
 	if min != nil && uint64(count) < *min || max != nil && uint64(count) > *max {
-		return errors.New("aggregate cardinality constraint")
+		return httpText("aggregate cardinality constraint")
 	}
 	return nil
 }
@@ -135,14 +134,14 @@ func httpField(v reflect.Value, required bool) (reflect.Value, bool, error) {
 	present := v.FieldByName("IsSet").Bool()
 	value := v.FieldByName("Value")
 	if !present && !value.IsZero() {
-		return value, false, errors.New("inconsistent absent wrapper")
+		return value, false, httpText("inconsistent absent wrapper")
 	}
 	return value, present, nil
 }
 func httpPartInputs(a *httpAggregatePlan, value any) ([]httpPartInput, error) {
 	native := reflect.ValueOf(value)
 	if !native.IsValid() || native.Type() != httpAggregateTypes[a.Type] {
-		return nil, errors.New("wrong aggregate native type")
+		return nil, httpText("wrong aggregate native type")
 	}
 	var result []httpPartInput
 	present := map[string]bool{}
@@ -162,7 +161,7 @@ func httpPartInputs(a *httpAggregatePlan, value any) ([]httpPartInput, error) {
 				return err
 			}
 			if v.Len() == 0 {
-				return errors.New("present repeated field has no wire representation; omit optional empty fields")
+				return httpText("present repeated field has no wire representation; omit optional empty fields")
 			}
 			values = nil
 			for i := 0; i < v.Len(); i++ {
@@ -193,7 +192,7 @@ func httpPartInputs(a *httpAggregatePlan, value any) ([]httpPartInput, error) {
 			continue
 		}
 		if a.Positional && gap {
-			return nil, httpLocated(p.Source, errors.New("positional multipart cannot skip a prefix part"))
+			return nil, httpLocated(p.Source, httpText("positional multipart cannot skip a prefix part"))
 		}
 		present[p.Name] = true
 		count++
@@ -208,7 +207,7 @@ func httpPartInputs(a *httpAggregatePlan, value any) ([]httpPartInput, error) {
 		}
 		if a.Positional {
 			if gap && values.Len() > 0 {
-				return nil, httpLocated(p.Source, errors.New("items cannot skip a prefix part"))
+				return nil, httpLocated(p.Source, httpText("items cannot skip a prefix part"))
 			}
 			for i := 0; i < values.Len(); i++ {
 				count++
@@ -223,7 +222,7 @@ func httpPartInputs(a *httpAggregatePlan, value any) ([]httpPartInput, error) {
 				name := key.String()
 				for _, declared := range a.Parts {
 					if name == declared.Name {
-						return nil, httpLocated(p.Source, errors.New("extra part shadows a declared field"))
+						return nil, httpLocated(p.Source, httpText("extra part shadows a declared field"))
 					}
 				}
 				present[name] = true
@@ -236,7 +235,7 @@ func httpPartInputs(a *httpAggregatePlan, value any) ([]httpPartInput, error) {
 	}
 	for _, name := range a.Required {
 		if !present[name] {
-			return nil, httpLocated(a.Source, errors.New("required aggregate field missing"))
+			return nil, httpLocated(a.Source, httpText("required aggregate field missing"))
 		}
 	}
 	if err := httpCardinality(count, a.Min, a.Max); err != nil {
@@ -247,13 +246,13 @@ func httpPartInputs(a *httpAggregatePlan, value any) ([]httpPartInput, error) {
 func httpPartMedia(p httpPartPlan, contentType string) (string, error) {
 	if p.Kind == "style" {
 		if contentType != "" {
-			return "", errors.New("style-encoded part has no contentType selection")
+			return "", httpText("style-encoded part has no contentType selection")
 		}
 		return "", nil
 	}
 	if contentType == "" {
 		if len(p.Media) != 1 || p.Media[0].Rank != 2 {
-			return "", errors.New("part requires an explicit concrete Content-Type")
+			return "", httpText("part requires an explicit concrete Content-Type")
 		}
 		contentType = p.Media[0].Declared
 	}
@@ -266,10 +265,10 @@ func httpPartMedia(p httpPartPlan, contentType string) (string, error) {
 		matched = matched || m.matches(actual)
 	}
 	if !matched {
-		return "", errors.New("undeclared part Content-Type")
+		return "", httpText("undeclared part Content-Type")
 	}
 	if charset, ok := actual.Parameters["charset"]; ok && p.Kind == "text" && !strings.EqualFold(charset, "utf-8") {
-		return "", errors.New("unsupported part charset")
+		return "", httpText("unsupported part charset")
 	}
 	return contentType, nil
 }
@@ -281,7 +280,7 @@ func httpPartEncode(input httpPartInput, limit int) ([]byte, error) {
 	if p.Kind == "binary" {
 		data, ok := input.value.([]byte)
 		if !ok {
-			return nil, errors.New("byte part requires []byte")
+			return nil, httpText("byte part requires []byte")
 		}
 		if len(data) > limit {
 			return nil, httpProblem("resource-limit")
@@ -319,7 +318,7 @@ func httpPartEncode(input httpPartInput, limit int) ([]byte, error) {
 				return true
 			}
 			if !check(v) {
-				return nil, errors.New("ambiguous multipart style data")
+				return nil, httpText("ambiguous multipart style data")
 			}
 		}
 		location := "query"
@@ -392,7 +391,7 @@ func httpEncodeAggregate(m httpMediaPlan, value any, contentType string, limit, 
 			for _, pair := range strings.Split(string(data), "&") {
 				name, value, ok := strings.Cut(pair, "=")
 				if !ok {
-					return failure(errors.New("invalid style field"))
+					return failure(httpText("invalid style field"))
 				}
 				pieces = append(pieces, httpPartWire{name: name, body: []byte(value)})
 			}
@@ -429,7 +428,7 @@ func httpEncodeAggregate(m httpMediaPlan, value any, contentType string, limit, 
 			return failure(httpProblem("resource-limit"))
 		}
 		if strings.IndexFunc(input.name+input.filename, unicode.IsControl) >= 0 {
-			return failure(errors.New("invalid part disposition value"))
+			return failure(httpText("invalid part disposition value"))
 		}
 		selected, e := httpPartMedia(p, input.contentType)
 		if e != nil {
@@ -444,16 +443,16 @@ func httpEncodeAggregate(m httpMediaPlan, value any, contentType string, limit, 
 		}
 		for key, values := range headers {
 			if !httpToken(key) || strings.EqualFold(key, "Content-Transfer-Encoding") {
-				return failure(errors.New("invalid or unsupported part header"))
+				return failure(httpText("invalid or unsupported part header"))
 			}
 			for _, v := range values {
 				if !httpHeaderValue(v) {
-					return failure(errors.New("invalid part header value"))
+					return failure(httpText("invalid part header value"))
 				}
 			}
 		}
 		if len(httpHeaderValues(headers, "Content-Type")) != 0 {
-			return failure(errors.New("use Part.ContentType for part media selection"))
+			return failure(httpText("use Part.ContentType for part media selection"))
 		}
 		if selected != "" {
 			headers.Set("Content-Type", selected)
@@ -466,11 +465,11 @@ func httpEncodeAggregate(m httpMediaPlan, value any, contentType string, limit, 
 			if !a.Positional {
 				if values := httpHeaderValues(h, "Content-Disposition"); len(values) > 0 {
 					if len(values) != 1 {
-						return failure(errors.New("duplicate part disposition"))
+						return failure(httpText("duplicate part disposition"))
 					}
 					kind, params, e := mime.ParseMediaType(values[0])
 					if e != nil || kind != "form-data" || params["name"] != piece.name || input.filename != "" && params["filename"] != input.filename {
-						return failure(errors.New("part disposition conflicts with its typed name or filename"))
+						return failure(httpText("part disposition conflicts with its typed name or filename"))
 					}
 				} else {
 					disposition := map[string]string{"name": piece.name}
@@ -522,7 +521,7 @@ func httpMultipartStyle(input httpPartInput, limit, headerLimit, remaining int) 
 			return httpProblem("resource-limit")
 		}
 		if strings.IndexFunc(name, unicode.IsControl) >= 0 {
-			return errors.New("invalid MIME field name")
+			return httpText("invalid MIME field name")
 		}
 		result = append(result, httpPartWire{name: name, body: []byte(text)})
 		return nil
@@ -554,7 +553,7 @@ func httpMultipartStyle(input httpPartInput, limit, headerLimit, remaining int) 
 	}
 	add := func(v string) error {
 		if strings.Contains(v, delimiter) {
-			return errors.New("part data requires an API-defined delimiter escape")
+			return httpText("part data requires an API-defined delimiter escape")
 		}
 		fields = append(fields, v)
 		return nil
@@ -562,7 +561,7 @@ func httpMultipartStyle(input httpPartInput, limit, headerLimit, remaining int) 
 	if s.Shape == "array" {
 		items, ok := value.([]Value)
 		if !ok || len(items) == 0 {
-			return nil, errors.New("nonempty scalar array required")
+			return nil, httpText("nonempty scalar array required")
 		}
 		if !s.Explode && len(items)-1 > limit || s.Explode && len(items) > remaining {
 			return nil, httpProblem("resource-limit")
@@ -584,7 +583,7 @@ func httpMultipartStyle(input httpPartInput, limit, headerLimit, remaining int) 
 	} else {
 		object, ok := value.(map[string]Value)
 		if !ok || len(object) == 0 {
-			return nil, errors.New("nonempty flat object required")
+			return nil, httpText("nonempty flat object required")
 		}
 		if (s.Explode || s.Style == "deepObject") && len(object) > remaining {
 			return nil, httpProblem("resource-limit")
@@ -599,7 +598,7 @@ func httpMultipartStyle(input httpPartInput, limit, headerLimit, remaining int) 
 			if !ok {
 				kind = s.Additional
 				if kind == "" {
-					return nil, errors.New("undeclared flat property")
+					return nil, httpText("undeclared flat property")
 				}
 			}
 			v, err := text(object[key], kind)
@@ -653,7 +652,7 @@ func httpWireParts(m httpMediaPlan, r *rawHTTPResponse) ([]httpPartWire, error) 
 		for _, pair := range strings.Split(string(r.body), "&") {
 			name, value, ok := strings.Cut(pair, "=")
 			if !ok {
-				return nil, errors.New("form field requires =")
+				return nil, httpText("form field requires =")
 			}
 			decodedName, err := url.QueryUnescape(name)
 			if err != nil {
@@ -676,7 +675,7 @@ func httpWireParts(m httpMediaPlan, r *rawHTTPResponse) ([]httpPartWire, error) 
 	}
 	boundary := actual.Parameters["boundary"]
 	if boundary == "" {
-		return nil, errors.New("multipart boundary is required")
+		return nil, httpText("multipart boundary is required")
 	}
 	reader := multipart.NewReader(bytes.NewReader(r.body), boundary)
 	for {
@@ -694,7 +693,7 @@ func httpWireParts(m httpMediaPlan, r *rawHTTPResponse) ([]httpPartWire, error) 
 		headers := http.Header(p.Header)
 		if len(httpHeaderValues(headers, "Content-Transfer-Encoding")) > 0 {
 			_ = p.Close()
-			return nil, errors.New("unsupported part transfer encoding")
+			return nil, httpText("unsupported part transfer encoding")
 		}
 		if httpHeaderBytes(headers) > r.maximum {
 			_ = p.Close()
@@ -704,7 +703,7 @@ func httpWireParts(m httpMediaPlan, r *rawHTTPResponse) ([]httpPartWire, error) 
 		if disposition := httpHeaderValues(headers, "Content-Disposition"); len(disposition) > 0 {
 			if len(disposition) != 1 {
 				_ = p.Close()
-				return nil, errors.New("duplicate part disposition")
+				return nil, httpText("duplicate part disposition")
 			}
 			kind, params, e := mime.ParseMediaType(disposition[0])
 			if e != nil {
@@ -716,12 +715,12 @@ func httpWireParts(m httpMediaPlan, r *rawHTTPResponse) ([]httpPartWire, error) 
 			if !m.Aggregate.Positional {
 				if _, exists := params["name"]; kind != "form-data" || !exists {
 					_ = p.Close()
-					return nil, errors.New("named part requires form-data name")
+					return nil, httpText("named part requires form-data name")
 				}
 			}
 		} else if !m.Aggregate.Positional {
 			_ = p.Close()
-			return nil, errors.New("missing named part disposition")
+			return nil, httpText("missing named part disposition")
 		}
 		data, e := io.ReadAll(io.LimitReader(p, int64(r.partLimit)+1))
 		_ = p.Close()
@@ -733,7 +732,7 @@ func httpWireParts(m httpMediaPlan, r *rawHTTPResponse) ([]httpPartWire, error) 
 		}
 		ct := httpHeaderValues(headers, "Content-Type")
 		if len(ct) > 1 {
-			return nil, errors.New("duplicate part Content-Type")
+			return nil, httpText("duplicate part Content-Type")
 		}
 		contentType := ""
 		if len(ct) == 1 {
@@ -765,7 +764,7 @@ func httpDecodeStyle(p httpPartPlan, parts []httpPartWire, limit int) (Value, er
 	}
 	if s.Shape == "scalar" {
 		if len(parts) != 1 {
-			return nil, errors.New("duplicate scalar style field")
+			return nil, httpText("duplicate scalar style field")
 		}
 		text, e := decode(parts[0].rawValue)
 		if e != nil {
@@ -799,13 +798,13 @@ func httpDecodeStyle(p httpPartPlan, parts []httpPartWire, limit int) (Value, er
 			return e
 		}
 		if _, ok := object[key]; ok {
-			return errors.New("duplicate style property")
+			return httpText("duplicate style property")
 		}
 		kind, ok := s.Properties[key]
 		if !ok {
 			kind = s.Additional
 			if kind == "" {
-				return errors.New("undeclared style property")
+				return httpText("undeclared style property")
 			}
 		}
 		v, e := httpTextValue(text, kind)
@@ -838,7 +837,7 @@ func httpDecodeStyle(p httpPartPlan, parts []httpPartWire, limit int) (Value, er
 		return object, nil
 	}
 	if len(parts) != 1 {
-		return nil, errors.New("duplicate delimited style field")
+		return nil, httpText("duplicate delimited style field")
 	}
 	delimiter := ","
 	if s.Style == "spaceDelimited" {
@@ -872,7 +871,7 @@ func httpDecodeStyle(p httpPartPlan, parts []httpPartWire, limit int) (Value, er
 		return out, nil
 	}
 	if len(values)%2 != 0 {
-		return nil, errors.New("odd delimited object length")
+		return nil, httpText("odd delimited object length")
 	}
 	for i := 0; i < len(values); i += 2 {
 		if e := put(values[i], values[i+1]); e != nil {
@@ -883,7 +882,7 @@ func httpDecodeStyle(p httpPartPlan, parts []httpPartWire, limit int) (Value, er
 }
 func httpDecodePart(p httpPartPlan, parts []httpPartWire, multipart bool, limit int, headerLimit int) (any, error) {
 	if len(parts) == 0 {
-		return nil, errors.New("missing part")
+		return nil, httpText("missing part")
 	}
 	for _, part := range parts {
 		if len(part.body) > limit || len(part.body) > p.MaxBytes {
@@ -905,7 +904,7 @@ func httpDecodePart(p httpPartPlan, parts []httpPartWire, multipart bool, limit 
 		return httpCodecs[p.Codec].decode(value)
 	}
 	if len(parts) != 1 {
-		return nil, errors.New("duplicate non-repeated part")
+		return nil, httpText("duplicate non-repeated part")
 	}
 	part := parts[0]
 	if len(part.body) > limit || len(part.body) > p.MaxBytes {
@@ -970,7 +969,7 @@ func httpSetPart(target reflect.Value, p httpPartPlan, parts []httpPartWire, a *
 	} else {
 		v := reflect.ValueOf(value)
 		if !v.Type().AssignableTo(destination.Type()) {
-			return errors.New("part codec type mismatch")
+			return httpText("part codec type mismatch")
 		}
 		destination.Set(v)
 	}
@@ -999,7 +998,7 @@ func httpDecodeAggregate(m httpMediaPlan, r *rawHTTPResponse) (any, error) {
 		for j, p := range a.Parts {
 			if httpPartAccepts(p, part.name) {
 				if matched >= 0 {
-					return nil, errors.New("ambiguous exploded part name")
+					return nil, httpText("ambiguous exploded part name")
 				}
 				matched = j
 			}
@@ -1015,7 +1014,7 @@ func httpDecodeAggregate(m httpMediaPlan, r *rawHTTPResponse) (any, error) {
 	for i, p := range a.Parts {
 		if len(groups[i]) == 0 {
 			if p.Required {
-				return nil, httpLocated(p.Source, errors.New("required part missing"))
+				return nil, httpLocated(p.Source, httpText("required part missing"))
 			}
 			continue
 		}
@@ -1032,7 +1031,7 @@ func httpDecodeAggregate(m httpMediaPlan, r *rawHTTPResponse) (any, error) {
 	}
 	if len(extras) > 0 || len(remaining) > 0 {
 		if a.Additional == nil {
-			return nil, httpLocated(a.Source, errors.New("undeclared part"))
+			return nil, httpLocated(a.Source, httpText("undeclared part"))
 		}
 		p := *a.Additional
 		field := native.FieldByName(p.Field)
@@ -1063,7 +1062,7 @@ func httpDecodeAggregate(m httpMediaPlan, r *rawHTTPResponse) (any, error) {
 	}
 	for _, name := range a.Required {
 		if !present[name] {
-			return nil, httpLocated(a.Source, errors.New("required aggregate property missing"))
+			return nil, httpLocated(a.Source, httpText("required aggregate property missing"))
 		}
 	}
 	if err = httpCardinality(count, a.Min, a.Max); err != nil {

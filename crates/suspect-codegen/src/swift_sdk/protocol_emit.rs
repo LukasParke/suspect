@@ -142,7 +142,7 @@ pub(super) fn client(plan: &SdkPlan) -> String {
         if case TransportError.responseTooLarge = error { return SDKError(.responseTooLarge, source: source) }
         if case TransportError.streamBufferExceeded = error { return SDKError(.responseTooLarge, source: source) }
         if case TransportError.timedOut = error { return SDKError(.timeout, source: source) }
-        return SDKError(.transport, source: source)
+        return SDKError(.transport, source: source, detail: transportReason(error))
     }
     func responseValue<T>(_ response: HTTPResponse, data: T, declaredContentType: String?, links: [HTTPLink], noBody: Bool) -> APIResponse<T> {
         let bytes = noBody ? Data() : response.body

@@ -85,6 +85,13 @@ def attach(requirement: dict[str, Any], credential: AuthValue, maximum: int) -> 
     return where, name, result
 
 
+def _needs(security: dict[str, Any]) -> str:
+    """The credentials that would do: ``token``, or ``key`` and ``secret``."""
+    choices = [' and '.join(repr(requirement['name']) for requirement in alternative['requirements'])
+               for alternative in security['alternatives']]
+    return 'no credentials; pass ' + ', or '.join(choices) + " in the client's auth argument"
+
+
 def resolve(auth: Mapping[str, Credential], security: dict[str, Any], choice: int | None,
             source: Source, maximum: int, *, effective_server_url: str | None = None) -> list[tuple[str, str, str]]:
     cached: dict[tuple[str, Source], AuthValue | None] = {}
@@ -115,7 +122,7 @@ def resolve(auth: Mapping[str, Credential], security: dict[str, Any], choice: in
             result.append(attach(requirement, credential, maximum))
         else:
             return result
-    raise SdkError('request-validation', source, code='http-credentials-unavailable')
+    raise SdkError('request-validation', source, code='http-credentials-unavailable', detail=_needs(security))
 
 
 async def resolve_async(auth: Mapping[str, Credential], security: dict[str, Any], choice: int | None,
@@ -144,4 +151,4 @@ async def resolve_async(auth: Mapping[str, Credential], security: dict[str, Any]
             result.append(attach(requirement, credential, maximum))
         else:
             return result
-    raise SdkError('request-validation', source, code='http-credentials-unavailable')
+    raise SdkError('request-validation', source, code='http-credentials-unavailable', detail=_needs(security))

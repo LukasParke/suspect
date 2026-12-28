@@ -1,9 +1,12 @@
 # frozen_string_literal: true
 
 require 'json'
+require 'openssl'
+require 'socket'
 
 module __NAMESPACE__
-  # Base for SDK-owned failures. Messages never contain response bodies or credentials.
+  # Base for SDK-owned failures. A message names the operation, the place and the
+  # reason. It never holds a value that was sent or received.
   class SdkError < StandardError
     attr_reader :kind, :source, :instance_path, :operation_id, :status, :headers, :capture, :truncated
 
@@ -12,6 +15,36 @@ module __NAMESPACE__
       super(message)
       @kind, @source, @instance_path, @operation_id = kind, source, instance_path, operation_id
       @status, @headers, @capture, @truncated = status, headers, capture, truncated
+    end
+
+    def to_s
+      text = super
+      text = "#{text} (HTTP #{@status})" if @status
+      text = "#{@instance_path}: #{text}" unless @instance_path.nil? || @instance_path.empty?
+      name = operation_name
+      text = "#{name}: #{text}" if name
+      reason = below
+      reason.nil? || text.include?(reason) ? text : "#{text}: #{reason}"
+    end
+
+    private
+
+    # The operation as people know it: `GET /pets/{petId}` for `#/paths/~1pets~1{petId}/get`.
+    def operation_name
+      found = %r{#/paths/([^/]+)/(?:additionalOperations/)?([^/]+)\z}.match(@source.to_s)
+      return @operation_id unless found
+
+      "#{found[2].upcase} #{found[1].gsub('~1', '/').gsub('~0', '~')}"
+    end
+
+    # The reason below this failure. Texts of other libraries can hold the URL and its query.
+    def below
+      case cause
+      when nil then nil
+      when SdkError then cause.to_s
+      when ::SystemCallError, ::SocketError, ::OpenSSL::SSL::SSLError then "#{cause.class}: #{cause.message}"
+      else cause.class.name
+      end
     end
   end
 

@@ -5,21 +5,29 @@ import re
 from urllib.parse import SplitResult, urlsplit, urlunsplit
 
 
+class UrlError(ValueError):
+    """A server URL that this SDK does not use. The message never holds the URL."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
 def _parts(value: str, *, document: bool = False) -> SplitResult:
     if type(value) is not str or not value or not value.isascii() or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value):
-        raise ValueError('invalid HTTP URL reference')
+        raise UrlError('invalid HTTP URL reference')
     if any(char in value for char in ('\\{}' if document else '\\{}?#')) or re.search(r'%(?![0-9a-fA-F]{2})', value):
-        raise ValueError('invalid HTTP URL reference')
+        raise UrlError('invalid HTTP URL reference')
     result = urlsplit(value)
     if result.username is not None or result.password is not None:
-        raise ValueError('server userinfo is not a credential hook')
+        raise UrlError('server userinfo is not a credential hook')
     if result.netloc:
         if result.hostname is None:
-            raise ValueError('server requires a hostname')
+            raise UrlError('server requires a hostname')
         if result.port == 0:
-            raise ValueError('invalid server port')
+            raise UrlError('invalid server port')
     elif value.startswith('//') or result.scheme:
-        raise ValueError('HTTP URL requires an authority')
+        raise UrlError('HTTP URL requires an authority')
     return result
 
 
@@ -54,13 +62,13 @@ def resolve_server(reference: str, document_url: str | None, *, loopback_only: b
     if relative.scheme:
         scheme, authority, path = relative.scheme, relative.netloc, relative.path
         if any(segment in ('.', '..') for segment in path.split('/')):
-            raise ValueError('server path contains a literal dot segment')
+            raise UrlError('server path contains a literal dot segment')
     else:
         if document_url is None:
-            raise ValueError('relative server needs an HTTP document URL')
+            raise UrlError('relative server needs an HTTP document URL')
         base = _parts(document_url, document=True)
         if base.scheme not in ('http', 'https') or not base.netloc:
-            raise ValueError('relative server needs an HTTP document URL')
+            raise UrlError('relative server needs an HTTP document URL')
         scheme = base.scheme
         authority = relative.netloc or base.netloc
         if relative.netloc or relative.path.startswith('/'):
@@ -71,7 +79,7 @@ def resolve_server(reference: str, document_url: str | None, *, loopback_only: b
             path = (base.path.rsplit('/', 1)[0] if '/' in base.path else '') + '/' + relative.path
         path = _remove_dots(path)
     if scheme not in ('http', 'https') or not authority:
-        raise ValueError('server requires an absolute HTTP URL')
+        raise UrlError('server requires an absolute HTTP URL')
     if loopback_only and scheme == 'http' and (urlsplit('//' + authority).hostname or '') not in ('localhost', '127.0.0.1', '::1'):
-        raise ValueError('plain HTTP servers must be loopback')
+        raise UrlError('plain HTTP to another machine needs allow_insecure_http=True')
     return urlunsplit((scheme, authority, path, '', ''))

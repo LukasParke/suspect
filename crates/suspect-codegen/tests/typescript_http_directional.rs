@@ -178,6 +178,10 @@ const { createClient, isSdkError } = operations;
         await assert.rejects(client.replaceEntity({body}),error=>isSdkError(error)&&error.kind==='request-validation');
         assert.equal(calls,before);
     }
+    for (const [name,hint] of [['Body','did you mean body?'],['label','it takes body']]) {
+        await assert.rejects(client.replaceEntity({body:{label:'ok',secret:'private'},[name]:'private'}),
+            { message: `PUT /entity: the operation has no input named "${name}"; ${hint}` });
+    }
     for (const body of ['{"label":"ok"}','{"id":1,"label":"ok","secret":"x"}']) {
         response=body;
         await assert.rejects(client.replaceEntity({body:{label:'ok',secret:'private'}}),error=>isSdkError(error)&&error.kind==='response-decoding');

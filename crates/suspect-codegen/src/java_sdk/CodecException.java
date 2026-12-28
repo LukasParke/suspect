@@ -6,14 +6,16 @@ public final class CodecException extends IllegalArgumentException {
     private final String kind;
     private final String source;
     private final String instancePath;
+    private final String reason;
     public CodecException(String kind, String source, String instancePath, String message) {
         super(kind + " at " + safe(source) + " " + safe(instancePath) + ": " + safe(message));
-        this.kind = kind; this.source = source; this.instancePath = instancePath;
+        this.kind = kind; this.source = source; this.instancePath = instancePath; this.reason = safe(message);
     }
     public String kind() { return kind; }
     public String source() { return source; }
     public String instancePath() { return instancePath; }
-    private static String safe(String value) {
+    String reason() { return reason; }
+    static String safe(String value) {
         if (value == null) return "";
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < value.length() && out.length() < 240; i++) {

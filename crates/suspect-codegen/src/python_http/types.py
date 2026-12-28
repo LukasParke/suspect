@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Generic, Literal, TypeAlias, TypeVar
 from .json_runtime import JsonValue
@@ -17,17 +18,63 @@ class Source:
     pointer: str
 
 
+_OPERATION = re.compile(r'/paths/([^/]+)/(?:additionalOperations/)?([^/]+)')
+_FAILURES = {
+    'transport': 'the request failed',
+    'timeout': 'the request took too long',
+    'cancelled': 'the call was cancelled',
+    'authentication': 'the credential could not be provided',
+    'request-validation': 'the input is not valid',
+    'request-representation': 'the input cannot be sent',
+    'response-decoding': 'the response does not match the API description',
+    'unexpected-response': 'the API description does not declare this response',
+    'resource-limit': 'a size limit was reached',
+}
+
+
+def operation_name(source: Source) -> str:
+    """The operation as people know it: ``GET /pets/{petId}`` for ``/paths/~1pets~1{petId}/get``."""
+    found = _OPERATION.match(source.pointer)
+    if found is None:
+        return source.pointer or source.document
+    path, method = found.groups()
+    return method.upper() + ' ' + path.replace('~1', '/').replace('~0', '~')
+
+
+def _reason(cause: BaseException | None) -> str:
+    """The reason below a failure. It names places and rules, and never a value
+    that was sent or received; other libraries' texts can hold a URL or a header."""
+    if cause is None:
+        return ''
+    if type(cause).__module__.partition('.')[0] == __name__.partition('.')[0]:
+        path = getattr(cause, 'instance_path', None) or getattr(cause, 'path', None)
+        message = getattr(cause, 'message', None)
+        if isinstance(message, str):
+            offset = getattr(cause, 'offset', None)
+            return (f'{path}: ' if path else '') + message + (f' at offset {offset}' if offset is not None else '')
+    below: BaseException | None = cause
+    for _ in range(6):
+        if isinstance(below, OSError) and below.strerror:
+            return f'{type(cause).__name__}: {below.strerror}'
+        below = None if below is None else below.__cause__ or below.__context__
+    return type(cause).__name__
+
+
 class SdkError(Exception):
     def __init__(self, kind: str, source: Source, *, status: int | None = None,
                  headers: RawHeaders = (), capture: bytes = b'', truncated: bool = False,
-                 cause: BaseException | None = None, code: str | None = None) -> None:
-        super().__init__('SDK ' + kind + ' failure')
+                 cause: BaseException | None = None, code: str | None = None, detail: str | None = None) -> None:
+        text = operation_name(source) + ': ' + _FAILURES.get(kind, kind)
+        if status is not None:
+            text += f' (HTTP {status})'
+        reason = detail or _reason(cause) or (code or '').removeprefix('http-').replace('-', ' ')
+        super().__init__(text + ': ' + reason if reason else text)
         self.kind, self.source, self.status = kind, source, status
         self.headers, self.capture, self.truncated, self.cause = headers, capture, truncated, cause
         self.code = code
 
     def __repr__(self) -> str:
-        return f'SdkError(kind={self.kind!r}, status={self.status!r})'
+        return f'SdkError({str(self)!r}, kind={self.kind!r})'
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -48,7 +95,7 @@ class ApiError(Exception, Generic[T]):
     def __init__(self, *, status: int, data: T, headers: RawHeaders, source: Source,
                  content_type: str | None = None, typed_headers: object = None,
                  links: tuple[Link, ...] = ()) -> None:
-        super().__init__(f'Declared HTTP {status} API failure')
+        super().__init__(f'{operation_name(source)}: the server answered with HTTP {status}')
         self.status, self.data, self.headers, self.source = status, data, headers, source
         self.content_type, self.typed_headers, self.links = content_type, typed_headers, links
 

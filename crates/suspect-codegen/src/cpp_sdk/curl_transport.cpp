@@ -135,7 +135,7 @@ struct CurlTransport::Transfer final : ResponseBody {
             int running=0;auto code=curl_multi_perform(multi.get(),&running);if(code!=CURLM_OK){failure=fault(TransportError::Kind::Network,"libcurl perform failed",static_cast<int>(code));break;}
             if(!running){
                 finished=true;CURLcode complete=CURLE_FAILED_INIT;int pending=0;while(auto* message=curl_multi_info_read(multi.get(),&pending))if(message->msg==CURLMSG_DONE&&message->easy_handle==easy.get())complete=message->data.result;
-                if(complete!=CURLE_OK&&!failure)failure=fault(curl_kind(complete),"libcurl transfer failed",static_cast<int>(complete));
+                if(complete!=CURLE_OK&&!failure)failure=fault(curl_kind(complete),curl_easy_strerror(complete),static_cast<int>(complete));
                 char* effective=nullptr;if(!failure&&(curl_easy_getinfo(easy.get(),CURLINFO_EFFECTIVE_URL,&effective)!=CURLE_OK||!effective||request.url!=effective))failure=fault(TransportError::Kind::Protocol,"effective URL differs from prepared URL");
                 release();break;
             }

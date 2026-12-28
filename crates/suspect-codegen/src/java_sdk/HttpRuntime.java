@@ -256,14 +256,15 @@ public final class HttpRuntime implements AutoCloseable {
                 });
             }catch(RuntimeException error){result.completeExceptionally(classify(error,false));}
         }
-        SdkException error(String kind){Received data=received;return new SdkException(kind,op.source(),responseStatus,data==null?new byte[0]:data.capture(options.maxCaptureBytes),data!=null&&(!data.complete()||data.size()>options.maxCaptureBytes));}
+        SdkException error(String kind){return error(kind,"");}
+        SdkException error(String kind,String detail){Received data=received;return new SdkException(kind,op.source(),responseStatus,data==null?new byte[0]:data.capture(options.maxCaptureBytes),data!=null&&(!data.complete()||data.size()>options.maxCaptureBytes),"","",detail);}
         RuntimeException classify(Throwable error,boolean transport){
             if(terminalFailure!=null)return terminalFailure;Throwable cause=unwrap(error);if(cause instanceof SdkException sdk)return sdk;
             if(cause instanceof HttpTimeoutException||cause instanceof TimeoutException||cause instanceof SocketTimeoutException)return error("timeout");
             if(cause instanceof CancellationException||cause instanceof InterruptedException)return error("cancelled");
-            if(cause instanceof CodecException codec)return new SdkException(codec.kind().equals("resource")||codec.kind().equals("evaluation_failure")?"resource-limit":codec.kind().equals("cancelled")?"cancelled":selection==null?"invalid-request":"invalid-response",op.source(),responseStatus,received==null?new byte[0]:received.capture(options.maxCaptureBytes),received!=null&&received.size()>options.maxCaptureBytes,codec.source(),codec.instancePath());
-            if(cause instanceof JsonError json)return error(json.kind().equals("resource")?"resource-limit":selection==null?"invalid-request":"invalid-response");
-            return error(transport?"transport":selection==null?"invalid-request":"invalid-response");
+            if(cause instanceof CodecException codec)return new SdkException(codec.kind().equals("resource")||codec.kind().equals("evaluation_failure")?"resource-limit":codec.kind().equals("cancelled")?"cancelled":selection==null?"invalid-request":"invalid-response",op.source(),responseStatus,received==null?new byte[0]:received.capture(options.maxCaptureBytes),received!=null&&received.size()>options.maxCaptureBytes,codec.source(),codec.instancePath(),codec.reason());
+            if(cause instanceof JsonError json)return error(json.kind().equals("resource")?"resource-limit":selection==null?"invalid-request":"invalid-response",CodecException.safe(json.getMessage()));
+            return transport?error("transport",SdkException.transportReason(cause)):error(selection==null?"invalid-request":"invalid-response");
         }
         void abortBody(SdkException failure){EventStream<?> stream=eventStream;if(stream!=null)stream.abort(failure);Received body=received;if(body!=null)body.stop(failure);cancel(sending);for(Future<?> task:tasks)cancel(task);}
         void abort(String kind){if(released.get())return;terminalFailure=error(kind);result.completeExceptionally(terminalFailure);abortBody(terminalFailure);release();}
@@ -295,7 +296,7 @@ public final class HttpRuntime implements AutoCloseable {
         }
         if(uri.getHost()==null||uri.getPort()==0||uri.getPort()>65535)throw new IllegalArgumentException("invalid HTTP server authority");
         String host=uri.getHost().toLowerCase(Locale.ROOT);
-        if(loopbackOnly&&"http".equalsIgnoreCase(uri.getScheme())&&!(host.equals("localhost")||host.equals("127.0.0.1")||host.equals("[::1]")))throw new IllegalArgumentException("plain HTTP servers must be loopback");
+        if(loopbackOnly&&"http".equalsIgnoreCase(uri.getScheme())&&!(host.equals("localhost")||host.equals("127.0.0.1")||host.equals("[::1]")))throw new IllegalArgumentException("plain HTTP to another machine needs allowInsecureHttp");
         // No URI.normalize(): it resolves dot segments and collapses repeated
         // slashes, rewriting the request path.
         return uri;
@@ -403,14 +404,16 @@ public final class HttpRuntime implements AutoCloseable {
         if(languageVersion==null||languageVersion.isEmpty())languageVersion="unknown";
         return "suspect/"+Attribution.SUSPECT_VERSION+" "+identity+" ("+Attribution.LANGUAGE+"/"+languageVersion+"; openapi/"+Attribution.SPEC_VERSION+")";
     }
+    /** The credentials that would do: {@code token}, or {@code key and secret}. */
+    private static String needs(List<JsonValue> alternatives){return alternatives.stream().map(a->array(get(a,"requirements")).stream().map(r->text(r,"name")).collect(java.util.stream.Collectors.joining(" and "))).collect(java.util.stream.Collectors.joining(", or "));}
     private void attachCredentials(Operation op,RequestOptions request,Map<String,String> headers,List<String> query,List<String> cookies,ModelCodec.Context c){
         JsonValue security=get(op.wire(),"security");if(!text(security,"kind").equals("alternatives"))return;
         List<JsonValue> alternatives=array(get(security,"alternatives"));Integer forced=request.securityAlternative!=null?request.securityAlternative:options.choices.securityAlternative;JsonValue selected=null;
         if(forced!=null){if(forced>=alternatives.size())throw new IllegalArgumentException("unknown security alternative");selected=alternatives.get(forced);}
         else for(JsonValue alternative:alternatives)if(array(get(alternative,"requirements")).stream().allMatch(r->options.credentials.containsKey(text(r,"name")))){selected=alternative;break;}
-        if(selected==null)throw new SdkException("missing-credential",op.source(),0,new byte[0],false);
+        if(selected==null)throw new SdkException("missing-credential",op.source(),0,new byte[0],false,"","","the operation needs "+needs(alternatives));
         for(JsonValue requirement:array(get(selected,"requirements"))){
-            String name=text(requirement,"name");Credential credential=options.credentials.get(name);if(credential==null)throw new SdkException("missing-credential",op.source(),0,new byte[0],false);
+            String name=text(requirement,"name");Credential credential=options.credentials.get(name);if(credential==null)throw new SdkException("missing-credential",op.source(),0,new byte[0],false,"","","the operation needs "+name);
             JsonValue hook=get(requirement,"credential");String kind=text(hook,"kind"),header=null;
             if(kind.equals("bearer")&&credential instanceof Bearer bearer)header="Bearer "+bearer.token();
             else if(kind.equals("basic")&&credential instanceof Basic basic)header="Basic "+Base64.getEncoder().encodeToString((basic.user()+":"+basic.password()).getBytes(StandardCharsets.UTF_8));
@@ -428,7 +431,7 @@ public final class HttpRuntime implements AutoCloseable {
         }
     }
     static Throwable unwrap(Throwable error){while((error instanceof CompletionException||error instanceof ExecutionException)&&error.getCause()!=null)error=error.getCause();return error;}
-    static <T> T await(CompletableFuture<T> future,String source){try{return future.get();}catch(InterruptedException error){cancel(future);Thread.currentThread().interrupt();throw new SdkException("cancelled",source,0,new byte[0],false);}catch(CancellationException error){throw new SdkException("cancelled",source,0,new byte[0],false);}catch(ExecutionException error){Throwable cause=unwrap(error);if(cause instanceof SdkException sdk)throw sdk;throw new SdkException("transport",source,0,new byte[0],false);}}
+    static <T> T await(CompletableFuture<T> future,String source){try{return future.get();}catch(InterruptedException error){cancel(future);Thread.currentThread().interrupt();throw new SdkException("cancelled",source,0,new byte[0],false);}catch(CancellationException error){throw new SdkException("cancelled",source,0,new byte[0],false);}catch(ExecutionException error){Throwable cause=unwrap(error);if(cause instanceof SdkException sdk)throw sdk;throw new SdkException("transport",source,0,new byte[0],false,"","",SdkException.transportReason(cause));}}
 
     private static final class BufferedSubscriber implements Received,HttpResponse.BodySubscriber<Received>{
         final int status,limit,capture;final String source;final boolean forbidden;final ByteArrayOutputStream bytes=new ByteArrayOutputStream();final CompletableFuture<Received> result=new CompletableFuture<>();
@@ -438,7 +441,7 @@ public final class HttpRuntime implements AutoCloseable {
         public void onSubscribe(Flow.Subscription value){if(subscription!=null){safeCancel(value);return;}subscription=value;if(result.isDone())stop();else more();}
         void more(){if(requests.getAndIncrement()!=0)return;int n=1;do{if(!result.isDone())try{subscription.request(1);}catch(RuntimeException error){onError(error);}n=requests.addAndGet(-n);}while(n!=0);}
         public synchronized void onNext(List<ByteBuffer> values){if(result.isDone())return;try{for(ByteBuffer buffer:values){int count=Math.min(buffer.remaining(),limit-bytes.size());byte[] part=new byte[count];buffer.get(part);bytes.writeBytes(part);if(buffer.hasRemaining()){result.completeExceptionally(new SdkException(forbidden?"unexpected-response-body":"resource-limit",source,status,capture(capture),true));stop();return;}}more();}catch(RuntimeException error){onError(error);}}
-        public void onError(Throwable error){Throwable cause=unwrap(error);result.completeExceptionally(cause instanceof SdkException?cause:new SdkException(cause instanceof HttpTimeoutException||cause instanceof SocketTimeoutException?"timeout":cause instanceof CancellationException?"cancelled":"transport",source,status,capture(capture),true));stop();}
+        public void onError(Throwable error){Throwable cause=unwrap(error);result.completeExceptionally(cause instanceof SdkException?cause:new SdkException(cause instanceof HttpTimeoutException||cause instanceof SocketTimeoutException?"timeout":cause instanceof CancellationException?"cancelled":"transport",source,status,capture(capture),true,"","",SdkException.transportReason(cause)));stop();}
         public synchronized void onComplete(){result.complete(new Buffered(bytes.toByteArray()));}
         public synchronized byte[] capture(int limit){byte[] prefix=bytes.toByteArray();return Arrays.copyOf(prefix,Math.min(limit,prefix.length));}
         public synchronized int size(){return bytes.size();}
@@ -459,7 +462,7 @@ public final class HttpRuntime implements AutoCloseable {
                 else for(ByteBuffer b:buffers){byte[] value=new byte[b.remaining()];b.get(value);queue.add(value);queued+=value.length;total+=value.length;if(prefix.size()<captureLimit)prefix.write(value,0,Math.min(value.length,captureLimit-prefix.size()));}notifyAll();}
             if(failure!=null)stop(failure);
         }
-        public void onError(Throwable cause){stop(new SdkException(cause instanceof HttpTimeoutException||cause instanceof SocketTimeoutException?"timeout":"transport",source,status,capture(captureLimit),true));}
+        public void onError(Throwable cause){stop(new SdkException(cause instanceof HttpTimeoutException||cause instanceof SocketTimeoutException?"timeout":"transport",source,status,capture(captureLimit),true,"","",SdkException.transportReason(cause)));}
         public synchronized void onComplete(){waiting=false;ended=true;notifyAll();}
         @Override public int read() throws IOException{
             for(;;){Flow.Subscription request=null;synchronized(this){if(error!=null)throw error;while(!queue.isEmpty()&&offset==queue.peek().length){queue.remove();offset=0;}if(!queue.isEmpty()){queued--;return queue.peek()[offset++]&255;}if(ended)return -1;

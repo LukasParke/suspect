@@ -192,7 +192,7 @@ static Url absolute_url(std::string_view text,const Source& source,Context& cont
     std::string path=slash==std::string_view::npos?"/":std::string(rest.substr(slash));
     for(unsigned char c:path)if(!alnum(c)&&std::string_view("/-._~!$&'()*+,;=:@%").find(static_cast<char>(c))==std::string_view::npos)http_fail(SdkError::Kind::RequestRepresentation,source,"server path requires an RFC3986 URI spelling");
     for(std::size_t at=0;at<path.size();++at)if(path[at]=='%'){if(at+2>=path.size()||hex(path[at+1])<0||hex(path[at+2])<0)http_fail(SdkError::Kind::RequestRepresentation,source,"invalid server percent escape");at+=2;}
-    if(role==UrlRole::Override&&scheme=="http"&&authority!="localhost"&&authority.rfind("localhost:",0)!=0&&authority!="127.0.0.1"&&authority.rfind("127.0.0.1:",0)!=0&&authority!="[::1]"&&authority.rfind("[::1]:",0)!=0)http_fail(SdkError::Kind::RequestRepresentation,source,"plain HTTP servers must be loopback");
+    if(role==UrlRole::Override&&scheme=="http"&&authority!="localhost"&&authority.rfind("localhost:",0)!=0&&authority!="127.0.0.1"&&authority.rfind("127.0.0.1:",0)!=0&&authority!="[::1]"&&authority.rfind("[::1]:",0)!=0)http_fail(SdkError::Kind::RequestRepresentation,source,"plain HTTP needs allow_insecure_http, because credentials would travel unencrypted");
     if(role==UrlRole::Server||role==UrlRole::Override){
         for(std::size_t at=0;at<=path.size();){auto next=path.find('/',at);if(next==std::string::npos)next=path.size();auto segment=std::string_view(path).substr(at,next-at);if(segment=="."||segment=="..")http_fail(SdkError::Kind::RequestRepresentation,source,"server path contains a literal dot segment");at=next+1;}
         return {scheme+"://"+authority,path};
@@ -280,7 +280,7 @@ HttpRequest prepare_request(const Operation& operation,const std::vector<Paramet
             const Source* source=&operation.source;
             const auto candidate=selected.value_or(0);
             if(candidate<operation.security.size())for(const auto& requirement:operation.security[candidate])if(!credentials.contains(requirement.field)){source=&requirement.source;break;}
-            http_fail(SdkError::Kind::RequestValidation,*source,"no selected security alternative has every required credential");
+            http_fail(SdkError::Kind::RequestValidation,*source,"no credentials for a security alternative of this operation");
         }
         for(const auto& requirement:operation.security[*selected]){
             const auto& supplied=credentials.at(requirement.field);std::string value;

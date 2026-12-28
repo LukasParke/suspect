@@ -1,7 +1,6 @@
 package sdk
 
 import (
-	"errors"
 	"sort"
 	"strings"
 	"unicode"
@@ -85,7 +84,7 @@ func httpScalar(v Value, kind string) (string, error) {
 }
 func httpTextValue(text, kind string) (Value, error) {
 	if !utf8.ValidString(text) {
-		return nil, errors.New("invalid UTF-8 text")
+		return nil, httpText("invalid UTF-8 text")
 	}
 	switch kind {
 	case "", "any", "string":
@@ -97,13 +96,13 @@ func httpTextValue(text, kind string) (Value, error) {
 		if text == "false" {
 			return false, nil
 		}
-		return nil, errors.New("invalid boolean text")
+		return nil, httpText("invalid boolean text")
 	case "integer":
 		return ParseInteger(text)
 	case "number":
 		return ParseNumber(text)
 	}
-	return nil, errors.New("unsupported text scalar")
+	return nil, httpText("unsupported text scalar")
 }
 func httpJSONEncode(value Value, limit int) ([]byte, error) {
 	l := DefaultLimits()
@@ -123,15 +122,15 @@ func httpEncodeParameterValue(value, location string, s httpSerial, limit int) (
 	if s.Encoding == "none" {
 		for _, c := range value {
 			if unicode.IsControl(c) && !(location == "header" && c == '\t') {
-				return "", errors.New("control character in wire value")
+				return "", httpText("control character in wire value")
 			}
 		}
 	}
 	if location == "cookie" && s.Encoding == "none" && !httpCookieValue(value) {
-		return "", errors.New("cookie value requires caller escaping")
+		return "", httpText("cookie value requires caller escaping")
 	}
 	if s.Style == "spaceDelimited" && strings.Contains(value, " ") || s.Style == "pipeDelimited" && strings.Contains(value, "|") || s.Style == "deepObject" && strings.ContainsAny(value, "[]") {
-		return "", errors.New("ambiguous encoded style delimiter")
+		return "", httpText("ambiguous encoded style delimiter")
 	}
 	if s.Encoding == "reserved" {
 		hazards := ""
@@ -144,7 +143,7 @@ func httpEncodeParameterValue(value, location string, s httpSerial, limit int) (
 			hazards = ";,"
 		}
 		if strings.ContainsAny(value, hazards) {
-			return "", errors.New("reserved value requires caller escaping")
+			return "", httpText("reserved value requires caller escaping")
 		}
 		if s.Shape != "scalar" {
 			delimiter := ""
@@ -157,7 +156,7 @@ func httpEncodeParameterValue(value, location string, s httpSerial, limit int) (
 				delimiter = ";,"
 			}
 			if strings.ContainsAny(value, delimiter) {
-				return "", errors.New("reserved active delimiter")
+				return "", httpText("reserved active delimiter")
 			}
 		}
 	}
@@ -221,7 +220,7 @@ func httpSerialize(name, location string, s httpSerial, value Value, limit int) 
 	case "array":
 		array, ok := value.([]Value)
 		if !ok || len(array) == 0 {
-			return "", errors.New("nonempty scalar array required")
+			return "", httpText("nonempty scalar array required")
 		}
 		for _, item := range array {
 			v, e := httpScalar(item, s.Scalar)
@@ -237,7 +236,7 @@ func httpSerialize(name, location string, s httpSerial, value Value, limit int) 
 	case "object":
 		object, ok := value.(map[string]Value)
 		if !ok || len(object) == 0 {
-			return "", errors.New("nonempty flat object required")
+			return "", httpText("nonempty flat object required")
 		}
 		keys := make([]string, 0, len(object))
 		for key := range object {
@@ -249,7 +248,7 @@ func httpSerialize(name, location string, s httpSerial, value Value, limit int) 
 			if !ok {
 				kind = s.Additional
 				if kind == "" {
-					return "", errors.New("undeclared flat property")
+					return "", httpText("undeclared flat property")
 				}
 			}
 			v, e := httpScalar(object[key], kind)
@@ -267,7 +266,7 @@ func httpSerialize(name, location string, s httpSerial, value Value, limit int) 
 			props = append(props, [2]string{k, v})
 		}
 	default:
-		return "", errors.New("unsupported wire shape")
+		return "", httpText("unsupported wire shape")
 	}
 	if err != nil {
 		return "", err
@@ -381,7 +380,7 @@ func httpSerialize(name, location string, s httpSerial, value Value, limit int) 
 		}
 		out = strings.Join(values, "&")
 	default:
-		return "", errors.New("unsupported parameter style")
+		return "", httpText("unsupported parameter style")
 	}
 	if len(out) > limit {
 		return "", httpProblem("resource-limit")
@@ -496,7 +495,7 @@ func httpExpansionBudget(name, one string, items []string, props [][2]string, s 
 // input. Unknown scalar property types stay strings rather than being guessed.
 func httpParseHeader(text string, s httpSerial, limit int) (Value, error) {
 	if !httpHeaderValue(text) {
-		return nil, errors.New("invalid header field value")
+		return nil, httpText("invalid header field value")
 	}
 	if len(text) > limit {
 		return nil, httpProblem("resource-limit")
@@ -529,26 +528,26 @@ func httpParseHeader(text string, s httpSerial, limit int) (Value, error) {
 			var ok bool
 			key, value, ok = strings.Cut(fields[i], "=")
 			if !ok {
-				return nil, errors.New("invalid exploded object header")
+				return nil, httpText("invalid exploded object header")
 			}
 		} else {
 			key = fields[i]
 			i++
 			if i == len(fields) {
-				return nil, errors.New("odd object header field count")
+				return nil, httpText("odd object header field count")
 			}
 			value = fields[i]
 		}
 		key = strings.TrimSpace(key)
 		value = strings.TrimSpace(value)
 		if _, exists := out[key]; exists {
-			return nil, errors.New("duplicate object header property")
+			return nil, httpText("duplicate object header property")
 		}
 		kind, ok := s.Properties[key]
 		if !ok {
 			kind = s.Additional
 			if kind == "" {
-				return nil, errors.New("undeclared object header property")
+				return nil, httpText("undeclared object header property")
 			}
 		}
 		v, err := httpTextValue(value, kind)
