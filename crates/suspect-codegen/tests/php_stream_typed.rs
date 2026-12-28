@@ -132,6 +132,17 @@ fn sorted(files: &[OutFile]) -> std::collections::BTreeSet<&str> {
     files.iter().map(|file| file.path.as_str()).collect()
 }
 
+/// The files every package of this kind has, whatever its operations are.
+fn shared(files: &[OutFile]) -> std::collections::BTreeSet<&str> {
+    let mut files = sorted(files);
+    files.retain(|path| {
+        ["Bodies", "Codecs", "Models", "Operations", "Validation"]
+            .iter()
+            .all(|directory| !path.starts_with(&format!("php/src/{directory}/")))
+    });
+    files
+}
+
 #[ignore = "requires the PHP CLI on the test host"]
 #[test]
 fn discriminated_sse_operations_emit_typed_event_generators() {
@@ -141,7 +152,7 @@ fn discriminated_sse_operations_emit_typed_event_generators() {
         // The per-operation generator and its shared request preparation.
         "public function streamChatEvents(StreamChatInput $input, ?RequestOptions $options = null): \\Generator",
         "public function streamTranscriptionEvents(StreamTranscriptionInput $input = new StreamTranscriptionInput(), ?RequestOptions $options = null): \\Generator",
-        "$metadata = ProtocolData::streamChat();",
+        "$metadata = StreamChatInput::metadata();",
         "Protocol::exchange($metadata, $this->credentials, $this->transport, $this->options, $options, $call, $values, $payload, true)",
         // The lenient envelope reader: the existing ItemStream with a pass-through codec.
         "new ItemStream($response, 'server-sent-events', static fn (JsonValue $item): JsonValue => $item, $call,",
@@ -163,9 +174,9 @@ fn discriminated_sse_operations_emit_typed_event_generators() {
         "return new StreamTranscriptionCompletion('eof', $held);",
         "if ($held !== null) { yield $held; }",
         // Recognized kinds decode through the operation's existing stream item codec.
-        "$item = Codecs::fromStreamChatResponse200Item($envelope, $context);",
+        "$item = StreamChatBodyCodecs::fromStreamChatResponse200Item($envelope, $context);",
         // The untyped direct call and its item stream stay exactly as before.
-        "$decoded = new ItemStream($response, \"server-sent-events\", static fn (JsonValue $item): StreamChatResponse200Item => Codecs::fromStreamChatResponse200Item($item, new CodecContext($call->control)), $call,",
+        "$decoded = new ItemStream($response, \"server-sent-events\", static fn (JsonValue $item): StreamChatResponse200Item => StreamChatBodyCodecs::fromStreamChatResponse200Item($item, new CodecContext($call->control)), $call,",
     ] {
         assert!(
             client.contains(expected),
@@ -265,9 +276,9 @@ fn control_operations_without_discrimination_keep_the_untyped_package() {
     )
     .unwrap();
     let typed = generate(&GenerationOptions::default());
-    // The typed document adds no package files at all: the events live inside
-    // the generated Client.php only.
-    assert_eq!(sorted(&control), sorted(&typed));
+    // The typed document adds no files besides those of its own operations and
+    // schemas: the events live inside the generated Client.php only.
+    assert_eq!(shared(&control), shared(&typed));
     let plain = client_file(&control).content.clone();
     assert!(!plain.contains("Events"));
     assert!(!plain.contains("EventUnknown"));
@@ -361,6 +372,7 @@ fn typed_stream_events_drive_stubbed_streams_in_php() {
     let root = tempfile::tempdir().unwrap();
     let files = generate(&GenerationOptions::default());
     suspect_codegen::write_files(&files, root.path()).unwrap();
+    crate::php_autoload::write(&root.path().join("php"));
     fs::write(root.path().join("behavior.php"), BEHAVIOR).unwrap();
     let output = Command::new(&php)
         .arg("-d")
@@ -382,7 +394,7 @@ fn typed_stream_events_drive_stubbed_streams_in_php() {
 const BEHAVIOR: &str = r#"<?php
 declare(strict_types=1);
 
-foreach (glob(__DIR__ . '/php/src/*.php') as $file) { require_once $file; }
+require __DIR__ . '/php/autoload.php';
 
 use StreamFixture\Client;
 use StreamFixture\Credentials;

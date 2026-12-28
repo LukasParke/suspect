@@ -669,37 +669,65 @@ pub(super) fn artifacts(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile
     .chain(api_files)
     .chain(operation_files)
     .collect::<Vec<_>>();
-    let mut readme = crate::first_request::Opening {
+    let example = guides.first.as_ref().map(|first| {
+        let [program, failure, failure_program] = first.programs.clone();
+        crate::first_request::Example {
+            operation: plan.operations()[first.index].wire(),
+            program,
+            failure,
+            failure_program,
+        }
+    });
+    let readme = crate::first_request::Readme {
         package: &package.name,
         language: "Python",
         requires: "Python 3.11 or newer",
         install: format!("```sh\npip install {}\n```", package.name),
         fence: "python",
-        example: guides
-            .first
-            .as_ref()
-            .map(|(index, code)| (plan.operations()[*index].wire(), code.clone())),
-        file: Some("examples/quickstart.py"),
+        example,
+        files: [Some("examples/quickstart.py"), Some("examples/errors.py")],
+        client: "`response.data` holds the typed answer; `response.status` and `response.headers` hold the rest. Use one client for many calls; `AsyncClient` has the same methods for `await`.".into(),
         parameters: format!(
             "client = Client(parameters={})",
             super::client_parameters::literal(&client_parameters::shown(plan.protocol()))
         ),
+        from_environment: "`Client()`",
+        credentials: "To pass credentials yourself, give `auth={\"name\": value}` to the client, with the name that the API description uses. A string is a bearer token or an API key; HTTP Basic takes `BasicAuth`, and OAuth takes `Authorization` or a function that returns one.".into(),
+        errors: ["an `ApiError`", "an `SdkError`"],
+        behaviour: "\
+- Pass inputs as keyword arguments. Leave one out, or pass `UNSET`, to not send it. `None` sends JSON null where the API allows it.
+- An input that doesn't fit the API description raises `CodecError` before anything is sent.
+- Each declared error response is an exception class of its own below `ApiError`, with the decoded body in `data`.
+- With `AsyncClient`, cancelling the task cancels the call.
+- `server` and `server_variables` select a server from the API description. `server_url` replaces it.
+- When an operation accepts several kinds of credentials, the client uses the first one you supplied completely. `auth_alternative` selects one.
+- An event stream is an iterator; use it in a `with` block to close the connection when you stop early.
+- The client keeps no cookies, and doesn't follow redirects or use a proxy from the environment. Pass an `httpx` transport of your own to change that.
+- Requests, responses and stream items have size limits. Client options can lower them."
+            .into(),
+        timeout: "The connection, and each wait for data, may take 30 seconds. `timeout` on the client changes that. To limit a whole call, use `AsyncClient` in an `asyncio.timeout` block.".into(),
+        retries: plan.retries.guide("max_retries"),
+        reference: "\
+- [GUIDE.md](GUIDE.md): credentials and servers of each operation, async calls, values, forms, streams and transports, with programs you can run
+- [docs/operations.rst](docs/operations.rst): every operation with its inputs and responses
+- [docs/api.rst](docs/api.rst): every public name"
+            .into(),
     }
     .render(plan.protocol(), plan.credential_env());
-    readme.push_str("`response.data` holds the typed answer; `response.status` and `response.headers` hold the rest. Use one client for many calls. The [operation reference](docs/operations.rst) lists every call.\n\n");
+    let mut guide = String::new();
     for recipe in &guides.recipes {
         let mut page = format!("{}{}\n\n", heading(recipe.title, '='), recipe.prose);
-        // The README opens with its own version of this one.
-        let opening = recipe.slug == "getting-started";
+        // The README has these.
+        let opening = matches!(recipe.slug, "getting-started" | "errors");
         if !opening {
-            readme.push_str(&format!("## {}\n\n{}\n\n", recipe.title, recipe.prose));
+            guide.push_str(&format!("## {}\n\n{}\n\n", recipe.title, recipe.prose));
         }
         if let Some(example) = recipe.example {
             page.push_str(&format!(
                 ".. literalinclude:: ../examples/{example}\n   :language: python\n\n"
             ));
             if !opening {
-                readme.push_str(&format!("```python\n{}```\n\n", recipe.code));
+                guide.push_str(&format!("```python\n{}```\n\n", recipe.code));
             }
             files.push(OutFile {
                 path: format!("python/examples/{example}"),
@@ -712,15 +740,15 @@ pub(super) fn artifacts(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile
                 .as_array()
                 .expect("one record per operation");
             page.push_str(&render(records, Style("``")));
-            readme.push_str(&render(records, Style("`")));
-            readme.push('\n');
+            guide.push_str(&render(records, Style("`")));
+            guide.push('\n');
         }
         if recipe.slug == "environment-credentials" {
             let policy =
                 serde_json::to_string_pretty(plan.credential_env().expect("configured recipe"))
                     .unwrap();
             page.push_str(&literal(&policy, "json"));
-            readme.push_str(&format!("```json\n{policy}\n```\n\n"));
+            guide.push_str(&format!("```json\n{policy}\n```\n\n"));
         }
         if recipe.slug == "getting-started"
             && let Some(description) = guides.records["quickstart"]["description"].as_str()
@@ -739,12 +767,39 @@ pub(super) fn artifacts(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile
         .map(|name| format!("`{name}`"))
         .collect::<Vec<_>>()
         .join(", ");
-    readme.push_str(&format!("## Public imports and verification\n\nImport {exports} from `{import}`. Concrete response and error classes also support direct imports from `{import}.operations`. Source descriptions, constraints and every public signature are in the [native API reference](docs/api.rst).\n\nThe README code blocks are the same files included by the Sphinx task guides. Validate the exact native constructions and build the reference with the installed package:\n\n```sh\npython examples/validated.py\npython -m mypy --strict examples\npython -m pip install -r docs/requirements.txt\npython -m sphinx -W --keep-going -b html docs docs/_build/html\n```\n\n[Source bindings and recipe availability](docs/source-bindings.json) retain declared/synthesized origins and located unsupported constructions. [Executable examples](docs/examples.rst) describe the optional fixture HTTP run.\n"));
+    guide.push_str(&format!("## Public imports and verification\n\nImport {exports} from `{import}`. Concrete response and error classes also support direct imports from `{import}.operations`. Source descriptions, constraints and every public signature are in the [native API reference](docs/api.rst).\n\nThe code blocks here are the same files that the Sphinx task guides include. Validate the exact native constructions and build the reference with the installed package:\n\n```sh\npython examples/validated.py\npython -m mypy --strict examples\npython -m pip install -r docs/requirements.txt\npython -m sphinx -W --keep-going -b html docs docs/_build/html\n```\n\n[Source bindings and recipe availability](docs/source-bindings.json) retain declared/synthesized origins and located unsupported constructions. [Executable examples](docs/examples.rst) describe the optional fixture HTTP run.\n"));
     files.push(OutFile {
         path: "python/README.md".into(),
         content: readme,
     });
+    files.push(OutFile {
+        path: format!("python/{}", crate::first_request::GUIDE),
+        content: crate::first_request::guide(&package.name, &guide),
+    });
+    files.push(OutFile {
+        path: format!("python/{}", crate::first_request::INDEX),
+        content: operation_index(plan, package),
+    });
     files
+}
+
+fn operation_index(plan: &HttpPlan, package: &PackageConfig) -> String {
+    use crate::first_request::Call;
+    crate::first_request::index(
+        &package.name,
+        plan.operations().iter().map(|op| {
+            let parameters = op.parameters.iter().filter(|p| p.wire().required());
+            let body = op.body().filter(|body| body.required);
+            let call = Call {
+                name: op.snake_name.clone(),
+                required: parameters
+                    .map(|p| p.name.clone())
+                    .chain(body.map(|_| "body".to_owned()))
+                    .collect(),
+            };
+            (op.wire(), call)
+        }),
+    )
 }
 
 /// One symbol's api-reference section.
@@ -1057,17 +1112,10 @@ fn call_source(
     )
 }
 
-/// A complete program: credentials and the server come from the environment, and
-/// the answer is printed.
-fn program(
-    plan: &HttpPlan,
-    package: &PackageConfig,
-    examples: &Examples<'_>,
-    call: &NativeCall<'_>,
-) -> String {
+/// The arguments of a client that can call `operation`, one per line: credentials
+/// and the server come from the environment.
+fn client_options(plan: &HttpPlan, operation: &crate::http_protocol::OperationPlan) -> String {
     use crate::first_request::{CredentialKind, SERVER, credentials, needs_server};
-    let operation = plan.operations()[call.index].wire();
-    let (setup, invoke) = call_source(plan, examples, call, false, None);
     let mut options = String::new();
     let credentials = credentials(operation, plan.credential_env())
         .iter()
@@ -1102,37 +1150,87 @@ fn program(
     if !options.is_empty() {
         options.insert(0, '\n');
     }
-    let body = format!(
-        "with Client({options}) as client:\n{}",
-        native_examples::indent(
-            &format!("{setup}response = {invoke}\nprint(response.data)\n"),
-            4
-        )
-    );
-    let mut names = vec!["Client"];
-    for (name, usage) in [
+    options
+}
+
+/// A module of `code` with the imports that it uses.
+fn module(package: &PackageConfig, code: &str) -> String {
+    let mut names: Vec<&str> = [
+        ("ApiError", "ApiError"),
+        ("AsyncClient", "AsyncClient("),
         ("Authorization", "Authorization("),
         ("BasicAuth", "BasicAuth("),
+        ("Client", " Client("),
         ("ClientParameters", "ClientParameters("),
+        ("CodecError", "CodecError"),
+        ("JsonError", "JsonError"),
         ("JsonNumber", "JsonNumber"),
+        ("SdkError", "SdkError"),
         ("models", "models."),
         ("operations", "operations."),
-    ] {
-        if body.contains(usage) {
-            names.push(name);
+    ]
+    .into_iter()
+    .filter(|(_, usage)| code.contains(usage))
+    .map(|(name, _)| name)
+    .collect();
+    names.sort_by_key(|name| (name.starts_with(char::is_lowercase), *name));
+    let mut standard = String::new();
+    for (name, usage) in [("asyncio", "asyncio."), ("os", "os.environ[")] {
+        if code.contains(usage) {
+            standard.push_str(&format!("import {name}\n"));
         }
     }
-    names.sort_by_key(|name| (name.starts_with(char::is_lowercase), *name));
-    format!(
-        "{}from {} import {}\n\n{body}",
-        if body.contains("os.environ[") {
-            "import os\n\n"
-        } else {
-            ""
-        },
-        package.import_name,
-        names.join(", ")
-    )
+    if !standard.is_empty() {
+        standard.push('\n');
+    }
+    let line = format!("from {} import {}", package.import_name, names.join(", "));
+    let import = if line.len() <= 88 {
+        line
+    } else {
+        format!(
+            "from {} import (\n{})",
+            package.import_name,
+            names
+                .iter()
+                .map(|name| format!("    {name},\n"))
+                .collect::<String>()
+        )
+    };
+    format!("{standard}{import}\n\n{code}")
+}
+
+/// The complete program that prints the answer, the lines that also handle its
+/// failures, and the complete program around these.
+fn programs(
+    plan: &HttpPlan,
+    package: &PackageConfig,
+    examples: &Examples<'_>,
+    call: &NativeCall<'_>,
+) -> [String; 3] {
+    let options = client_options(plan, plan.operations()[call.index].wire());
+    let (setup, invoke) = call_source(plan, examples, call, false, None);
+    let program = |body: &str| {
+        module(
+            package,
+            &format!(
+                "with Client({options}) as client:\n{}",
+                native_examples::indent(body, 4)
+            ),
+        )
+    };
+    let print = format!("response = {invoke}\nprint(response.data)\n");
+    let failure = format!(
+        "try:\n{}except ApiError as error:\n    print(\"HTTP\", error.status)\nexcept SdkError as error:\n    print(f\"{{error.kind}}: {{error}}\")\n",
+        native_examples::indent(&print, 4)
+    );
+    [
+        program(&format!("{setup}{print}")),
+        format!(
+            "from {} import ApiError, SdkError\n\n{failure}",
+            package.import_name
+        ),
+        program(&format!("{setup}{failure}")),
+    ]
 }
 
 fn provenance(examples: &Examples<'_>, call: &NativeCall<'_>) -> String {
@@ -1253,10 +1351,15 @@ struct Recipe {
     code: String,
 }
 
+/// The operation of the first request and its [`programs`].
+struct First {
+    index: usize,
+    programs: [String; 3],
+}
+
 struct Guides {
     recipes: Vec<Recipe>,
-    /// The operation of the first request and the program that calls it.
-    first: Option<(usize, String)>,
+    first: Option<First>,
     presence: Option<Presence>,
     records: Value,
 }
@@ -1720,7 +1823,9 @@ fn guides(
     let mut quickstart_record = json!({"available":false,"reason":"no operation has both a native input example and a declared successful response"});
     if let Some(call) = first {
         let op = &plan.operations()[call.index];
-        let (client, imported) = recipe_client(plan, op);
+        let client = native_examples::indent(&client_options(plan, op.wire()), 4);
+        let client = client.trim_start_matches(' ');
+        let [program, _, errors] = programs(plan, package, examples, call);
         recipes.push(Recipe {
             slug: "getting-started",
             title: "First request",
@@ -1729,26 +1834,19 @@ fn guides(
                 package.name, op.snake_name
             ),
             example: Some("quickstart.py"),
-            code: program(plan, package, examples, call),
+            code: program,
         });
         let (setup, invoke) = call_source(plan, examples, call, true, None);
-        let asynchronous = format!(
-            "from __future__ import annotations\n\nimport asyncio\nfrom {import} import AsyncClient{imported}, JsonNumber, BasicAuth, Authorization, models, operations\n\n\nasync def first_request_async(token: str) -> operations.{}:\n    async with AsyncClient({client}) as client:\n        async with asyncio.timeout(30):\n{}\n\nif __name__ == \"__main__\":\n    response = asyncio.run(first_request_async(\"replace-with-your-bearer-token\"))\n    print(response.status)\n",
-            op.async_success_type,
-            native_examples::indent(&format!("{setup}return {invoke}\n"), 12)
+        let asynchronous = module(
+            package,
+            &format!(
+                "\nasync def first_request_async() -> operations.{}:\n    async with AsyncClient({client}) as client:\n        async with asyncio.timeout(30):\n{}\n\nif __name__ == \"__main__\":\n    print(asyncio.run(first_request_async()).data)\n",
+                op.async_success_type,
+                native_examples::indent(&format!("{setup}return {invoke}\n"), 12)
+            ),
         );
-        recipes.push(Recipe { slug: "async", title: "Async calls and cancellation", prose: "Use AsyncClient with ``async with`` and await each operation. In an existing event loop, await ``first_request_async(token)`` directly. ``asyncio.run`` is the standalone script entry point.\n\nThe 30-second ``asyncio.timeout`` is application policy for the awaited call. Cancellation remains on the caller task, including body reads and cleanup. It propagates as ``asyncio.CancelledError``; timeout expiry becomes ``TimeoutError`` outside the timeout context. Synchronous codec work has separate finite budgets and runs between await points.".into(), example: Some("async_client.py"), code: asynchronous });
-        let (setup, invoke) = call_source(plan, examples, call, false, None);
-        let mut errors = format!(
-            "from __future__ import annotations\n\nfrom {import} import (\n    ApiError, Client{imported}, CodecError, JsonError, JsonNumber, SdkError, BasicAuth, Authorization, models, operations,\n)\n\n\ndef request_with_errors(token: str) -> operations.{} | None:\n    with Client({client}) as client:\n        try:\n{}",
-            op.success_type,
-            native_examples::indent(&format!("{setup}return {invoke}\n"), 12)
-        );
-        if let Some(response) = op.responses().iter().find(|response| response.fails()) {
-            errors.push_str(&format!("        except operations.{} as error:\n            # error.data uses the source's selected native representation.\n            print(\"Declared API failure:\", error.status)\n", response.error_class_name));
-        }
-        errors.push_str("        except ApiError as error:\n            print(\"Other declared API failure:\", error.status)\n        except CodecError as error:\n            print(\"Invalid input:\", error.kind, error.path)\n        except JsonError as error:\n            print(\"JSON representation failure:\", error.kind)\n        except SdkError as error:\n            print(\"SDK failure:\", error.kind)\n    return None\n");
-        recipes.push(Recipe { slug: "errors", title: "Handle API and SDK failures", prose: format!("Import concrete response classes from ``{import}.operations`` or use the root ``operations`` namespace. Successful statuses return frozen classes with typed data. Declared non-success statuses raise concrete subclasses of ApiError, also with validated data. Catch one concrete class when its particular status matters; catch ApiError for other declared responses.\n\nOperation ``Success`` and ``ApiError`` aliases are type annotations, including ``typing.Never`` for an empty set. A union alias is not an exception handler.\n\nInput CodecError or JsonError can occur before transport. Unexpected status/media, invalid response data, transport failures and response limits raise SdkError. Normal HTTP error formatting omits response bodies, headers and causes. Inspect ``data`` or the bounded ``capture`` and ``cause`` attributes explicitly when needed; this recipe logs only classifications."), example: Some("errors.py"), code: errors });
+        recipes.push(Recipe { slug: "async", title: "Async calls and cancellation", prose: "Use AsyncClient with ``async with`` and await each operation. In an existing event loop, await ``first_request_async()`` directly. ``asyncio.run`` is the standalone script entry point.\n\nThe 30-second ``asyncio.timeout`` is application policy for the awaited call. Cancellation remains on the caller task, including body reads and cleanup. It propagates as ``asyncio.CancelledError``; timeout expiry becomes ``TimeoutError`` outside the timeout context. Synchronous codec work has separate finite budgets and runs between await points.".into(), example: Some("async_client.py"), code: asynchronous });
+        recipes.push(Recipe { slug: "errors", title: "Handle API and SDK failures", prose: format!("Import concrete response classes from ``{import}.operations`` or use the root ``operations`` namespace. Successful statuses return frozen classes with typed data. Declared non-success statuses raise concrete subclasses of ApiError, also with validated data. Catch one concrete class when its particular status matters; catch ApiError for other declared responses.\n\nOperation ``Success`` and ``ApiError`` aliases are type annotations, including ``typing.Never`` for an empty set. A union alias is not an exception handler.\n\nInput CodecError or JsonError can occur before transport. Unexpected status/media, invalid response data, transport failures and response limits raise SdkError. Normal HTTP error formatting omits response bodies, headers and causes. Inspect ``data`` or the bounded ``capture`` and ``cause`` attributes explicitly when needed."), example: Some("errors.py"), code: errors });
         // The fixture needs a source response example, which the first request may lack.
         let fixture = ranked.iter().copied().find_map(|call| {
             let op = &plan.operations()[call.index];
@@ -1821,7 +1919,7 @@ fn guides(
         });
     }
     let auth = String::from(
-        "Credentials are explicit constructor arguments keyed by the source security-scheme names. A bearer scheme accepts a token string; an API-key scheme attaches its string at the declared header, query or cookie location. BasicAuth supplies username/password and an explicit UTF-8 (default) or Latin-1 charset. OAuth/OIDC uses Authorization with a complete header, including its scheme, or a caller callback receiving CredentialRequest. The callback sees operation/scheme sources, scopes versus roles, flow URLs and discovery metadata. Async callbacks stay on the caller task. Token acquisition, refresh and discovery are application responsibilities.\n\nSecurity alternatives are OR; requirements within one alternative are AND. The first fully available alternative is selected, including an explicitly anonymous alternative. ``auth_alternative`` chooses an index explicitly. Disabled or undeclared security attaches no credentials. Conflicting attachments are rejected.\n\n``server`` selects a source server by index or declared name; ``server_variables`` overrides declared variables with enum/unknown-name checks. ``server_url`` is an explicit absolute override: HTTPS, or plain HTTP to a loopback host unless ``allow_insecure_http=True`` (ADR 0035); source-declared servers keep their scheme. Relative servers use the URL serving their source document; local files require an explicit ``document_url`` or ``server_url``. Source descriptions preserve business credential guidance; the SDK does not validate management-key permissions locally. ",
+        "Credentials are explicit constructor arguments keyed by the source security-scheme names. A bearer scheme accepts a token string; an API-key scheme attaches its string at the declared header, query or cookie location. BasicAuth supplies username/password and an explicit UTF-8 (default) or Latin-1 charset. OAuth/OIDC uses Authorization with a complete header, including its scheme, or a caller callback receiving CredentialRequest. The callback sees operation/scheme sources, scopes versus roles, flow URLs and discovery metadata. Async callbacks stay on the caller task. Token acquisition, refresh and discovery are application responsibilities.\n\nSecurity alternatives are OR; requirements within one alternative are AND. The first fully available alternative is selected, including an explicitly anonymous alternative. ``auth_alternative`` chooses an index explicitly. Disabled or undeclared security attaches no credentials. Conflicting attachments are rejected.\n\n``server`` selects a source server by index or declared name; ``server_variables`` overrides declared variables with enum/unknown-name checks. ``server_url`` is an explicit absolute override: HTTPS, or plain HTTP to a loopback host unless ``allow_insecure_http=True``; source-declared servers keep their scheme. Relative servers use the URL serving their source document; local files require an explicit ``document_url`` or ``server_url``. Source descriptions preserve business credential guidance; the SDK does not validate management-key permissions locally. ",
     );
     let authentication: Vec<_> = plan.operations().iter().map(|op|json!({"method":op.snake_name,"security":op.wire().security(),"servers":op.wire().servers()})).collect();
     recipes.insert(
@@ -1944,7 +2042,10 @@ fn guides(
     });
     let files:Vec<_>=recipes.iter().filter_map(|recipe|recipe.example.map(|file|json!({"file":format!("examples/{file}"),"page":format!("docs/{}.rst",recipe.slug),"title":recipe.title}))).collect();
     Guides {
-        first: first.map(|call| (call.index, program(plan, package, examples, call))),
+        first: first.map(|call| First {
+            index: call.index,
+            programs: programs(plan, package, examples, call),
+        }),
         recipes,
         presence,
         records: json!({"quickstart":quickstart_record,"presence":presence_record,"authentication":authentication,"files":files}),

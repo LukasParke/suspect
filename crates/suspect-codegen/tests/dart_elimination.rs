@@ -440,11 +440,13 @@ const EXPECTED_PER_CONTRACT: &[&str] = &[
     // The first request is the simplest one of the whole API, which here is the
     // unrelated operation.
     "dart/README.md",
+    "dart/API.md",
     "dart/doc/API.md",
     // The unrelated operation is untagged, so it lands on the split
     // reference page for the default `other` group.
     "dart/doc/operations/other.md",
     "dart/doc/validation-program.json",
+    "dart/example/errors.dart",
     "dart/example/quickstart.dart",
     "dart/example/source_examples.dart",
     "dart/lib/src/client.dart",

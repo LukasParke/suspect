@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/vendor/autoload.php';
 
-use FixtureSdk\{Absent, Client, ClientOptions, Codecs, Credentials, EchoPetInput, HttpRequest,
+use FixtureSdk\{Absent, Client, ClientOptions, NicknameCodecs, OwnerCodecs, PetMoodCodecs, Credentials, EchoPetInput, HttpRequest,
     HttpResponse, JsonError, JsonNumber, ListPetsInput, Owner, Pet, PetMood, PetStatus, SdkError,
     Transport, ValidationError};
 
@@ -41,19 +41,19 @@ invalid(static fn () => Pet::fromJson('{"id":1,"name":null,"tag":"t","owner":nul
 // readOnly) are ignored: null and objects are accepted, strings are not.
 $orphan = Pet::fromJson('{"id":2,"name":"rex","tag":"t","owner":null}');
 check($orphan->owner === null, 'object nullable lost');
-check(Codecs::decodeOwner('null') === null, 'nullable object codec');
+check(OwnerCodecs::decodeOwner('null') === null, 'nullable object codec');
 invalid(static fn () => Pet::fromJson('{"id":2,"name":"rex","tag":"t","owner":"ann"}'));
 
 // A $ref'd nullable scalar is nullable through its target and keeps its constraints.
 $named = Pet::fromJson('{"id":3,"name":"rex","tag":"t","owner":null,"nickname":null}');
 check($named->nickname === null, 'referenced nullable scalar lost');
-check(Codecs::decodeNickname('"r"') === 'r', 'referenced scalar value');
+check(NicknameCodecs::decodeNickname('"r"') === 'r', 'referenced scalar value');
 invalid(static fn () => Pet::fromJson('{"id":3,"name":"rex","tag":"t","owner":null,"nickname":""}'));
 
 // nullable cannot bypass an enum without null; an enum listing null admits it.
 $moody = Pet::fromJson('{"id":4,"name":"rex","tag":"t","owner":null,"status":"sold","mood":null}');
 check($moody->status === PetStatus::Sold && $moody->mood === null, 'enum carriers');
-check(Codecs::decodePetMood('"calm"') === PetMood::Calm, 'enum value');
+check(PetMoodCodecs::decodePetMood('"calm"') === PetMood::Calm, 'enum value');
 invalid(static fn () => Pet::fromJson('{"id":4,"name":"rex","tag":"t","owner":null,"status":null}'));
 
 // nullable without a same-object type changes nothing: arbitrary JSON.

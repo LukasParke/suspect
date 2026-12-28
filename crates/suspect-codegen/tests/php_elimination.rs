@@ -17,11 +17,9 @@
 //! - **Client consumer gate:** touching `EliminationSdk\Client` loads the one
 //!   client class with every operation's method (composition-shape finding).
 //!
-//! Recorded finding (asserted here per the typescript_elimination.rs
-//! convention): all schemas' codec data lives in one `Codecs.php` table, so
-//! the codec consumer's loaded set carries the unrelated schema's markers
-//! when it is added (file-granular retention, the PHP analogue of the
-//! TypeScript descriptor-map defeats).
+//! Codecs live in one file per schema group, so the codec consumer reads the
+//! same files whether or not an unrelated schema was added to the document.
+//! Validation nodes are the exception: a file holds 64 neighbouring nodes.
 //!
 //! Retained artifacts live under `target/sdk-php-elimination/` and a
 //! machine-readable record of the last run is written to
@@ -457,6 +455,15 @@ if (class_exists('EliminationSdk\\Client', false)) { throw new RuntimeException(
             .iter()
             .filter_map(|path| path.file_name().and_then(|name| name.to_str()))
             .collect();
+        let schema_files = files
+            .iter()
+            .filter(|path| {
+                !path
+                    .parent()
+                    .is_some_and(|parent| parent.ends_with("Validation"))
+            })
+            .cloned()
+            .collect::<Vec<_>>();
         // Measured elimination: no client/OAuth/stream/transport file loads.
         for file in ABSENT_CLIENT_FILES {
             assert!(
@@ -475,8 +482,8 @@ if (class_exists('EliminationSdk\\Client', false)) { throw new RuntimeException(
                 "included_files": names,
                 "included_bytes": bytes,
                 "unrelated_markers_loaded": {
-                    "listGizmos": marker_content(&files, "listGizmos"),
-                    "zeta-quantum": marker_content(&files, "zeta-quantum"),
+                    "listGizmos": marker_content(&schema_files, "listGizmos"),
+                    "zeta-quantum": marker_content(&schema_files, "zeta-quantum"),
                 },
             }),
         );
@@ -485,23 +492,25 @@ if (class_exists('EliminationSdk\\Client', false)) { throw new RuntimeException(
             files.len()
         );
     }
-    // Recorded defeat: Codecs.php groups every schema's codec data, so the
-    // extended codec consumer's loaded set carries the unrelated schema's
-    // markers (the PHP analogue of the TypeScript descriptor-map defeats).
+    // Every schema group has its own files, so adding an unrelated schema does
+    // not change which files the consumer reads. Only the validation tables
+    // hold a fixed number of neighbouring nodes, which may be another schema's.
     let codec_base = &measurements["codec-only/base"];
     let codec_extended = &measurements["codec-only/extd"];
-    assert!(
-        !codec_base["unrelated_markers_loaded"]["zeta-quantum"]
-            .as_bool()
-            .unwrap(),
-        "base codec-only consumer must not load any unrelated-operation marker"
+    assert_eq!(
+        codec_base["included_files"], codec_extended["included_files"],
+        "an unrelated schema must not change what a codec consumer loads"
     );
-    assert!(
-        codec_extended["unrelated_markers_loaded"]["zeta-quantum"]
-            .as_bool()
-            .unwrap(),
-        "documented file-granular retention regressed: the unrelated schema no longer rides in Codecs.php; update docs/design/elimination-audit.md"
-    );
+    for measurement in [codec_base, codec_extended] {
+        for marker in ["zeta-quantum", "listGizmos"] {
+            assert!(
+                !measurement["unrelated_markers_loaded"][marker]
+                    .as_bool()
+                    .unwrap(),
+                "a codec consumer must not load {marker}"
+            );
+        }
+    }
 
     // --- Client consumer (composition shape) ---------------------------------
     let client_program = "if (!class_exists('EliminationSdk\\Client')) { throw new RuntimeException('Client missing'); }";
@@ -548,7 +557,6 @@ if (class_exists('EliminationSdk\\Client', false)) { throw new RuntimeException(
         "fixture": ENTRY,
         "recorded_defeats": [
             "the package's operations live in one Client.php class, so any client-touching consumer loads every operation",
-            "Codecs.php groups every schema's codec data, so the codec consumer's loaded set grows when an unrelated schema is added",
         ],
         "measurements": measurements,
     }));

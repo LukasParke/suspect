@@ -337,7 +337,10 @@ fn native_gate(root: &Path, plan: &HttpPlan, files: &[OutFile], config: Value) {
     let mut count = 0;
     // Extract the exact fenced blocks at the documentation-consumer seam. The
     // generator itself never parses Python to discover names or signatures.
-    for part in readme.split("```python\n").skip(1) {
+    // The README's other blocks are lines of `examples/errors.py`.
+    let guide = file(files, "python/GUIDE.md");
+    let blocks = readme.split("```python\n").skip(1).take(1);
+    for part in blocks.chain(guide.split("```python\n").skip(1)) {
         let snippet = part.split_once("\n```").unwrap().0.to_owned() + "\n";
         assert!(
             files
@@ -527,7 +530,6 @@ for example_operation in EXAMPLES['operations']:
 assert Path(sdk.__file__ or '').is_relative_to(Path(sys.prefix)), 'must import installed wheel'
 sys.path.insert(0, str(PACKAGE / 'examples'))
 asynchronous = importlib.import_module('async_client')
-errors = importlib.import_module('errors')
 presence = importlib.import_module('presence')
 transport_recipe = importlib.import_module('transport')
 validated = importlib.import_module('validated')
@@ -653,19 +655,22 @@ def check_first(request: httpx.Request) -> None:
 
 with patch('httpx.HTTPTransport', side_effect=factory), patch('httpx.AsyncHTTPTransport', side_effect=factory):
     output = io.StringIO()
-    with patch.dict('os.environ', {'API_TOKEN': 'dx-token'}), redirect_stdout(output):
+    environment = patch.dict('os.environ', {'API_TOKEN': 'dx-token'})
+    with environment, redirect_stdout(output):
         runpy.run_path(str(PACKAGE / 'examples/quickstart.py'))
     assert output.getvalue().strip(), 'the first request prints its answer'
     check_first(seen[-1])
     assert closed == ['sync']
-    response = asyncio.run(asynchronous.first_request_async('dx-token'))
+    with environment:
+        response = asyncio.run(asynchronous.first_request_async())
     check_first(seen[-1])
     assert closed == ['sync', 'async']
     for failure_mode in ('failure', 'unexpected', 'transport'):
         mode = failure_mode
         output = io.StringIO()
-        with redirect_stdout(output):
-            assert errors.request_with_errors('dx-token') is None
+        with environment, redirect_stdout(output):
+            runpy.run_path(str(PACKAGE / 'examples/errors.py'))
+        assert output.getvalue().strip(), 'the failure is printed'
         assert 'secret' not in output.getvalue()
     mode = 'success'
     start = len(seen)

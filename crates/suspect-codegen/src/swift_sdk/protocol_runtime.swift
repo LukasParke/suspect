@@ -126,7 +126,7 @@ public struct HTTPServer: Sendable {
               value.utf8.allSatisfy({ $0 > 32 && $0 < 127 }), HTTPWire.percentTriples(value),
               let components = URLComponents(string: value), components.string == value else { throw JsonError(.representation, "invalid expanded server URL") }
         let anchor = documentURL ?? documentBase.document
-        // ADR 0035: an absolute server is checked as written; only a relative
+        // An absolute server is checked as written; only a relative
         // reference is resolved, removing literal dot segments only.
         if components.scheme != nil, let url = components.url {
             try HTTPBuild.serverPolicy(value, maxBytes: maxBytes, loopbackOnly: false)
@@ -270,7 +270,7 @@ extension HTTPBuild {
             totalLimit: totalLimit, captureLimit: captureLimit,
             response: HTTPResponse(status: response.status, headers: response.headers, body: Data()))
     }
-    /// One server URL policy (ADR 0035): a declared server keeps its scheme; a
+    /// One server URL policy: a declared server keeps its scheme; a
     /// caller override (`loopbackOnly`) is https, or plain http only to loopback
     /// unless `allowHTTP` is set; no userinfo, query or fragment;
     /// a valid port; literal `.`/`..` segments refused, never resolved;

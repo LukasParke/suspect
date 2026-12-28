@@ -51,7 +51,7 @@ internal static class ServerRuntime
         return Resolve(result.ToString(), document);
     }
     internal static string Absolute(string value) => Resolve(value, null);
-    // One server URL policy (ADR 0035): a source-declared server keeps its
+    // One server URL policy: a source-declared server keeps its
     // scheme; a caller override is https, or plain http only to loopback unless
     // the caller opted in (AllowInsecureHttp); no userinfo, query or fragment; a
     // valid port; a literal `.`/`..` segment of an absolute URL is refused rather

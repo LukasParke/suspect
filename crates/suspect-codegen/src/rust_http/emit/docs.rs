@@ -186,7 +186,10 @@ fn required_inputs(plan: &HttpPlan, op: &PlannedOperation, crate_name: &str) -> 
 /// The operation of the first request and a complete program that calls it:
 /// credentials and the server come from the environment, and the answer is
 /// printed.
-fn program<'a>(plan: &'a HttpPlan, crate_name: &str) -> Option<(&'a wire::OperationPlan, String)> {
+pub(super) fn first_request<'a>(
+    plan: &'a HttpPlan,
+    crate_name: &str,
+) -> Option<crate::first_request::Example<'a>> {
     use crate::first_request::{CredentialKind, SERVER, credentials, needs_server, ranked};
     let (op, inputs) = ranked(plan.protocol(), &plan.operations, |op| {
         op.wire.source().use_site().source()
@@ -299,12 +302,26 @@ fn program<'a>(plan: &'a HttpPlan, crate_name: &str) -> Option<(&'a wire::Operat
         [name] => (*name).to_owned(),
         names => format!("{{{}}}", names.join(", ")),
     };
-    Some((
-        &op.wire,
+    let program = |body: &str| {
         format!(
-            "{uses}use {crate_name}::{imports};\n\n#[tokio::main]\nasync fn main() -> Result<(), Box<dyn std::error::Error>> {{\n    let client = {client};\n    let response = client.{call}.await?;\n    println!(\"{{:#?}}\", response{answer});\n    Ok(())\n}}\n"
-        ),
-    ))
+            "{uses}use {crate_name}::{imports};\n\n#[tokio::main]\nasync fn main() -> Result<(), Box<dyn std::error::Error>> {{\n    let client = {client};\n{body}    Ok(())\n}}\n"
+        )
+    };
+    let failure = format!(
+        "match client.{call}.await {{\n    Ok(response) => println!(\"{{:#?}}\", response{answer}),\n    // The status is there when the server answered.\n    Err(error) => match error.status() {{\n        Some(status) => eprintln!(\"HTTP {{status}}\"),\n        None => eprintln!(\"{{error}}\"),\n    }},\n}}\n"
+    );
+    let indented = failure
+        .lines()
+        .map(|line| format!("    {line}\n"))
+        .collect::<String>();
+    Some(crate::first_request::Example {
+        operation: &op.wire,
+        program: program(&format!(
+            "    let response = client.{call}.await?;\n    println!(\"{{:#?}}\", response{answer});\n"
+        )),
+        failure,
+        failure_program: program(&indented),
+    })
 }
 
 fn external_type(payload: &Payload, crate_name: &str) -> String {
@@ -704,6 +721,10 @@ pub(super) fn documentation(
         path: "rust/README.md".into(),
         content: readme(plan, package, crate_name),
     });
+    files.push(DocFile {
+        path: "rust/API.md".into(),
+        content: index(plan, package),
+    });
     files.extend(operations_by_tag(plan, crate_name));
     files.push(DocFile {
         path: "rust/docs/execution-contract.md".into(),
@@ -809,7 +830,7 @@ fn operation_section(op: &PlannedOperation) -> String {
 /// selection, forms, streaming, adapter and limits.
 fn execution_contract(plan: &HttpPlan) -> String {
     let mut doc = String::from("# Execution contract\n\n");
-    doc.push_str("## Transport\n\n`Client::with_transport` accepts a pull-based custom transport. `ClientOptions` selects a declared server index and variable overrides, or an explicit absolute server replacement. Relative servers resolve against the serving document URL; local descriptions require `document_url` or an explicit server. Source path prefixes are preserved. Declared servers keep their scheme; an override is HTTPS, or plain HTTP to a loopback host unless `allow_insecure_http` is set (ADR 0035). Literal dot segments are refused, and encoded octets are kept verbatim (encoded dot segments, which the URL/reqwest stack would rewrite, are refused).\n\nThe recommended adapter disables redirects, proxy discovery, referer generation and automatic decompression. Configure pooling or TLS with `ReqwestTransport::from_builder`. Drop a call to cancel it.\n\n## Timeouts and retries\n\nA call may take 30 seconds, with its retries and the whole body. Then it fails with the kind `Timeout`. `ClientOptions::timeout` changes that; `None` sets no limit. For a streamed response the time ends when the stream starts.\n\n");
+    doc.push_str("## Transport\n\n`Client::with_transport` accepts a pull-based custom transport. `ClientOptions` selects a declared server index and variable overrides, or an explicit absolute server replacement. Relative servers resolve against the serving document URL; local descriptions require `document_url` or an explicit server. Source path prefixes are preserved. Declared servers keep their scheme; an override is HTTPS, or plain HTTP to a loopback host unless `allow_insecure_http` is set. Literal dot segments are refused, and encoded octets are kept verbatim (encoded dot segments, which the URL/reqwest stack would rewrite, are refused).\n\nThe recommended adapter disables redirects, proxy discovery, referer generation and automatic decompression. Configure pooling or TLS with `ReqwestTransport::from_builder`. Drop a call to cancel it.\n\n## Timeouts and retries\n\nA call may take 30 seconds, with its retries and the whole body. Then it fails with the kind `Timeout`. `ClientOptions::timeout` changes that; `None` sets no limit. For a streamed response the time ends when the stream starts.\n\n");
     doc.push_str(&plan.retries.guide("ClientOptions::max_retries"));
     doc.push_str("\n\nThis needs a timer. A custom transport has timeouts and retries when it implements `Transport::delay`.\n\n");
     doc.push_str("## Credentials\n\nCredentials implement anonymous, disabled, OR alternatives and AND requirements. Generated scheme constructors are source-addressed, avoiding collisions between documents. Named runtime setters are explicit caller policy. The first fully supplied alternative is used unless `select_alternative(index)` selects one. Bearer, basic and API-key header/query/cookie attachment are implemented. OAuth/OIDC take a complete caller-supplied Authorization value or a `CredentialProvider` receiving located flow/scope/role metadata. The SDK performs no token acquisition, discovery or refresh. Conflicting attachments fail before transport.\n\n");
@@ -849,9 +870,24 @@ fn credentials(policy: &crate::credential_env::CredentialEnvPlan) -> String {
     doc
 }
 
-/// The lean README: title, install, quickstart, features and links.
+/// The README; `docs/` has the rest.
 pub(super) fn readme(plan: &HttpPlan, package: &PackageConfig, crate_name: &str) -> String {
-    let mut docs = crate::first_request::Opening {
+    let names = plan
+        .operations
+        .iter()
+        .find(|op| {
+            op.responses
+                .iter()
+                .any(|response| response.variants.iter().any(|variant| variant.error))
+        })
+        .or(plan.operations.first());
+    let of = |kind: &str| {
+        names.map_or_else(
+            || format!("`{kind}`"),
+            |op| format!("`{}::{kind}`", op.error_type),
+        )
+    };
+    crate::first_request::Readme {
         package: &package.name,
         language: "Rust",
         requires: "Rust 1.88 or newer",
@@ -860,35 +896,56 @@ pub(super) fn readme(plan: &HttpPlan, package: &PackageConfig, crate_name: &str)
             package.name
         ),
         fence: "rust",
-        example: program(plan, crate_name),
-        file: None,
+        example: first_request(plan, crate_name),
+        files: [Some("examples/quickstart.rs"), Some("examples/errors.rs")],
+        client: "Clone the client to use it in several tasks; the clones share its connections.".into(),
         parameters: format!(
             "let client = Client::with_reqwest(credentials)?.with_options(ClientOptions {{\n    parameters: {},\n    ..Default::default()\n}});",
             super::client_parameters::literal(plan, &client_parameters::shown(plan.protocol()))
         ),
-    }
-    .render(plan.protocol(), plan.credential_env());
-    docs.push_str("\
-Required inputs are arguments of `new`; optional ones have a `with_…` method each, and one that you leave out isn't sent. When an operation can succeed in only one way, `response.data` is the answer; otherwise match on the response.
-
-## Features
-
-- `reqwest-rustls` (default): the client with reqwest and rustls
-- `http`: the client with your own transport, without reqwest
-- `serde-json`: serde support for the models
-- `default-features = false`: models, validation and exact JSON, without any dependency
-
-## Reference
-
+        from_environment: "`Client::from_env()`",
+        credentials: "To pass credentials yourself, give `Credentials` to `Client::with_reqwest`; it has a constructor for each one that the API declares.".into(),
+        errors: [
+            &format!("the `Api` case of the operation's error, such as {}", of("Api")),
+            &format!("its `Sdk` case, such as {}", of("Sdk")),
+        ],
+        behaviour: "\
+- Required inputs are arguments of `new`; optional ones have a `with_…` method each, and one that you leave out isn't sent.
+- When an operation can succeed in only one way, `response.data` is the answer; otherwise match on the response.
+- `ClientOptions` selects a server from the API description, or replaces it with `server_url`.
+- Drop the future of a call, or the stream it returned, to cancel it.
+- An event stream is an `ItemStream`; `next().await` gives the items one after the other.
+- Requests, responses and stream items have size limits. Client options can lower them.
+- Features: `reqwest-rustls` (default) is the client with reqwest and rustls, `http` the client with a transport of your own, and `serde-json` adds serde to the models. `default-features = false` leaves the models, validation and exact JSON, without any dependency."
+            .into(),
+        timeout: "A call may take 30 seconds, with its retries and the whole body. `ClientOptions::timeout` replaces this.".into(),
+        retries: plan.retries.guide("ClientOptions::max_retries"),
+        reference: "\
+- `cargo doc --open --no-deps --all-features` builds the full reference, and docs.rs shows it
 - [Operations](docs/operations.md), by tag
-- [How calls behave](docs/execution-contract.md): transport, credentials, parameters, forms, streams and limits
+- [How calls behave](docs/execution-contract.md) in detail: transports, credentials, parameters, forms, streams and limits
 - [Servers and validation](docs/policies.md)
-");
-    if plan.credential_env().is_some() {
-        docs.push_str(
-            "- [Runtime credentials](docs/credentials.md) — environment-variable bindings\n",
-        );
+- [Models](models.md) and [example values](examples.md)"
+            .into(),
     }
-    docs.push_str("- [Models](models.md) and [example values](examples.md)\n- `cargo doc --open --no-deps --all-features` for the full reference\n");
-    docs
+    .render(plan.protocol(), plan.credential_env())
+}
+
+fn index(plan: &HttpPlan, package: &PackageConfig) -> String {
+    use crate::first_request::Call;
+    crate::first_request::index(
+        &package.name,
+        plan.operations.iter().map(|op| {
+            let parameters = op.parameters.iter().filter(|p| p.wire.required());
+            let body = op.body.iter().filter(|body| body.wire.required());
+            let call = Call {
+                name: op.function_name.clone(),
+                required: parameters
+                    .map(|p| p.name.clone())
+                    .chain(body.map(|_| "body".to_owned()))
+                    .collect(),
+            };
+            (&op.wire, call)
+        }),
+    )
 }

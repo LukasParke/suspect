@@ -9,7 +9,7 @@ import { resolve, join, sep } from 'node:path';
 const root = resolve(process.argv[2]);
 const cases = JSON.parse(readFileSync(process.argv[3], 'utf8'));
 const directory = mkdtempSync(join(root, 'browser-'));
-const chrome = process.env.SUSPECT_DART_CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const chrome = process.env.SUSPECT_DART_CHROME ?? (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'chromium');
 const scripts = cases.map(test => {
   const path = resolve(root, test.script);
   if (!path.startsWith(root + sep)) throw Error('script is outside the evidence root');

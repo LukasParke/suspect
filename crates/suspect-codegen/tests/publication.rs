@@ -113,13 +113,18 @@ const MANIFESTS: &[(&str, &str, &str, &[&str])] = &[
             "<name>MIT</name>",
             "Widgets &amp; \"more\"",
             "<connection>scm:git:https://github.com/example/widgets.git</connection>",
+            "<profile><id>release</id>",
         ],
     ),
     (
         "kotlin-http",
         "pom.xml",
         "",
-        &["<name>MIT</name>", "<email>ada@example.com</email>"],
+        &[
+            "<name>MIT</name>",
+            "<email>ada@example.com</email>",
+            "<profile><id>release</id>",
+        ],
     ),
     (
         "csharp-http",

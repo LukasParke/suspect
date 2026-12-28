@@ -138,7 +138,7 @@ final readonly class ClientOptions
         public ?string $userAgent = null,
         /** Replaces the SDK identity token in the automatic attribution header: `<name>` or `<name>/<version>` of RFC 9110 tokens. */
         public ?string $applicationId = null,
-        /** Allow a plain-HTTP `serverUrl` to a non-loopback host (ADR 0035). Source-declared servers keep their scheme regardless. */
+        /** Allow a plain-HTTP `serverUrl` to a non-loopback host. Source-declared servers keep their scheme regardless. */
         public bool $allowInsecureHttp = false,
         /** How often a failed call is sent again when that is safe, 0 through 10; null keeps the SDK's default. See the guide. */
         public ?int $maxRetries = null,
@@ -374,7 +374,7 @@ final class Wire
 {
     private const TOKEN = "!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
-    /** One server URL policy (ADR 0035): a declared server keeps its scheme; a caller override ($loopbackOnly) is https, or plain http only to loopback unless allowInsecureHttp is set. */
+    /** One server URL policy: a declared server keeps its scheme; a caller override ($loopbackOnly) is https, or plain http only to loopback unless allowInsecureHttp is set. */
     public static function server(string $url, bool $loopbackOnly = false): void
     {
         $parts = self::serverOrigin($url, $loopbackOnly);

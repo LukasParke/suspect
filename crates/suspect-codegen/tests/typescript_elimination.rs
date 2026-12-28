@@ -1473,6 +1473,7 @@ const VARIANT_FILES: &[&str] = &[
     "typescript/http.md",
     "typescript/docs-readme.md",
     "typescript/README.md",
+    "typescript/API.md",
     "typescript/docs-manifest.json",
     "typescript/http-manifest.json",
     "typescript/examples.json",

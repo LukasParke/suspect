@@ -381,7 +381,7 @@ module __NAMESPACE__
       end
       def resolve_server_url(base, reference)
         ref = uri_parts(reference)
-        # ADR 0035: an absolute server is checked as written; only a relative
+        # An absolute server is checked as written; only a relative
         # reference is resolved, removing literal dot segments only.
         if ref['scheme']
           target = ref.dup

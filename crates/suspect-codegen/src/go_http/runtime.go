@@ -299,6 +299,16 @@ type APIResponse[T any] struct {
 	Links       []Link
 }
 
+// APIError is an error response that the API description declares, of any
+// operation. Get it with errors.As. The operation's own error types also hold
+// the decoded body.
+type APIError interface {
+	error
+	io.Closer
+	// StatusCode is the HTTP status the server answered with.
+	StatusCode() int
+}
+
 // Close releases an iterator carried by a success or declared-error response.
 // Buffered responses have no remaining transport resource.
 func (r APIResponse[T]) Close() error {
@@ -639,7 +649,7 @@ func httpBaseURL(value string) (*url.URL, error) {
 	return u, nil
 }
 
-// httpServerURL applies the one server URL policy (ADR 0035): a declared
+// httpServerURL applies the one server URL policy: a declared
 // server keeps its scheme; a caller override (loopbackOnly) is https, or plain
 // http only to loopback unless AllowInsecureHTTP is set; no userinfo, query
 // or fragment; a valid port; literal dot segments refused, never resolved; percent-encoded octets are opaque path

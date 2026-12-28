@@ -769,7 +769,7 @@ pub(super) fn render(plan: &HttpPlan, package: &PackageConfig) -> (String, Vec<V
 pub(super) fn quickstart<'a>(
     plan: &'a HttpPlan,
     package: &PackageConfig,
-) -> Option<(&'a protocol::OperationPlan, String)> {
+) -> Option<crate::first_request::Example<'a>> {
     use crate::first_request::{CredentialKind, SERVER, credentials, needs_server, ranked};
     let (op, expression) = ranked(&plan.protocol, &plan.operations, |op| &op.source)
         .into_iter()
@@ -824,23 +824,45 @@ pub(super) fn quickstart<'a>(
             ", input",
         )
     };
-    let mut imports = vec!["context", "encoding/json", "fmt", "log"];
-    if client.contains("os.Getenv(") {
-        imports.push("os");
-    }
-    let imports = imports
+    let program = |body: &str| {
+        let imports = [
+            ("context", true),
+            ("encoding/json", body.contains("json.")),
+            ("errors", body.contains("errors.")),
+            ("fmt", true),
+            ("log", true),
+            ("os", client.contains("os.Getenv(")),
+        ]
         .iter()
-        .map(|import| format!("\t{}\n", q(import)))
+        .filter(|(_, used)| *used)
+        .map(|(import, _)| format!("\t{}\n", q(import)))
         .collect::<String>();
-    let mut code = format!(
-        "package main\n\nimport (\n{imports}\n\tsdk {}\n)\n\nfunc main() {{\n\tclient, err := {client}\n\tif err != nil {{\n\t\tlog.Fatal(err)\n\t}}\n\tdefer client.CloseIdleConnections()\n\n{input}\tvalue, err := client.{method}(context.Background(){argument})\n\tif err != nil {{\n\t\tlog.Fatal(err)\n\t}}\n\tanswer, err := json.MarshalIndent(value, \"\", \"  \")\n\tif err != nil {{\n\t\tlog.Fatal(err)\n\t}}\n\tfmt.Println(string(answer))\n}}\n",
-        q(&package.module_path)
+        let mut code = format!(
+            "package main\n\nimport (\n{imports}\n\tsdk {}\n)\n\nfunc main() {{\n\tclient, err := {client}\n\tif err != nil {{\n\t\tlog.Fatal(err)\n\t}}\n\tdefer client.CloseIdleConnections()\n\n{input}{body}}}\n",
+            q(&package.module_path)
+        );
+        if must {
+            code.push_str("\nfunc must[T any](value T, err error) T {\n\tif err != nil {\n\t\tlog.Fatal(err)\n\t}\n\treturn value\n}\n");
+        }
+        if pointer {
+            code.push_str("\nfunc pointer[T any](value T) *T { return &value }\n");
+        }
+        code
+    };
+    let call = format!("value, err := client.{method}(context.Background(){argument})");
+    let failure = format!(
+        "{call}\nvar declared sdk.APIError\nvar failure *sdk.SDKError\nswitch {{\ncase errors.As(err, &declared):\n\tlog.Fatalf(\"HTTP %d\", declared.StatusCode())\ncase errors.As(err, &failure):\n\tlog.Fatalf(\"%s: %v\", failure.Kind, err)\ncase err != nil:\n\tlog.Fatal(err)\n}}\nfmt.Printf(\"%+v\\n\", value)\n"
     );
-    if must {
-        code.push_str("\nfunc must[T any](value T, err error) T {\n\tif err != nil {\n\t\tlog.Fatal(err)\n\t}\n\treturn value\n}\n");
-    }
-    if pointer {
-        code.push_str("\nfunc pointer[T any](value T) *T { return &value }\n");
-    }
-    Some((&op.wire, code))
+    let indented = failure
+        .lines()
+        .map(|line| format!("\t{line}\n"))
+        .collect::<String>();
+    Some(crate::first_request::Example {
+        operation: &op.wire,
+        program: program(&format!(
+            "\t{call}\n\tif err != nil {{\n\t\tlog.Fatal(err)\n\t}}\n\tanswer, err := json.MarshalIndent(value, \"\", \"  \")\n\tif err != nil {{\n\t\tlog.Fatal(err)\n\t}}\n\tfmt.Println(string(answer))\n"
+        )),
+        failure,
+        failure_program: program(&indented),
+    })
 }

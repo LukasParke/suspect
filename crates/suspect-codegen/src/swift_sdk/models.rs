@@ -196,6 +196,7 @@ const RESERVED: &[&str] = &[
     "URLSessionTransport",
     "APIResponse",
     "SDKError",
+    "APIError",
     "TransportError",
     "JsonValue",
     "ExactValue",

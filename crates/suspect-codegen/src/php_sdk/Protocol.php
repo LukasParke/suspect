@@ -173,7 +173,7 @@ final class Protocol
         }
         foreach ($variables as $key=>$_) { if (!isset($declared[$key])) { throw new SdkError('configuration','unknown server variable'); } }
         if (strpbrk($url,'?#')!==false) { throw new SdkError('configuration','server URL cannot contain query or fragment'); }
-        // ADR 0035: only a relative reference is resolved (RFC 3986 section 5.2,
+        // Only a relative reference is resolved (RFC 3986 section 5.2,
         // literal dot segments only); an absolute server is checked as written.
         $relative=!preg_match('~\Ahttps?://~i',$url);
         if ($relative) {

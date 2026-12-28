@@ -279,8 +279,8 @@ pub(super) fn operations(plan: &SdkPlan) -> String {
             );
             let _ = writeln!(
                 out,
-                "public enum {name}: {}Sendable {{",
-                if error { "Error, " } else { "" }
+                "public enum {name}: {} {{",
+                if error { "APIError" } else { "Sendable" }
             );
             let responses = op
                 .responses
@@ -289,6 +289,21 @@ pub(super) fn operations(plan: &SdkPlan) -> String {
                 .collect::<Vec<_>>();
             for r in &responses {
                 let _ = writeln!(out, "    case {}({})", r.case_name, r.response_type);
+            }
+            if error {
+                let status = responses
+                    .iter()
+                    .map(|r| format!(" case .{}(let value): value.status", r.case_name))
+                    .collect::<String>();
+                let label = q(&format!(
+                    "{} {}: the server answered with HTTP ",
+                    op.wire.method().as_str(),
+                    op.wire.path()
+                ));
+                let _ = writeln!(
+                    out,
+                    "    public var status: Int {{ switch self {{{status} }} }}\n    public var description: String {{ {label} + String(status) }}"
+                );
             }
             if !error && responses.len() == 1 {
                 let r = responses[0];

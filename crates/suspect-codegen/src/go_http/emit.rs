@@ -195,6 +195,7 @@ pub(super) fn package(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile> 
         crate::http_examples::manifest(&plan.examples),
     );
     files.insert("go/README.md".into(), readme(plan, package));
+    files.insert("go/API.md".into(), index(plan, package));
     for file in super::docs::artifacts(plan, package) {
         files.insert(file.path, file.content);
     }
@@ -341,7 +342,7 @@ fn operation(plan: &HttpPlan, op: &PlannedOperation, index: usize) -> String {
         ));
     }
     code.push_str(&structure(input, &op.input_constructor, &members));
-    code.push_str(&format!("// {result} is a closed union selected by actual response status and media.\n// Close releases streaming data; buffered data needs no cleanup.\ntype {result} interface{{is{result}();Close()error}}\n// {api_error} is the closed declared API-error union. Use errors.As for its concrete types.\ntype {api_error} interface{{error;io.Closer;is{api_error}()}}\n"));
+    code.push_str(&format!("// {result} is a closed union selected by actual response status and media.\n// Close releases streaming data; buffered data needs no cleanup.\ntype {result} interface{{is{result}();Close()error}}\n// {api_error} is the closed declared API-error union. Use errors.As for its concrete types.\ntype {api_error} interface{{APIError;is{api_error}()}}\n"));
     let mut header_types = BTreeSet::new();
     for r in &op.responses {
         let name = &r.type_name;
@@ -365,7 +366,7 @@ fn operation(plan: &HttpPlan, op: &PlannedOperation, index: usize) -> String {
             code.push_str(&format!("func({name})is{result}(){{}}\n"));
         }
         if r.can_fail() {
-            code.push_str(&format!("func(*{name})is{api_error}(){{}}\nfunc(e *{name})Error()string{{return fmt.Sprintf({},e.Status)}}\nfunc(e *{name})Format(s fmt.State,verb rune){{_,_=io.WriteString(s,e.Error())}}\n",q(&format!("{} returned HTTP %d",op.operation_id))));
+            code.push_str(&format!("func(*{name})is{api_error}(){{}}\nfunc(e *{name})Error()string{{return fmt.Sprintf(\"%s: the server answered with HTTP %d\",{},e.Status)}}\nfunc(e *{name})StatusCode()int{{return e.Status}}\nfunc(e *{name})Format(s fmt.State,verb rune){{_,_=io.WriteString(s,e.Error())}}\n",q(&format!("{} {}",op.wire.method().as_str(),op.wire.path()))));
         }
     }
     code.push_str(&format!(
@@ -514,56 +515,69 @@ pub(super) fn binding(plan: &HttpPlan, op: &PlannedOperation) -> Value {
         "responses":op.responses.iter().map(|r|json!({"type":r.type_name,"nativeType":r.type_name,"status":status(r),"selector":r.wire.status(),"model":r.schema().map(|s|&plan.symbols[s]),"dataType":r.native_type,"headersType":r.headers_type,"schema":r.schema().map(location),"source":location(r.wire.source().use_site().source()),"mediaType":r.media.as_ref().map(|m|m.wire.media_type().declared()),"forbiddenBody":r.forbidden_body})).collect::<Vec<_>>(),"protocol":op.wire})
 }
 fn readme(plan: &HttpPlan, package: &PackageConfig) -> String {
-    let mut text = crate::first_request::Opening {
+    let factory = plan.credential_env_factory().unwrap_or("NewClient");
+    let declared = plan
+        .operations
+        .iter()
+        .flat_map(|op| &op.responses)
+        .find(|response| response.can_fail())
+        .map_or_else(String::new, |response| {
+            format!(", such as `*sdk.{}`", response.type_name)
+        });
+    crate::first_request::Readme {
         package: &package.module_path,
         language: "Go",
         requires: "Go 1.23 or newer",
         install: format!("```sh\ngo get {}\n```", package.module_path),
         fence: "go",
         example: super::native_examples::quickstart(plan, package),
-        file: Some("examples/quickstart/main.go"),
+        files: [Some("examples/quickstart/main.go"), Some("examples/errors/main.go")],
+        client: "Import the package as `sdk`. Use one client for many calls. The package has no dependencies.".into(),
         parameters: format!(
             "client, err := sdk.NewClient(credentials, sdk.ClientOptions{{\n\tParameters: {},\n}})",
             super::client_parameters::literal(&client_parameters::shown(&plan.protocol))
         ),
-    }
-    .render(&plan.protocol, plan.credential_env());
-    text.push_str("\
-Import the package as `sdk`. Use one client for many calls.
-
-## How calls behave
-
+        from_environment: &format!("`sdk.{factory}`"),
+        credentials: "To pass credentials yourself, give `sdk.Credentials{}` to `sdk.NewClient`; it has a method for each kind, such as `WithBearer(name, token)` and `WithAPIKey(name, key)`.".into(),
+        errors: ["an `sdk.APIError`", "an `*sdk.SDKError`"],
+        behaviour: format!("\
 - Every call takes a `context.Context`, which cancels it or gives it a deadline.
 - A method that ends in `Data` returns the answer itself. The method without it also returns the status, headers and links.
-- A declared error response is an error type of its own; get it with `errors.As`. Everything else that can go wrong is an `*sdk.SDKError`.
-- The client doesn't follow redirects or use a proxy from the environment. Pass your own `http.Client` to change that.
-- Errors print without response bodies, credentials or causes. Their fields and `Unwrap` have the details.
-- Requests, responses and stream items have size limits. Client options can lower them.
-
-## Timeouts and retries
-
-A call without a deadline in its context may take 30 seconds, with its retries and the whole body. A stream has that time to start. `ClientOptions.Timeout` replaces this.
-
-");
-    text.push_str(
-        &plan
-            .retries
-            .guide("ClientOptions.MaxRetries")
-            .replace("0 turns it off", "a negative value turns it off"),
-    );
-    text.push_str("
-
-## Servers, credentials, bodies and streams
-
+- Each declared error response has a type of its own{declared}, with the decoded body in `Data`.
 - `ServerIndex` and `ServerVariables` select a server from the API description. `ServerURL` replaces it.
 - When an operation accepts several kinds of credentials, the client uses the first one you supplied completely. `SecurityAlternative` selects one.
 - Binary data is `[]byte`. Forms and multipart bodies have typed fields; `Part[T]` adds a file name, content type and headers.
-- An event stream is a `Stream[T]`: `defer stream.Close(); for stream.Next() { item := stream.Value(); _ = item }; err := stream.Err()`.
-
-## Reference
-
-[docs/operations.rst](docs/operations.rst) lists every operation. `go doc -all .` prints the whole API. `http-manifest.json` and `docs/source-bindings.json` say where in the API description each part comes from.
-");
-    text.push_str(&super::credential_env::readme(plan));
-    text
+- An event stream is a `Stream[T]`: `defer stream.Close(); for stream.Next() {{ item := stream.Value(); _ = item }}; err := stream.Err()`.
+- The client doesn't follow redirects or use a proxy from the environment. Pass your own `http.Client` to change that.
+- Requests, responses and stream items have size limits. Client options can lower them."),
+        timeout: "A call without a deadline in its context may take 30 seconds, with its retries and the whole body. A stream has that time to start. `ClientOptions.Timeout` replaces this.".into(),
+        retries: plan
+            .retries
+            .guide("ClientOptions.MaxRetries")
+            .replace("0 turns it off", "a negative value turns it off"),
+        reference: "\
+- `go doc -all .` prints the whole package, and pkg.go.dev shows it
+- [docs/operations.rst](docs/operations.rst) has a page for every group of operations
+- `http-manifest.json` and `docs/source-bindings.json` say where in the API description each part comes from"
+            .into(),
+    }
+    .render(&plan.protocol, plan.credential_env())
+}
+fn index(plan: &HttpPlan, package: &PackageConfig) -> String {
+    use crate::first_request::Call;
+    crate::first_request::index(
+        &package.module_path,
+        plan.operations.iter().map(|op| {
+            let parameters = op.parameters.iter().filter(|p| p.wire.required());
+            let body = op.body().filter(|body| body.wire.required());
+            let call = Call {
+                name: op.method_name.clone(),
+                required: parameters
+                    .map(|p| p.field_name.clone())
+                    .chain(body.map(|body| body.field_name.clone()))
+                    .collect(),
+            };
+            (&op.wire, call)
+        }),
+    )
 }

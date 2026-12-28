@@ -217,7 +217,7 @@ pub(super) fn prepare(
                         match node {
                             Some(node) => Payload::Json {
                                 codec: node.name.clone(),
-                                decode: node.codecs.decode.clone(),
+                                decode: node.codecs.call(&node.codecs.decode),
                             },
                             None => {
                                 refuse(
@@ -299,7 +299,7 @@ pub(super) fn prepare(
                         match node {
                             Some(node) => Some(ConstructedBody::Json {
                                 codec: node.name.clone(),
-                                encode: node.codecs.encode.clone(),
+                                encode: node.codecs.call(&node.codecs.encode),
                             }),
                             None => {
                                 refuse(
@@ -401,7 +401,7 @@ fn decode_body(receipt: &Receipt) -> String {
             "        try { return JsonValue::parse($body, new JsonLimits()); }\n        catch (\\Throwable $error) { throw new IncomingRequestException('the received payload is not valid JSON', 0, $error); }\n",
         ),
         Payload::Json { decode, .. } => code.push_str(&format!(
-            "        try {{ return Codecs::{decode}($body); }}\n        catch (\\Throwable $error) {{ throw new IncomingRequestException('the received payload does not satisfy its declared schema ({source})', 0, $error); }}\n",
+            "        try {{ return {decode}($body); }}\n        catch (\\Throwable $error) {{ throw new IncomingRequestException('the received payload does not satisfy its declared schema ({source})', 0, $error); }}\n",
             decode = decode,
             source = super::emit::php(&receipt.source),
         )),
@@ -540,7 +540,7 @@ fn constructor(receipt: &Receipt, response: &ConstructedResponse) -> String {
     if has_body {
         match &response.body {
             Some(ConstructedBody::Json { encode, .. }) => code.push_str(&format!(
-                "        $reply = Codecs::{encode}($result);\n",
+                "        $reply = {encode}($result);\n",
                 encode = encode,
             )),
             Some(ConstructedBody::SchemaFreeJson) => code.push_str(

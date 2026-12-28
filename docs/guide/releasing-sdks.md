@@ -82,35 +82,16 @@ Multi-registry publishing reads the `release` section of `suspect.project.json`
   "entry": "openapi.yaml",
   "release": {
     "version": "1.2.0",
-    "tag": "v1.2.0",
     "targets": [
-      {
-        "backend": "typescript",
-        "directory": "sdk/typescript",
-        "package": "@example/petstore",
-        "registry": "npm",
-        "publish": "npm publish --access public"
-      },
-      {
-        "backend": "python",
-        "directory": "sdk/python",
-        "package": "example-petstore",
-        "registry": "pypi",
-        "publish": "uv publish"
-      },
-      {
-        "backend": "go",
-        "directory": "sdk/go",
-        "package": "github.com/example/petstore-go",
-        "registry": "go-proxy",
-        "publish": "git tag sdk/go/v1.2.0 && git push origin sdk/go/v1.2.0"
-      },
+      {"backend": "typescript", "directory": "sdk/typescript", "package": "@example/petstore"},
+      {"backend": "python", "directory": "sdk/python", "package": "example-petstore"},
+      {"backend": "go", "directory": "sdk/go", "package": "github.com/example/petstore/sdk/go"},
       {
         "backend": "terraform",
         "directory": "sdk/terraform",
-        "package": "registry.terraform.io/example/petstore",
-        "registry": "terraform-registry",
+        "package": "example/petstore",
         "publish": "goreleaser release --clean",
+        "secrets": ["GPG_PRIVATE_KEY"],
         "depends_on": ["go"]
       }
     ]
@@ -122,14 +103,32 @@ Multi-registry publishing reads the `release` section of `suspect.project.json`
 
 | Field | Required | Purpose |
 |---|---|---|
-| `backend` | yes | Backend id (`typescript`, `python`, `go`, `rust`, `swift`, `java`, `kotlin`, `csharp`, `ruby`, `php`, `dart`, `cpp`, `terraform`) |
+| `backend` | yes | Backend id (`typescript`, `python`, `go`, `rust`, `swift`, `java`, `kotlin`, `csharp`, `ruby`, `php`, `dart`, `cpp`, `terraform`). `typescript-http` means the same as `typescript` |
 | `directory` | yes | Generated package directory, relative to the manifest |
 | `package` | yes | Native package identity |
-| `registry` | yes | Registry identifier (`npm`, `pypi`, `crates.io`, `maven-central`, etc.) |
-| `publish` | yes | Exact shell command run inside `directory` |
+| `registry` | no | Where the package goes. Unset: the usual registry of the backend, from the table below |
+| `publish` | for registries that aren't in the table | Shell command that builds and publishes the package. It runs in `directory` with the version in `VERSION` |
+| `secrets` | no | GitHub secrets that the [workflow](#4-generate-a-ci-release-workflow-suspect-release-workflow) passes to `publish` as environment variables |
 | `version` | no | Override when a target intentionally ships a different version |
 | `version_skew_reason` | when `version` differs | Required rationale explaining why the target's version differs from `release.version` |
 | `depends_on` | no | List of backend ids that must publish before this target |
+
+### What happens without `publish`
+
+| Registry | Backend | Build | Publish | Sign-in on GitHub |
+|---|---|---|---|---|
+| `npm` | TypeScript | `npm ci`, `npm pack` | `npm publish` | trusted publishing |
+| `pypi` | Python | `uv build` | `uv publish` | trusted publishing |
+| `crates.io` | Rust | `cargo package` | `cargo publish` | trusted publishing |
+| `rubygems` | Ruby | `gem build` | `gem push` | trusted publishing |
+| `nuget` | C# | `dotnet pack` | `dotnet nuget push` | trusted publishing |
+| `pub.dev` | Dart | `dart analyze`, a dry run | `dart pub publish` | trusted publishing |
+| `maven-central` | Java, Kotlin | `mvn package` | `mvn deploy -Prelease` | a token and a signing key |
+| `go-proxy` | Go | `go vet` | a tag with the directory in front, such as `sdk/go/v1.2.0` | nothing |
+| `packagist`, `swift-package-manager` | PHP, Swift | nothing | the release tag. Both read a package only from the root of a repository | nothing |
+
+The files to upload go to `release-files` in the package directory. Add that
+to `.gitignore`.
 
 ## 3. Preflight and publish: `suspect release publish`
 
@@ -150,17 +149,20 @@ $ suspect release publish --execute --resume --state .release-state.json
 
 ### What preflight verifies before running any command
 
-1. **Cross-backend version consistency**: every target matches `release.version`
+1. **The tag**, when you pass it with `--tag`: it must be `release.tag`, or
+   `v` plus `release.version`.
+2. **Cross-backend version consistency**: every target matches `release.version`
    unless it declares both `version` and `version_skew_reason`.
-2. **Real package descriptor check**: `suspect` reads the actual generated
+3. **Real package descriptor check**: `suspect` reads the actual generated
    descriptor on disk (`package.json`, `pyproject.toml`, `Cargo.toml`,
    `pom.xml`, `composer.json`, `pubspec.yaml`, `*.gemspec`, `*.csproj`,
    `CMakeLists.txt`) to confirm the generated artifact matches the declared
-   version before anything uploads. Tag-versioned ecosystems (Go modules, Swift
-   packages) are verified as tag-versioned and noted in the report.
-3. **Dependency ordering**: targets are ordered respecting `depends_on` and
-   grouped by registry.
-4. **Resumable state**: with `--execute`, each completed target is written to
+   version before anything uploads. Go modules, Swift and Composer packages and
+   Terraform providers take their version from a tag, which the report notes.
+4. **Dependency ordering**: a target publishes after everything in its
+   `depends_on`, and otherwise next to others of the same registry. A cycle or
+   an unknown backend blocks the release.
+5. **Resumable state**: with `--execute`, each completed target is written to
    `--state` (default `.release-state.json`) so `--resume` skips targets that
    already landed.
 
@@ -170,12 +172,44 @@ manifest/usage errors.
 
 ## 4. Generate a CI release workflow: `suspect release workflow`
 
-Render the same `release` section into a tag-triggered GitHub Actions workflow:
+Render the same `release` section into a GitHub Actions workflow:
 
 ```console
-$ suspect release workflow -o .github/workflows/release-sdks.yml
+$ suspect release workflow -o .github/workflows/release.yml
 ```
 
-Because the workflow is generated directly from `suspect.project.json`, adding
-or reordering a target in one manifest keeps local dry-runs and CI publishing
-identical.
+Push the release tag, and the workflow
+
+1. checks the tag, the `release` section and the generated packages against each
+   other,
+2. builds each package in a job that can only read the repository,
+3. publishes each package, in the order of `depends_on`, and
+4. creates the GitHub release with generated notes.
+
+If one registry fails, "Re-run failed jobs" publishes only what is missing.
+
+The workflow stays the same from one version to the next. Render it again after
+you add, remove or reorder targets.
+
+### Before the first release
+
+The top of the file lists what to set up once at each registry. With trusted
+publishing the registry accepts this workflow and the environment `release`
+instead of a token, so there is no token to store, rotate or leak. Add yourself
+as a reviewer to the environment to approve each release.
+
+npm, crates.io and pub.dev need the package to exist first. Publish that first
+version from your machine with `suspect release publish --execute`.
+
+### What limits the damage
+
+- No job has a right that it doesn't need, and all actions are pinned to a
+  commit.
+- For npm, PyPI, RubyGems and NuGet, the job that may publish gets only the
+  built files. It doesn't check out the repository or run code of the package or
+  its dependencies.
+- Only the jobs in the environment `release` can read its secrets, and each gets
+  only its own.
+- No job uses a shared cache.
+
+A target with its own `publish` command has one job that builds and publishes.

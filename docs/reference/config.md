@@ -213,7 +213,7 @@ Each entry of the manifest's `codegen` list.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `version` | string |  | The release version every target must carry. |
-| `tag` | string |  | The tag that triggers the release workflow; `v` plus the version when unset. |
+| `tag` | string |  | The tag that starts the release workflow; `v` plus the version when unset. |
 | `targets` | list of strings |  | SDK publish targets, in manifest order. |
 
 ### `release.targets` entries
@@ -223,8 +223,9 @@ Each entry of the manifest's `codegen` list.
 | `backend` | string |  | Backend id (`typescript`, `python`, ...). |
 | `directory` | path |  | Generated package directory, relative to the manifest. |
 | `package` | string |  | Native package identity. |
-| `registry` | string |  | Registry id (`npm`, `pypi`, `maven-central`, ...). |
-| `publish` | string |  | Exact publish command, run in `directory`. |
+| `registry` | string |  | Registry id (`npm`, `pypi`, `maven-central`, ...). Unset: the usual one of the backend. |
+| `publish` | string |  | The command that builds and publishes the package, run in `directory` with `VERSION` set. Unset: what the registry needs. |
+| `secrets` | list of strings |  | GitHub secrets that the release workflow passes to `publish` as environment variables. |
 | `version` | string |  | This target's version, when it differs from the release version. |
 | `version_skew_reason` | string |  | Why this target's version differs from the release version. |
 | `depends_on` | list of strings |  | Backends that must publish first. |

@@ -639,7 +639,7 @@ pub(super) fn call(plan: &SdkPlan, op: &PlannedOperation) -> Option<String> {
 pub(super) fn first_request<'a>(
     plan: &'a SdkPlan,
     module: &str,
-) -> Option<(&'a crate::http_protocol::OperationPlan, String)> {
+) -> Option<crate::first_request::Example<'a>> {
     use crate::first_request::{CredentialKind, SERVER, credentials, needs_server, ranked};
     let (op, call) = ranked(&plan.protocol, &plan.operations, |op| {
         op.wire.source().use_site().source()
@@ -734,11 +734,18 @@ pub(super) fn first_request<'a>(
                 format!("String(decoding: try Codecs.{codec}.encode(result.data), as: UTF8.self)")
             },
         );
-    Some((
-        &op.wire,
-        format!(
-            "import Foundation\nimport {module}\n\n{read}let client = {client}\nlet result = {}\nprint({answer})\n",
-            call.trim().trim_start_matches("return ")
-        ),
-    ))
+    let call = call.trim().trim_start_matches("return ");
+    let program = |body: &str| {
+        format!("import Foundation\nimport {module}\n\n{read}let client = {client}\n{body}")
+    };
+    let failure = format!(
+        "do {{\n    let result = {}\n    print({answer})\n}} catch let error as any APIError {{\n    print(\"HTTP \\(error.status)\")\n}} catch let error as SDKError {{\n    print(\"\\(error.kind): \\(error)\")\n}}\n",
+        call.replace('\n', "\n    ")
+    );
+    Some(crate::first_request::Example {
+        operation: &op.wire,
+        program: program(&format!("let result = {call}\nprint({answer})\n")),
+        failure_program: program(&failure),
+        failure,
+    })
 }

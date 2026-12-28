@@ -144,8 +144,9 @@ pub(super) fn package(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic
     if let Some(example) = native_example {
         add("examples/client.cpp".into(), example.source);
     }
-    if let Some((_, program)) = native_example::first_request(plan) {
-        add("examples/quickstart.cpp".into(), program);
+    if let Some(example) = native_example::first_request(plan) {
+        add("examples/quickstart.cpp".into(), example.program);
+        add("examples/errors.cpp".into(), example.failure_program);
     }
     use sha2::{Digest, Sha256};
     let mut digest = Sha256::new();
@@ -889,6 +890,10 @@ fn documentation(
         path: "README.md".into(),
         content: readme(plan, example),
     }];
+    files.push(DocFile {
+        path: crate::first_request::INDEX.into(),
+        content: index(plan),
+    });
     files.extend(operation_pages(plan));
     files.extend(model_pages(plan));
     files.push(DocFile {
@@ -1184,7 +1189,7 @@ fn readme(plan: &SdkPlan, example: Option<&native_example::NativeExample>) -> St
     } else {
         "[example findings](docs/coverage.json)"
     };
-    let mut out = crate::first_request::Opening {
+    crate::first_request::Readme {
         package: name,
         language: "C++",
         requires: "a C++20 compiler, CMake 3.24 or newer and libcurl 7.85 or newer",
@@ -1194,7 +1199,8 @@ fn readme(plan: &SdkPlan, example: Option<&native_example::NativeExample>) -> St
         ),
         fence: "cpp",
         example: native_example::first_request(plan),
-        file: Some("examples/quickstart.cpp"),
+        files: [Some("examples/quickstart.cpp"), Some("examples/errors.cpp")],
+        client: "`-DSUSPECT_SDK_WITH_CURL=OFF` builds the package without libcurl, for a transport of your own.".into(),
         parameters: format!(
             "ClientOptions options;\n{}",
             client_parameters::assignments(
@@ -1202,13 +1208,46 @@ fn readme(plan: &SdkPlan, example: Option<&native_example::NativeExample>) -> St
                 &crate::http_protocol::client_parameters::shown(&plan.protocol)
             )
         ),
+        from_environment: "`Client::from_env()`",
+        credentials: "To pass credentials yourself, give `Credentials` to `Client::with_curl`; it has a member for each one that the API declares.".into(),
+        errors: [
+            "the type of that response, such as `…Status404`, in `result.error()`",
+            "an `SdkError` in `result.error()`",
+        ],
+        behaviour: "\
+- A call returns a `Result` and throws nothing: check it, then read `value()` or `error()`. Both are a `std::variant` of what the operation declares.
+- An optional input is a `std::optional`; one that is empty isn't sent.
+- `CallOptions::stop` takes a `std::stop_token` that cancels the call.
+- An event stream has `next()`, or use it in a range-based `for`.
+- `ClientOptions::server_url` replaces the server from the API description.
+- Requests, responses and stream items have size limits. Client options can lower them."
+            .into(),
+        timeout: "A call may take 30 seconds, with its retries and the whole body or stream. `ClientOptions::timeout` replaces this.".into(),
+        retries: plan.retries.guide("max_retries"),
+        reference: format!("\
+- [API reference](docs/reference.md): every operation and model
+- [Guide](docs/guide.md): building, transports, values, streams and limits
+- {examples_link}
+- `cmake --build build --target sdk_docs` builds HTML documentation in `build/docs/html`, and `ctest --test-dir build` runs the examples offline"),
     }
-    .render(&plan.protocol, plan.credential_env());
-    out.push_str("`-DSUSPECT_SDK_WITH_CURL=OFF` builds the package without libcurl, for a transport of your own. `ctest --test-dir build` runs the packaged examples offline.\n");
-    out.push_str("\n## Documentation\n\n- [API reference](docs/reference.md) — index over every operation and model type\n- [Operations](docs/operations.md) — grouped into one page per API tag\n- [Models](docs/models.md) — every native type and its codec\n- [SDK guide](docs/guide.md) — building against and consuming the package\n");
-    if plan.credential_env().is_some() {
-        out.push_str("- [Environment credentials](docs/credentials.md) — optional v1 policy\n");
-    }
-    write!(out,"- [Symbol/example coverage](docs/coverage.json)\n- {examples_link}\n\nNative HTML documentation is in `build/docs/html` after building `sdk_docs`.\n\nGenerated ceilings: URL/body {} bytes each, response {} bytes, raw capture {}\nbytes, and cumulative response headers {} bytes. This package selects {}\noperations; the reference lists every operation and reachable schema.\n",plan.config.max_request_bytes,plan.config.max_response_bytes,plan.config.max_capture_bytes,plan.config.max_header_bytes,plan.operations.len()).unwrap();
-    out
+    .render(&plan.protocol, plan.credential_env())
+}
+
+fn index(plan: &SdkPlan) -> String {
+    use crate::first_request::Call;
+    crate::first_request::index(
+        &plan.config.name,
+        plan.operations.iter().map(|op| {
+            let parameters = op.parameters.iter().filter(|p| p.required);
+            let body = op.body.iter().filter(|body| body.required);
+            let call = Call {
+                name: op.method_name.clone(),
+                required: parameters
+                    .map(|p| p.field_name.clone())
+                    .chain(body.map(|_| "body".to_owned()))
+                    .collect(),
+            };
+            (&op.wire, call)
+        }),
+    )
 }

@@ -262,8 +262,7 @@ without using compiler indices as interface identity.
 V2 selections use the shared `examples::plan_protocol_examples_v2` helper, with
 bounded discovery/synthesis, original Example Object/dataValue provenance and
 located invalid-example findings. Values are lowered through actual native
-constructors and codecs. The generated README includes the scoped guide inline
-so dartdoc renders it; `doc/SCOPED-VALIDATION.md` is also shipped in the package.
+constructors and codecs. The generated `GUIDE.md` includes the scoped guide; `doc/SCOPED-VALIDATION.md` is also shipped in the package.
 
 The executable rules are documented in
 [schema applicators](../../design/schema-applicators.md), and native adoption
@@ -347,7 +346,7 @@ logical `$id`/`$self`/anchor identities remain separate metadata.
 
 V3 examples use the shared `plan_protocol_examples_v3`, retaining bounded generation,
 original examples and validation against the complete source schema. The emitted
-README renders the resource guide inline; `doc/RESOURCE-VALIDATION.md` and the
+`GUIDE.md` includes the resource guide; `doc/RESOURCE-VALIDATION.md` and the
 full checked program are also included in the installed package.
 
 Native v3 tests on **3.9.4 and 3.13.3**:

@@ -9,9 +9,9 @@ $text = file_get_contents($package . '/docs/coverage.json');
 if ($text === false) { throw new RuntimeException('missing native coverage'); }
 $coverage = JsonValue::parse($text)->asObject();
 $namespace = $coverage['namespace']->asString();
-$codecs = new ReflectionClass($namespace . '\\Codecs');
 foreach ($coverage['models']->asArray() as $entry) {
     $model = $entry->asObject(); $name = $model['name']->asString();
+    $codecs = new ReflectionClass($namespace . '\\' . $model['codecClass']->asString());
     foreach ($model['codecs']->asObject() as $codec) {
         check($codecs->hasMethod($codec->asString()), 'documented codec not actually exported');
         check($codecs->getMethod($codec->asString())->isPublic(), 'codec not public');

@@ -10,7 +10,7 @@ const CONSUMER: &str = r#"<?php
 declare(strict_types=1);
 namespace RetrySdk;
 
-foreach (glob(__DIR__ . '/php/src/*.php') as $file) { require_once $file; }
+require __DIR__ . '/php/autoload.php';
 
 function client(mixed ...$options): Client
 {
@@ -65,6 +65,7 @@ fn native_calls_time_out_and_repeat_only_what_is_safe() {
         root,
     )
     .unwrap();
+    crate::php_autoload::write(&root.join("php"));
     std::fs::write(root.join("consumer.php"), CONSUMER).unwrap();
     let server = Server::start();
     let run = |scenario: &str| {

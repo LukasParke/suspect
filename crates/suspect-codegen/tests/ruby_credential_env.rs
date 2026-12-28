@@ -107,7 +107,7 @@ fn assert_no_policy_artifacts(files: &BTreeMap<String, String>) {
             .any(|name| name.contains("credential_env") || name.contains("credential-env"))
     );
     assert!(!files["ruby/lib/openrouter.rb"].contains("credential_env"));
-    assert!(!files["ruby/README.md"].contains("Runtime environment credentials"));
+    assert!(!files["ruby/README.md"].contains("reads these variables once"));
 }
 
 fn assert_current_policy_delta(
@@ -141,7 +141,7 @@ fn assert_current_policy_delta(
         configured["ruby/lib/openrouter.rb"]
             .contains("require_relative \"openrouter/credential_env\"")
     );
-    assert!(configured["ruby/README.md"].contains("Runtime environment credentials"));
+    assert!(configured["ruby/README.md"].contains("reads these variables once"));
 }
 
 fn artifact_hashes(files: &BTreeMap<String, String>) -> BTreeMap<String, String> {
@@ -633,7 +633,7 @@ fn native_package(plan: &SdkPlan, prefix: &str) -> PathBuf {
     checked(
         ruby()
             .arg(ruby_home().join("bin/gem"))
-            .args(["install", "--local", "--no-document"])
+            .args(["install", "--local", "--no-user-install", "--no-document"])
             .arg(directory.join("ruby/openrouter-0.1.0.gem"))
             .env("GEM_HOME", directory.join("installed"))
             .env("GEM_PATH", default_gems()),

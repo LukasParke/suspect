@@ -54,7 +54,13 @@ fn native_calls_carry_the_client_parameters() {
     let dart = toolchain::require("dart");
     checked(Command::new(&dart).args(["pub", "get", "--offline"]), &root);
     checked(
-        Command::new(&dart).args(["analyze", "--fatal-infos", "lib", "example/quickstart.dart"]),
+        Command::new(&dart).args([
+            "analyze",
+            "--fatal-infos",
+            "lib",
+            "example/quickstart.dart",
+            "example/errors.dart",
+        ]),
         &root,
     );
     let server = Server::start();

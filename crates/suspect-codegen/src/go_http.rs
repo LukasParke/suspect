@@ -650,6 +650,7 @@ const RUNTIME_NAMES: &[&str] = &[
     "Codecs",
     "HTTPSource",
     "SDKError",
+    "APIError",
     "Doer",
     "Credentials",
     "ClientOptions",

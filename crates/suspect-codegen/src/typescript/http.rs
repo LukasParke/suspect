@@ -85,12 +85,6 @@ pub(crate) mod protocol_emit;
 mod stream_emit;
 pub use native_examples::FirstRequest;
 
-pub(super) fn credential_env_documentation(
-    policy: &crate::credential_env::CredentialEnvPlan,
-) -> String {
-    protocol_emit::credential_env_docs(policy)
-}
-
 /// Explicit native capability profile. Compatibility departures are separate.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum HttpProfile {
@@ -280,6 +274,7 @@ pub struct HttpPlan {
     /// Compiled incoming webhook/callback receipts over the whole contract.
     incoming: protocol::IncomingPlan,
     first_request: Option<FirstRequest>,
+    pub(super) retries: protocol::RetryPlan,
 }
 
 impl std::fmt::Debug for HttpPlan {
@@ -856,6 +851,7 @@ pub fn plan_http(
     let mut public = [
         "createClient",
         "isSdkError",
+        "isApiError",
         "operationMetadata",
         "Credentials",
         "ClientCredentials",
@@ -1269,6 +1265,7 @@ pub fn plan_http(
         stream_semantics,
         incoming,
         first_request,
+        retries,
     })
 }
 

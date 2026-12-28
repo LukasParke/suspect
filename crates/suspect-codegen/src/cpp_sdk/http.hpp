@@ -61,6 +61,25 @@ struct SdkError {
     std::exception_ptr cause;
 };
 
+/** The HTTP status that a failed call ended with. Empty when no response arrived. */
+template<class... Errors>
+[[nodiscard]] std::optional<int> http_status(const std::variant<Errors...>& error) {
+    return std::visit([](const auto& failure) -> std::optional<int> {
+        if constexpr (std::is_same_v<std::decay_t<decltype(failure)>, SdkError>) {
+            if (!failure.response) return std::nullopt;
+            return failure.response->status;
+        } else return failure.response.status;
+    }, error);
+}
+/** What failed, in one line. It never holds a value that was sent or received. */
+template<class... Errors>
+[[nodiscard]] std::string describe(const std::variant<Errors...>& error) {
+    return std::visit([](const auto& failure) -> std::string {
+        if constexpr (std::is_same_v<std::decay_t<decltype(failure)>, SdkError>) return failure.message;
+        else return "the server answered with HTTP " + std::to_string(failure.response.status);
+    }, error);
+}
+
 /** Pull ownership of a live response. Each chunk is bounded by the requested
  * receive window. Destruction or close() releases I/O without draining it. */
 class ResponseBody {
@@ -130,7 +149,7 @@ using CredentialProvider = std::function<Result<Authorization, TransportError>(c
 
 struct ClientOptions {
     /** Explicit override: HTTPS, or plain HTTP to a loopback host unless
-     * allow_insecure_http is set (ADR 0035). Declared servers keep their scheme. */
+     * allow_insecure_http is set. Declared servers keep their scheme. */
     Presence<std::string> server_url;
     /** Opt in to a plain-HTTP server_url on a non-loopback host. */
     bool allow_insecure_http = false;

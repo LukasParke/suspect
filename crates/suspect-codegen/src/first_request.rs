@@ -7,8 +7,8 @@ use std::fmt::Write;
 
 use crate::credential_env::CredentialEnvPlan;
 use crate::http_protocol::{
-    CredentialHook, CredentialRequirement, OperationPlan, ProtocolPlan, Representation,
-    ResponsePlan, ResponseStatus, client_parameters,
+    CredentialHook, CredentialRequirement, OperationPlan, ParameterLocation, ProtocolPlan,
+    Representation, ResponsePlan, ResponseStatus, client_parameters,
 };
 use suspect_ir::contract::SourceId;
 
@@ -274,8 +274,21 @@ pub(crate) fn needs_server(operation: &OperationPlan) -> bool {
         })
 }
 
-/// The top of a README.
-pub(crate) struct Opening<'a> {
+/// The programs of a README: the first request, and the same call with its
+/// failures handled.
+pub(crate) struct Example<'a> {
+    pub(crate) operation: &'a OperationPlan,
+    /// The complete program that makes the first request.
+    pub(crate) program: String,
+    /// The lines that make the call and handle its failures.
+    pub(crate) failure: String,
+    /// The complete program around these lines.
+    pub(crate) failure_program: String,
+}
+
+/// A package's README. Every language has the same sections in the same order,
+/// so whoever knows one package finds everything in the others.
+pub(crate) struct Readme<'a> {
     /// The package's name, as it is installed.
     pub(crate) package: &'a str,
     /// The language, as in "Python".
@@ -286,22 +299,149 @@ pub(crate) struct Opening<'a> {
     pub(crate) install: String,
     /// The Markdown name of the language.
     pub(crate) fence: &'a str,
-    /// The operation in the example, with the complete program that calls it.
-    pub(crate) example: Option<(&'a OperationPlan, String)>,
-    /// The file in the package that holds the same program.
-    pub(crate) file: Option<&'a str>,
+    pub(crate) example: Option<Example<'a>>,
+    /// The files in the package that hold the example's two programs.
+    pub(crate) files: [Option<&'a str>; 2],
+    /// What to know about the client, below the first request.
+    pub(crate) client: String,
     /// How a program sets the client parameters; unused when there are none.
     pub(crate) parameters: String,
+    /// How a client is made that reads its credentials from the environment.
+    pub(crate) from_environment: &'a str,
+    /// How a program passes credentials itself: a sentence.
+    pub(crate) credentials: String,
+    /// The error of a declared error response, and the one of any other failure.
+    pub(crate) errors: [&'a str; 2],
+    /// A Markdown list that says how calls behave.
+    pub(crate) behaviour: String,
+    /// How long a call may take, and what changes that.
+    pub(crate) timeout: String,
+    /// The section's text about repeated calls.
+    pub(crate) retries: String,
+    /// A Markdown list of what else there is to read.
+    pub(crate) reference: String,
 }
 
-impl Opening<'_> {
+impl Readme<'_> {
     pub(crate) fn render(
         &self,
         plan: &ProtocolPlan,
         environment: Option<&CredentialEnvPlan>,
     ) -> String {
-        self.first_request(plan, environment)
-            + &client_parameters::guide(plan, self.fence, &self.parameters)
+        let mut text = self.first_request(plan, environment);
+        if !self.client.is_empty() {
+            write!(text, "{}\n\n", self.client.trim()).unwrap();
+        }
+        text.push_str(&client_parameters::guide(
+            plan,
+            self.fence,
+            &self.parameters,
+        ));
+        self.credentials(&mut text, plan, environment);
+        self.failures(&mut text);
+        write!(
+            text,
+            "## How calls behave\n\n{}\n\n## Timeouts and retries\n\n{}\n\n{}\n\n## Find an operation\n\n[API.md]({INDEX}) lists {} with the method that calls it, one line each, so you can search it by name, path or description.\n\n## Reference\n\n{}\n",
+            self.behaviour.trim(),
+            self.timeout,
+            self.retries.trim(),
+            match plan.operations().len() {
+                1 => "the operation".to_owned(),
+                count => format!("all {count} operations"),
+            },
+            self.reference.trim(),
+        )
+        .unwrap();
+        text
+    }
+
+    fn credentials(
+        &self,
+        text: &mut String,
+        plan: &ProtocolPlan,
+        environment: Option<&CredentialEnvPlan>,
+    ) {
+        let mut schemes = BTreeMap::new();
+        for requirement in plan
+            .operations()
+            .iter()
+            .flat_map(|operation| operation.security().alternatives())
+            .flat_map(|alternative| alternative.requirements())
+        {
+            schemes
+                .entry(requirement.name())
+                .or_insert_with(|| what(requirement.credential()));
+        }
+        if schemes.is_empty() {
+            return;
+        }
+        text.push_str("## Credentials\n\n");
+        let bindings = environment.map_or(&[][..], CredentialEnvPlan::bindings);
+        if bindings.is_empty() {
+            write!(
+                text,
+                "{}\n\n| Name | What it is |\n| --- | --- |\n",
+                self.credentials
+            )
+            .unwrap();
+        } else {
+            write!(
+                text,
+                "{} reads these variables once, when it creates the client:\n\n| Variable | What it is |\n| --- | --- |\n",
+                self.from_environment
+            )
+            .unwrap();
+            for binding in bindings {
+                let kind = schemes.remove(binding.name());
+                writeln!(
+                    text,
+                    "| `{}` | {} |",
+                    binding.variable(),
+                    kind.as_deref().unwrap_or("A credential")
+                )
+                .unwrap();
+            }
+            write!(
+                text,
+                "\n{} The environment isn't read then.\n\n",
+                self.credentials
+            )
+            .unwrap();
+            if !schemes.is_empty() {
+                text.push_str(
+                    "These credentials have no variable:\n\n| Name | What it is |\n| --- | --- |\n",
+                );
+            }
+        }
+        for (name, kind) in &schemes {
+            writeln!(text, "| `{}` | {kind} |", name.replace('|', "\\|")).unwrap();
+        }
+        if !schemes.is_empty() {
+            text.push('\n');
+        }
+        text.push_str("A call that needs a credential you didn't supply fails before it is sent. The client doesn't fetch or refresh tokens.\n\n");
+    }
+
+    fn failures(&self, text: &mut String) {
+        let [declared, other] = self.errors;
+        write!(
+            text,
+            "## When a call fails\n\nThe server answered with an error that the API describes: that is {declared}. It holds the status and the decoded body. Anything else that goes wrong is {other}: the connection failed, the call took too long, the input isn't valid, or the answer doesn't match the API description.\n\n"
+        )
+        .unwrap();
+        if let Some(example) = &self.example {
+            write!(
+                text,
+                "```{}\n{}\n```\n\n",
+                self.fence,
+                example.failure.trim_end()
+            )
+            .unwrap();
+            if let Some(file) = self.files[1] {
+                write!(text, "The complete program is in `{file}`.\n\n").unwrap();
+            }
+        }
+        text.push_str("The message names the operation, the place and the reason. It never holds a value that was sent or received, so it is safe to log.\n\n");
     }
 
     fn first_request(
@@ -324,7 +464,10 @@ impl Opening<'_> {
             self.requires,
             self.install.trim()
         );
-        let Some((operation, code)) = &self.example else {
+        let Some(Example {
+            operation, program, ..
+        }) = &self.example
+        else {
             text.push_str(
                 "The API description has no examples for the inputs its operations need, so \
                  there is no complete call to show here. The reference lists every operation with \
@@ -389,12 +532,104 @@ impl Opening<'_> {
         } else {
             write!(text, "This program {call} and prints the answer:").unwrap();
         }
-        write!(text, "\n\n```{}\n{}\n```\n\n", self.fence, code.trim_end()).unwrap();
-        if let Some(file) = self.file {
+        write!(
+            text,
+            "\n\n```{}\n{}\n```\n\n",
+            self.fence,
+            program.trim_end()
+        )
+        .unwrap();
+        if let Some(file) = self.files[0] {
             write!(text, "The same program is in `{file}`.\n\n").unwrap();
         }
         text
     }
+}
+
+/// What a caller has to have for a credential.
+fn what(credential: &CredentialHook) -> String {
+    match credential {
+        CredentialHook::Bearer { .. } => "A bearer token".to_owned(),
+        CredentialHook::Basic => "A user name and a password".to_owned(),
+        CredentialHook::ApiKey { location, name } => {
+            let place = match location {
+                ParameterLocation::Header => "header",
+                ParameterLocation::Cookie => "cookie",
+                _ => "query parameter",
+            };
+            format!(
+                "The key that is sent as the {place} `{}`",
+                name.value().replace('|', "\\|")
+            )
+        }
+        CredentialHook::OAuth2 { .. } => "An OAuth 2.0 access token".to_owned(),
+        CredentialHook::OpenIdConnect { .. } => "An OpenID Connect access token".to_owned(),
+    }
+}
+
+/// The operation index, next to the README.
+pub(crate) const INDEX: &str = "API.md";
+
+/// Where a package keeps what is too long for its README.
+pub(crate) const GUIDE: &str = "GUIDE.md";
+
+/// The guide of a package, from its sections.
+pub(crate) fn guide(package: &str, sections: &str) -> String {
+    format!(
+        "# {package}: guide\n\nThe details behind the [README](README.md).\n\n{}\n",
+        sections.trim()
+    )
+}
+
+/// How a package calls one operation.
+pub(crate) struct Call {
+    /// The method's name.
+    pub(crate) name: String,
+    /// The native names of the inputs that a call has to pass.
+    pub(crate) required: Vec<String>,
+}
+
+/// Every operation on a line of its own, for a search by name, path or
+/// description.
+pub(crate) fn index<'a>(
+    package: &str,
+    calls: impl IntoIterator<Item = (&'a OperationPlan, Call)>,
+) -> String {
+    let mut groups = BTreeMap::<String, Vec<String>>::new();
+    for (operation, Call { name, required }) in calls {
+        let mut line = format!(
+            "- `{name}`: `{} {}`",
+            operation.method().as_str(),
+            operation.path()
+        );
+        if let Some(summary) = operation.summary() {
+            let summary = escape(summary.value());
+            if !summary.is_empty() {
+                write!(line, " {}.", summary.trim_end_matches('.')).unwrap();
+            }
+        }
+        if !required.is_empty() {
+            let inputs = required
+                .iter()
+                .map(|input| format!("`{input}`"))
+                .collect::<Vec<_>>();
+            write!(line, " Needs {}.", inputs.join(", ")).unwrap();
+        }
+        if operation.deprecated() {
+            line.push_str(" Deprecated.");
+        }
+        // One tag is enough: a line that appears twice only makes a search longer.
+        let tag = operation
+            .tags()
+            .first()
+            .map_or_else(|| "Other".to_owned(), |tag| escape(tag.value()));
+        groups.entry(tag).or_default().push(line);
+    }
+    let mut text = format!("# {package}: every operation\n");
+    for (tag, lines) in groups {
+        write!(text, "\n## {tag}\n\n{}\n", lines.join("\n")).unwrap();
+    }
+    text
 }
 
 /// Source text on one line, without Markdown or HTML of its own.

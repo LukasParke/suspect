@@ -748,7 +748,7 @@ fn docs(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
             );
         }
     }
-    getting.push_str("## Calling operations\n\nInputs with no required fields can be omitted: `try await client.operation()`.\nA sole successful result exposes `.data`, `.status`, `.headers`, `.links`, and\nraw-body capture directly; its declared status case remains available. Multiple\nstatuses/media are explicit enums. Success uses the actual 200–299 HTTP status,\nincluding a status matched by `default`. Exact status beats range, then default;\nmedia mismatch never falls through to a different response declaration.\n\n## Servers and credentials\n\nEach operation's generated HTTP metadata lists effective servers and security\nrequirements with original sources. ClientOptions and RequestOptions select a\nserver index and literal variable overrides. Relative servers use documentURL\nor the actual HTTP retrieval document URL. Local files have no invented origin.\nDeclared HTTP servers are honored; serverURL overrides use HTTPS or loopback\nHTTP unless the caller explicitly sets allowHTTP (ADR 0035). Security alternatives are OR,\nmember schemes are AND. Selection defaults to the first fully configured\nalternative, including anonymous, or uses an explicit securityAlternative index.\nBasic/bearer/API-key attachment is source-defined. OAuth/OIDC hooks receive\nsource, flow, discovery and scope metadata and return a complete Authorization\nfield. No token type, acquisition or refresh is inferred.\n\n## Timeouts and retries\n\nA call may take 30 seconds, with its retries and the whole body or stream.\n`timeout` on ClientOptions or RequestOptions replaces this; at most one day.\n\n");
+    getting.push_str("## Calling operations\n\nInputs with no required fields can be omitted: `try await client.operation()`.\nA sole successful result exposes `.data`, `.status`, `.headers`, `.links`, and\nraw-body capture directly; its declared status case remains available. Multiple\nstatuses/media are explicit enums. Success uses the actual 200–299 HTTP status,\nincluding a status matched by `default`. Exact status beats range, then default;\nmedia mismatch never falls through to a different response declaration.\n\n## Servers and credentials\n\nEach operation's generated HTTP metadata lists effective servers and security\nrequirements with original sources. ClientOptions and RequestOptions select a\nserver index and literal variable overrides. Relative servers use documentURL\nor the actual HTTP retrieval document URL. Local files have no invented origin.\nDeclared HTTP servers are honored; serverURL overrides use HTTPS or loopback\nHTTP unless the caller explicitly sets allowHTTP. Security alternatives are OR,\nmember schemes are AND. Selection defaults to the first fully configured\nalternative, including anonymous, or uses an explicit securityAlternative index.\nBasic/bearer/API-key attachment is source-defined. OAuth/OIDC hooks receive\nsource, flow, discovery and scope metadata and return a complete Authorization\nfield. No token type, acquisition or refresh is inferred.\n\n## Timeouts and retries\n\nA call may take 30 seconds, with its retries and the whole body or stream.\n`timeout` on ClientOptions or RequestOptions replaces this; at most one day.\n\n");
     getting.push_str(&plan.retries.guide("maxRetries"));
     getting.push_str("\n\n## Transport and errors\n\nPer-call response ceilings may only lower\nthe client/generated ceiling. URLSession uses ephemeral storage without cookie,\ncache or credential persistence, rejects redirects and bounds received bytes.\nCustom method tokens preserve exact case. For tokens URLRequest would normalize,\nthe Apple Network transport uses bounded HTTP/1.1 with system TLS trust, no\nredirects and a whole-transfer deadline. This exact-method path supports\nidentity content encoding and finite or incremental response consumption.\nTask cancellation aborts I/O and remains CancellationError. Custom transports\nimplement the same policy; returned status, headers and body are checked again.\nAPIError enums carry typed declared failures; SDKError covers request validation,\nrepresentation, response decoding and transport faults. Captures are bounded\nand error descriptions omit credentials and payloads.\n\n## Whole-query parameters\n\nAn OAS 3.2 querystring parameter supplies the complete URL query, without a name\nprefix. JSON/text receive one URI-component encoding pass. Forms use native\nobject inputs and source-bound aggregate/field codecs; their form-urlencoded\noutput receives no second encoding pass. Ordinary query parameters and query\nAPI keys cannot be implicitly merged with complete query content.\n\n## Forms, ordered parts and streams\n\nForms/multipart use native field structs, repeated arrays and in-memory Data\nparts. Required fields, extras, cardinality, part codecs and separate byte\nceilings are enforced. Positional multipart uses typed part1/part2 prefix slots\nand typed remaining items. Optional missing slots must be a trailing suffix;\nfalse prefixes forbid all later positions. Names/filenames are not inferred for\nunnamed parts; positional form-data uses declared Content-Disposition headers.\nMIME style names belong in Content-Disposition and values in the part body.\nMixed byte bodies never enter a JSON codec as null. Source-typed response headers\nenforce requiredness; repeated ambiguous fields are rejected. URLSession's\ncoalesced Set-Cookie declarations are declined. Links trigger no implicit calls.\n\nHTTPEventStream is a single-consumer AsyncSequence. `for try await` pulls parsed\nSSE envelopes or JSON-lines values through the exact itemSchema codec. Breaking\niteration, cancellation, close(), exhaustion and decoding failure close I/O.\nSSE data remains a string, including `[DONE]`; neither nested JSON nor sentinels\nare inferred. Transport queues, individual items and total received bytes have\nindependent finite ceilings. Streaming requests, nested/streamed multipart,\nexpansive MIME style grouping, composite-style form response grouping and vendor\nstream conventions retain source-linked refusals. Profiles require explicit opt-in.\n");
     getting.push_str("## Physical and logical URL metadata\n\n`HTTPServer.documentBase` is the physical retrieval document which owns the\nserver declaration. Relative server URLs use that base unless an explicit\n`documentURL` override is supplied; `$self` and schema `$id` never move the API.\n`HTTPProvenance` names the file and JSON pointer of a declaration and of its definition.\nEncoded dot/slash segments remain data. Local-file sources need an explicit HTTP\ndocument base. Link server metadata uses the link's own physical document.\n\nOAuth/OIDC providers receive `HTTPCredentialContext.serverURL` after server\nselection and `urlBase == .effectiveServer`. Flow/discovery URL strings and their\noriginal sources remain intact; resolving them never starts token acquisition.\n\n");
@@ -860,11 +860,20 @@ fn docs(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
         coverage["validatedAggregates"] = json!(aggregates);
     }
     let first = super::protocol_examples::first_request(plan, module);
-    let snippet = first.as_ref().map(|(_, program)| OutFile {
-        path: "Snippets/Quickstart.swift".into(),
-        content: program.clone(),
-    });
-    let mut readme = crate::first_request::Opening {
+    let snippets = first
+        .iter()
+        .flat_map(|example| {
+            [
+                ("Quickstart", example.program.clone()),
+                ("Errors", example.failure_program.clone()),
+            ]
+        })
+        .map(|(name, content)| OutFile {
+            path: format!("Snippets/{name}.swift"),
+            content,
+        })
+        .collect::<Vec<_>>();
+    let readme = crate::first_request::Readme {
         package: &package.name,
         language: "Swift",
         requires: "Swift 6 on macOS 13, iOS 16, tvOS 16, watchOS 9 or Linux",
@@ -875,22 +884,35 @@ fn docs(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
         ),
         fence: "swift",
         example: first,
-        file: Some("Snippets/Quickstart.swift"),
+        files: [
+            Some("Snippets/Quickstart.swift"),
+            Some("Snippets/Errors.swift"),
+        ],
+        client: "In the package, `swift run Quickstart` runs it. Use one client for many calls; it is `Sendable`.".into(),
         parameters: format!(
             "let options = ClientOptions(parameters: {})",
             super::client_parameters::literal(
                 &crate::http_protocol::client_parameters::shown(&plan.protocol)
             )
         ),
+        from_environment: "`Client.fromEnvironment()`",
+        credentials: "To pass credentials yourself, give `Credentials` to `Client`; it has a property for each one that the API declares.".into(),
+        errors: ["an `APIError`", "an `SDKError`"],
+        behaviour: "\
+- An input whose fields are all optional can be left out: `try await client.operation()`.
+- When an operation can succeed in only one way, the result has `data`, `status` and `headers`; otherwise it is an enum of the declared answers.
+- Each operation has an error enum with a case for every declared error response, which holds the decoded body.
+- Cancelling the task cancels the call, which then throws `CancellationError`.
+- An event stream is an `AsyncSequence`: `for try await item in result.data`.
+- `ClientOptions` selects a server from the API description, or replaces it with `serverURL`.
+- The client keeps no cookies or cache and doesn't follow redirects.
+- Requests, responses and stream items have size limits. Client options can lower them."
+            .into(),
+        timeout: "A call may take 30 seconds, with its retries and the whole body. `timeout` in `ClientOptions` or `RequestOptions` replaces this.".into(),
+        retries: plan.retries.guide("maxRetries"),
+        reference: format!("- The DocC catalog in `Sources/{module}/{module}.docc` has a guide, every operation and every model. Xcode builds it with Product > Build Documentation."),
     }
     .render(&plan.protocol, plan.credential_env.as_ref());
-    if snippet.is_some() {
-        readme.push_str("Run it with `swift run Quickstart`.\n\n");
-    }
-    let _ = write!(
-        readme,
-        "## Documentation\n\nThe DocC catalog in `Sources/{module}/{module}.docc` has a guide, every operation and every model. Xcode builds it with Product > Build Documentation.\n"
-    );
     vec![
         OutFile {
             path: format!("Sources/{module}/{module}.docc/{module}.md"),
@@ -916,9 +938,13 @@ fn docs(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
             path: "README.md".into(),
             content: readme,
         },
+        OutFile {
+            path: crate::first_request::INDEX.into(),
+            content: index(plan, package),
+        },
     ]
     .into_iter()
-    .chain(snippet)
+    .chain(snippets)
     .chain(
         operation_articles
             .into_iter()
@@ -929,6 +955,25 @@ fn docs(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
             }),
     )
     .collect()
+}
+
+fn index(plan: &SdkPlan, package: &PackageConfig) -> String {
+    use crate::first_request::Call;
+    crate::first_request::index(
+        &package.name,
+        plan.operations.iter().map(|op| {
+            let parameters = op.parameters.iter().filter(|p| p.wire.required());
+            let body = op.body.iter().filter(|body| body.wire.required());
+            let call = Call {
+                name: op.method_name.clone(),
+                required: parameters
+                    .map(|p| p.field_name.clone())
+                    .chain(body.map(|_| "body".to_owned()))
+                    .collect(),
+            };
+            (&op.wire, call)
+        }),
+    )
 }
 
 #[cfg(test)]

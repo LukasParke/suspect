@@ -110,12 +110,7 @@ envelope fields remain absent. JSON in `data` is not implicitly decoded;
 Each item is validated independently. There is no inferred sentinel,
 pagination loop or automatic reconnection.
 
-## Timeouts and retries
-
-A call may take 30 seconds, with its retries and the whole body or stream. Set
-`timeout` on the client or on a call to change that; at most one day.
-
-{{retries}}
+## Transports
 
 A transport sends once. A failed connection is any `Exception` that it throws,
 except a `FormatException` and the SDK's own exceptions.

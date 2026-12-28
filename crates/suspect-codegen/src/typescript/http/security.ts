@@ -49,7 +49,7 @@ export function serverURL(descriptor: OperationDescriptor<unknown>, client: Clie
             return overrides[name] as string | undefined ?? variable.default.value;
         });
         validURLReference(expanded);
-        // ADR 0035: an absolute server is checked as written; only a relative
+        // An absolute server is checked as written; only a relative
         // reference is resolved (RFC 3986, literal dot segments only).
         if (parseUriReference(expanded).scheme !== undefined) return checkedURL(expanded);
         const documentURL = options.documentURL ?? selected.document_base.source.document;
@@ -59,7 +59,7 @@ export function serverURL(descriptor: OperationDescriptor<unknown>, client: Clie
         return checkedURL(resolveUriDocument(documentURL, expanded));
     } catch (error) { throw new RuntimeError('request-representation', 'server selection or variables are invalid', descriptor.source, source, error); }
 }
-// One server URL policy (ADR 0035): a declared server keeps its scheme; a
+// One server URL policy: a declared server keeps its scheme; a
 // caller override (loopbackOnly) is https, or plain http only to loopback
 // unless allowInsecureHttp is set; no userinfo, query or fragment; a valid port; literal `.`/`..`
 // segments refused, never resolved; percent-encoded octets are opaque path
