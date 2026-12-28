@@ -48,8 +48,8 @@ pub struct CodegenArgs {
     #[arg(long, value_enum)]
     pub compatibility_profile: Vec<SdkCompatibilityProfile>,
     /// Generation options file: a JSON or YAML (`.yaml`/`.yml`) document holding
-    /// `compatibility_profiles`, `credential_env` and `sdk_defaults`
-    /// (the same schema `gen session` accepts). Flag-declared
+    /// `compatibility_profiles`, `credential_env`, `sdk_defaults` and
+    /// `publication` (the same schema `gen session` accepts). Flag-declared
     /// compatibility profiles are added on top.
     #[arg(long, value_name = "FILE")]
     pub defaults: Option<PathBuf>,

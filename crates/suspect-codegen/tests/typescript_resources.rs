@@ -760,6 +760,10 @@ fn installed(
                 ]),
             &root,
         );
+        crate::install_examples(
+            &package,
+            &consumer.join("node_modules/@fixture/resource-sdk"),
+        );
         for node in [
             node.clone().into_os_string(),
             node24.clone().into_os_string(),

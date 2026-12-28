@@ -59,7 +59,12 @@ pub fn manifest() -> Value {
 
 /// The `gen sdk --defaults` keys, which a manifest target may also nest
 /// under `options`.
-const GENERATION_OPTIONS: [&str; 3] = ["compatibility_profiles", "credential_env", "sdk_defaults"];
+const GENERATION_OPTIONS: [&str; 4] = [
+    "compatibility_profiles",
+    "credential_env",
+    "sdk_defaults",
+    "publication",
+];
 
 /// Adds every row directly under `scope` (and, recursively, their
 /// children) to `node`'s `properties`.
@@ -106,7 +111,7 @@ fn property(setting: &Setting) -> Value {
             for field in TARGET_FIELDS {
                 target["properties"][field.path] = property(field);
             }
-            // `options` holds the same three keys a target may set beside it.
+            // `options` holds the same four keys a target may set beside it.
             let mut options = target["properties"]["options"].take();
             options["additionalProperties"] = json!(false);
             for key in GENERATION_OPTIONS {

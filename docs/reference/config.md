@@ -205,7 +205,8 @@ Each entry of the manifest's `codegen` list.
 | `compatibility_profiles` | list of strings |  | Interpretation profiles applied to the source (`--compatibility-profile`). |
 | `credential_env` | section |  | Credential environment variable mapping (`gen sdk --defaults` schema). |
 | `sdk_defaults` | section |  | SDK defaults: pagination, OAuth lifecycle (`gen sdk --defaults` schema). |
-| `options` | section |  | Generation options in the `gen sdk --defaults` schema (`compatibility_profiles`, `credential_env`, `sdk_defaults`). A key may be set here or beside it, not both. |
+| `publication` | section |  | What registries show: description, license, authors, repository, homepage, keywords (`gen sdk --defaults` schema). Without it the package stays private. |
+| `options` | section |  | Generation options in the `gen sdk --defaults` schema (`compatibility_profiles`, `credential_env`, `sdk_defaults`, `publication`). A key may be set here or beside it, not both. |
 
 ### `release` fields
 

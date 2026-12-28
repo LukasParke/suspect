@@ -48,6 +48,8 @@ mod pinned_generation;
 mod portable_packages;
 #[path = "../protocol_examples.rs"]
 mod protocol_examples;
+#[path = "../publication.rs"]
+mod publication;
 #[path = "../scoped_compile.rs"]
 mod scoped_compile;
 #[path = "../sdk_attribution.rs"]

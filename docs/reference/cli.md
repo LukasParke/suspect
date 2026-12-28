@@ -521,7 +521,7 @@ Options:
       --compatibility-profile <COMPATIBILITY_PROFILE>
           Explicit versioned source interpretation (repeatable); ordinary OpenAPI semantics remain the default, independently of native feature support. Defaults to `.suspect.yaml`'s `codegen.compatibility_profiles` when omitted [possible values: legacy-binary-string-v1, oas30-nullable-in-3.1-v1, colon-path-parameters-v1, schemaless-stream-events-v1, all-of-scoped-mode-v1]
       --defaults <FILE>
-          Generation options file: a JSON or YAML (`.yaml`/`.yml`) document holding `compatibility_profiles`, `credential_env` and `sdk_defaults` (the same schema `gen session` accepts). Flag-declared compatibility profiles are added on top
+          Generation options file: a JSON or YAML (`.yaml`/`.yml`) document holding `compatibility_profiles`, `credential_env`, `sdk_defaults` and `publication` (the same schema `gen session` accepts). Flag-declared compatibility profiles are added on top
   -o, --output <DIR>
           Output root for generated artifacts. Defaults to `.suspect.yaml`'s `codegen.out`, then `codegen-out`
       --check

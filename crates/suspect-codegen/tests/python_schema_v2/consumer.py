@@ -184,7 +184,7 @@ for case in fixture['cases']:
     body = codec.decode_value(case['good'])
     def invalid_response(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, headers={'Content-Type': 'application/json'}, content=stringify_json(case['bad']))
-    manifest = json.loads((Path(sdk.__file__).parent / 'http-manifest.json').read_text())
+    manifest = json.loads(next(ROOT.glob('**/python/src/*/http-manifest.json')).read_text())
     if 'shared' in manifest:
         manifest = restore(manifest)
     method = next(operation['method'] for operation in manifest['operations'] if operation['operationId'] == case['operation'])

@@ -130,7 +130,7 @@ pub(crate) fn cargo_manifest(package_name: &str, version: &str, http: bool) -> S
     };
     let default = if http { "\"reqwest-rustls\"" } else { "" };
     let include = if http {
-        "[\"src/**\", \"README.md\", \"models.md\", \"docs/**\", \"http-manifest.json\", \"examples.json\", \"examples.md\", \"examples/**\"]"
+        "[\"src/**\", \"README.md\", \"models.md\", \"docs/**\", \"examples/**\"]"
     } else {
         "[\"src/**\", \"README.md\", \"docs/**\"]"
     };

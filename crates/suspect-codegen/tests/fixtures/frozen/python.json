@@ -22,7 +22,7 @@
   "python/examples/quickstart.py": "7f2c73299dae260973254e9ccd46a579061c5fa5c1fceb890ac2ad8bae893539",
   "python/examples/transport.py": "385095ddfd13e5def337089dbbaa17e051592ddff1645a9b910828760028d505",
   "python/examples/validated.py": "0867c06b363c99454e98c879c98fab7a0ef8c5aa8fd01ac296d498735a2ff822",
-  "python/pyproject.toml": "b44df7539edb4fa183a030e2ea1f80257ba769fcc9452457e42975f747452e2b",
+  "python/pyproject.toml": "fd709c2c60e4284fa7de40cfec58ee5c48c9718ddd94a64f7c57796abd5d7e02",
   "python/src/credential_python_sdk/README.md": "09e110a83d819436a15bca4ace7523f4de1ae09d8d62ef4be3c619dfea61e670",
   "python/src/credential_python_sdk/__init__.py": "544d2d0f6745455020d86096ee1be29903c86c650614ed627d079cf68636a716",
   "python/src/credential_python_sdk/_auth.py": "9f4ced0480fda59b6dbf5ec2ec47e72d27a1116fc8c61aff2759b8fbae70133f",

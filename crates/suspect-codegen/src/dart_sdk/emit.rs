@@ -62,7 +62,7 @@ pub(super) fn package(plan: &Plan) -> Vec<OutFile> {
     push(
         "pubspec.yaml",
         format!(
-            "name: {name}\nversion: {version}\ndescription: Source-selected exact-value native OpenAPI SDK.\nenvironment:\n  sdk: '>=3.9.4 <4.0.0'\n"
+            "name: {name}\nversion: {version}\ndescription: Source-selected exact-value native OpenAPI SDK.\npublish_to: none\nenvironment:\n  sdk: '>=3.9.4 <4.0.0'\n"
         ),
     );
     push("analysis_options.yaml","analyzer:\n  language:\n    strict-casts: true\n    strict-inference: true\n    strict-raw-types: true\n  errors:\n    unused_import: error\n    unused_local_variable: error\n    unused_element: error\n    dead_code: error\n".into());
@@ -284,9 +284,14 @@ The package has no dependencies. `{name}_io.dart` includes the transport for `da
             }
         ),
     );
+    // Dart reads this instead of .gitignore, so it also names what builds leave.
+    push(
+        ".pubignore",
+        ".dart_tool/\nbuild/\npubspec.lock\nsdk-manifest.json\ndoc/validation-program.json\n".into(),
+    );
     push(
         "CHANGELOG.md",
-        format!("# {version}\n\nGenerated source-selected native SDK; see sdk-manifest.json.\n"),
+        format!("# {version}\n\nGenerated from the OpenAPI description of the API.\n"),
     );
     push("dartdoc_options.yaml","dartdoc:\n  showUndocumentedCategories: true\n  linkToSource:\n    excludes: ['**/*.dart']\n".into());
     for doc in http_emit::reference(plan) {

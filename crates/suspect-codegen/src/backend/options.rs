@@ -1,4 +1,5 @@
-//! Explicit source interpretation and client defaults, independent of package identity.
+//! Explicit source interpretation, client defaults and publication facts, shared by
+//! every target; a package's name and version are in its target.
 use crate::http_protocol::{Capabilities, CompatibilityProfile};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -19,6 +20,9 @@ pub struct GenerationOptions {
     /// defaults. Participates in generation fingerprints like every other option.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sdk_defaults: Option<crate::sdk_defaults::SdkDefaults>,
+    /// What registries show about the packages. Without it they stay private.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publication: Option<crate::publication::Publication>,
 }
 
 impl GenerationOptions {
