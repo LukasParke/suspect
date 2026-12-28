@@ -844,6 +844,7 @@ pub(crate) fn reserved_names() -> BTreeSet<String> {
     [
         "Client",
         "ClientOptions",
+        "ClientParameters",
         "CallOptions",
         "Credentials",
         "CurlTransport",

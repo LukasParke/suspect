@@ -691,16 +691,27 @@ pub(super) fn first_request<'a>(
             arguments.push(format!("credentials: Credentials({})", values.join(", ")));
         }
     }
+    let mut options = Vec::new();
     if needs_server(&op.wire) {
-        arguments.push(format!(
-            "options: ClientOptions(serverURL: {})",
-            environment(SERVER)
+        options.push(format!("serverURL: {}", environment(SERVER)));
+    }
+    let needed = crate::http_protocol::client_parameters::needed(&plan.protocol, &op.wire);
+    if !needed.is_empty() {
+        options.push(format!(
+            "parameters: {}",
+            super::client_parameters::literal(&needed)
         ));
     }
-    let read = if arguments.is_empty() {
-        ""
-    } else {
+    if !options.is_empty() {
+        arguments.push(format!("options: ClientOptions({})", options.join(", ")));
+    }
+    let read = if arguments
+        .iter()
+        .any(|argument| argument.contains("environment["))
+    {
         "let environment = ProcessInfo.processInfo.environment\n"
+    } else {
+        ""
     };
     let client = format!(
         "Client{}({})",

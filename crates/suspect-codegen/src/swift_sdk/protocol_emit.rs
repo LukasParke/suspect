@@ -600,9 +600,10 @@ pub(super) fn request_prelude(out: &mut String, op: &PlannedOperation, plan: &Sd
     body_encode(out, op, plan);
     let _ = writeln!(
         out,
-        "            try await HTTPBuild.authentication({}.metadata.security, selected: requestOptions.securityAlternative ?? options.securityAlternative, values: credentials.values, serverURL: server, headers: &headers, query: &query, cookies: &cookies, limit: Self.maxRequestBytes)\n            request = try HTTPBuild.makeProtocolRequest(method: {}, path: path, query: query, headers: headers, cookies: cookies, body: body, server: server, options: options, request: requestOptions, maxRequest: Self.maxRequestBytes, maxResponse: Self.maxResponseBytes)\n        }} catch is CancellationError {{ throw CancellationError() }}\n        catch let error as ValidationError {{ throw SDKError(.requestValidation, source: error.source, validation: error) }}\n        catch let error as JsonError {{ throw SDKError(.requestRepresentation, source: {}, json: error) }}\n        catch {{ if Task.isCancelled {{ throw CancellationError() }}; throw SDKError(.configuration, source: {}) }}",
+        "            try await HTTPBuild.authentication({}.metadata.security, selected: requestOptions.securityAlternative ?? options.securityAlternative, values: credentials.values, serverURL: server, headers: &headers, query: &query, cookies: &cookies, limit: Self.maxRequestBytes)\n            request = try HTTPBuild.makeProtocolRequest(method: {}, path: path, query: query, headers: headers, cookies: cookies, body: body, server: server, options: options, request: requestOptions, maxRequest: Self.maxRequestBytes, maxResponse: Self.maxResponseBytes{})\n        }} catch is CancellationError {{ throw CancellationError() }}\n        catch let error as ValidationError {{ throw SDKError(.requestValidation, source: error.source, validation: error) }}\n        catch let error as JsonError {{ throw SDKError(.requestRepresentation, source: {}, json: error) }}\n        catch {{ if Task.isCancelled {{ throw CancellationError() }}; throw SDKError(.configuration, source: {}) }}",
         op.metadata_name,
         q(&op.method),
+        super::client_parameters::argument(plan, &op.wire),
         source(&op.source),
         source(&op.source)
     );

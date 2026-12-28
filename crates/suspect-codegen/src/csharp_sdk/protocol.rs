@@ -246,7 +246,7 @@ pub(super) fn plan_with_capabilities(
         .compatibility_profiles
         .into_iter()
         .fold(capabilities, |cap, profile| cap.with_profile(profile));
-    let wire = p::plan(&contract, selected, capabilities)
+    let wire = p::plan(&contract, selected, capabilities.with_client_parameters(options.sdk_defaults.as_ref(), crate::http_protocol::client_parameters::pascal))
         .into_result()
         .map_err(|ds| {
             ds.into_iter()

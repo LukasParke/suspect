@@ -12,7 +12,7 @@ use suspect_ir::contract::SchemaId;
 mod docs;
 
 pub(super) fn package(plan: &SdkPlan) -> Vec<OutFile> {
-    let mut files = super::super::emit::model_assets(&plan.core);
+    let mut files = super::super::emit::model_assets(plan);
     let mut put = |path: &str, content: String| {
         files.push(OutFile {
             path: format!("php/{path}"),
@@ -989,6 +989,12 @@ impl Emitter<'_> {
             fence: "php",
             example: docs::first_request(self),
             file: None,
+            parameters: format!(
+                "$options = new ClientOptions(parameters: {});",
+                super::super::client_parameters::literal(
+                    &crate::http_protocol::client_parameters::shown(&self.plan.surface.protocol)
+                )
+            ),
         }
         .render(&self.plan.surface.protocol, self.plan.credential_env());
         guide.push_str("\

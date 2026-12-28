@@ -15,6 +15,7 @@ use crate::{OutFile, credential_env, examples, http_protocol};
 
 pub use crate::http_contract::HttpDiagnostic;
 
+mod client_parameters;
 mod emit;
 mod incoming;
 mod models;
@@ -369,7 +370,7 @@ pub fn plan_sdk(
     selected: &[SourceId],
     config: RubyConfig,
 ) -> Result<SdkPlan, Vec<HttpDiagnostic>> {
-    let wire = http_protocol::plan(&contract, selected, protocol::capabilities(&config))
+    let wire = http_protocol::plan(&contract, selected, protocol::capabilities(&config).with_client_parameters(config.sdk_defaults.as_ref(), str::to_owned))
         .into_result()
         .map_err(|errors| {
             errors

@@ -367,6 +367,8 @@ pub struct ProtocolPlan {
     pub(super) version: u32,
     pub(super) capabilities: Capabilities,
     pub(super) operations: Vec<OperationPlan>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) client_parameters: Vec<ClientParameterPlan>,
     #[serde(serialize_with = "serialize_roots")]
     pub(super) codec_roots: Vec<SchemaId>,
     #[serde(serialize_with = "serialize_roots")]
@@ -395,6 +397,11 @@ impl ProtocolPlan {
     #[must_use]
     pub fn operations(&self) -> &[OperationPlan] {
         &self.operations
+    }
+    /// Header parameters that the client holds for all operations, by option name.
+    #[must_use]
+    pub fn client_parameters(&self) -> &[ClientParameterPlan] {
+        &self.client_parameters
     }
     /// Actual JSON/text codec input schemas, sorted and deduplicated.
     #[must_use]
@@ -521,6 +528,9 @@ pub struct OperationPlan {
     pub(super) servers: ServersPlan,
     pub(super) security: SecurityPlan,
     pub(super) parameters: Vec<ParameterPlan>,
+    /// Headers the client supplies.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) client_parameters: Vec<ClientParameterUse>,
     pub(super) body: Option<BodyPlan>,
     pub(super) responses: Vec<ResponsePlan>,
     pub(super) annotations: Vec<Located<Value>>,
@@ -608,6 +618,11 @@ impl OperationPlan {
     #[must_use]
     pub fn parameters(&self) -> &[ParameterPlan] {
         &self.parameters
+    }
+    /// Headers the client supplies.
+    #[must_use]
+    pub fn client_parameters(&self) -> &[ClientParameterUse] {
+        &self.client_parameters
     }
     /// Request body, when declared.
     #[must_use]
@@ -1151,6 +1166,99 @@ pub enum ParameterSerialization {
         /// Encoding applied to the serialized text.
         percent_encoding: PercentEncoding,
     },
+}
+
+/// What one operation does with a header parameter of the client.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ClientParameterUse {
+    pub(super) member: String,
+    pub(super) name: String,
+    pub(super) required: bool,
+}
+impl ClientParameterUse {
+    /// Option name as the generated language writes it.
+    #[must_use]
+    pub fn member(&self) -> &str {
+        &self.member
+    }
+    /// Header name as the API declares it.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    /// Whether the operation cannot be called without it.
+    #[must_use]
+    pub fn required(&self) -> bool {
+        self.required
+    }
+}
+
+/// A header parameter that is set once on the client.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ClientParameterPlan {
+    pub(super) member: String,
+    pub(super) name: String,
+    pub(super) description: Option<String>,
+    pub(super) example: Option<String>,
+    pub(super) deprecated: bool,
+    pub(super) operations: usize,
+    pub(super) required: usize,
+}
+impl ClientParameterPlan {
+    /// Option name as the generated language writes it.
+    #[must_use]
+    pub fn member(&self) -> &str {
+        &self.member
+    }
+    /// Header name as the API declares it.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    /// Declared `deprecated: true`.
+    #[must_use]
+    pub fn deprecated(&self) -> bool {
+        self.deprecated
+    }
+    /// Whether every operation that declares it needs it.
+    #[must_use]
+    pub fn required(&self) -> bool {
+        self.required == self.operations
+    }
+    /// The declared example, or a value that says what belongs there.
+    #[must_use]
+    pub fn sample(&self) -> &str {
+        self.example.as_deref().unwrap_or("value")
+    }
+    /// Documentation of the option on one line, the same for every language.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        let mut text = self
+            .description
+            .as_deref()
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !text.is_empty() && !text.ends_with(['.', '!', '?']) {
+            text.push('.');
+        }
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(&format!("Sent as the header {}", self.name));
+        text.push_str(&match (self.required, self.operations) {
+            (0, 1) => " with one operation, which works without it.".to_owned(),
+            (0, all) => format!(" with {all} operations, which work without it."),
+            (1, 1) => " with one operation, which needs it.".to_owned(),
+            (some, all) if some == all => format!(" with {all} operations, which need it."),
+            (some, all) => format!(" with {all} operations; {some} of them need it."),
+        });
+        if let Some(example) = &self.example {
+            text.push_str(&format!(" Example: {example}"));
+        }
+        text
+    }
 }
 
 /// One effective request parameter.

@@ -4,8 +4,12 @@
 //! full test build links one executable per backend rather than one per
 //! file. Run one file with `cargo test -p suspect-codegen --test cpp <file>::`.
 
+#[path = "../support/client_parameters.rs"]
+mod client_parameters;
 #[path = "../cpp_attribution.rs"]
 mod cpp_attribution;
+#[path = "../cpp_client_parameters.rs"]
+mod cpp_client_parameters;
 #[path = "../cpp_credential_env.rs"]
 mod cpp_credential_env;
 #[path = "../cpp_elimination.rs"]

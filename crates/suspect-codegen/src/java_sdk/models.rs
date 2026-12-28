@@ -1288,6 +1288,7 @@ pub(crate) fn reserved_types() -> BTreeSet<String> {
             "NoContent",
             "ResponseBody",
             "EventStream",
+            "ClientParameters",
             "RequestOptions",
             "HttpWire",
             "WireValue",

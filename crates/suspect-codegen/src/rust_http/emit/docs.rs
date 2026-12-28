@@ -1,4 +1,5 @@
 use super::*;
+use crate::http_protocol::client_parameters;
 use crate::rust_models::{Decl, Init, Key, RepresentationRole, Type};
 
 pub(super) fn generic_example(op: &PlannedOperation, crate_name: &str) -> String {
@@ -245,10 +246,26 @@ fn program<'a>(plan: &'a HttpPlan, crate_name: &str) -> Option<(&'a wire::Operat
         }
         format!("Client::with_reqwest({value})?")
     };
+    let mut options = String::new();
     if needs_server(&op.wire) {
+        options.push_str(&format!(
+            "        server_url: Some(std::env::var({SERVER:?})?),\n"
+        ));
+    }
+    let needed = client_parameters::needed(plan.protocol(), &op.wire);
+    if !needed.is_empty() {
+        options.push_str(&format!(
+            "        parameters: {},\n",
+            super::client_parameters::literal(plan, &needed)
+        ));
+    }
+    if !options.is_empty() {
         imports.insert(1, "ClientOptions");
+        if !needed.is_empty() {
+            imports.insert(2, "ClientParameters");
+        }
         client.push_str(&format!(
-            ".with_options(ClientOptions {{\n        server_url: Some(std::env::var({SERVER:?})?),\n        ..Default::default()\n    }})"
+            ".with_options(ClientOptions {{\n{options}        ..Default::default()\n    }})"
         ));
     }
     let call = if let Some(default) = &op.default_function_name {
@@ -845,6 +862,10 @@ pub(super) fn readme(plan: &HttpPlan, package: &PackageConfig, crate_name: &str)
         fence: "rust",
         example: program(plan, crate_name),
         file: None,
+        parameters: format!(
+            "let client = Client::with_reqwest(credentials)?.with_options(ClientOptions {{\n    parameters: {},\n    ..Default::default()\n}});",
+            super::client_parameters::literal(plan, &client_parameters::shown(plan.protocol()))
+        ),
     }
     .render(plan.protocol(), plan.credential_env());
     docs.push_str("\

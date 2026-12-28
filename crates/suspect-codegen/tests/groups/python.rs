@@ -8,8 +8,12 @@
 #[path = "../python_support/mod.rs"]
 mod python_support;
 
+#[path = "../support/client_parameters.rs"]
+mod client_parameters;
 #[path = "../python_applicators.rs"]
 mod python_applicators;
+#[path = "../python_client_parameters.rs"]
+mod python_client_parameters;
 #[path = "../python_codecs.rs"]
 mod python_codecs;
 #[path = "../python_credential_env.rs"]

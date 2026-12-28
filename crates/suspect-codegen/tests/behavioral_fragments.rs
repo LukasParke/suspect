@@ -377,9 +377,21 @@ fn markers_hold_under_sdk_defaults_and_stay_absent_without() {
 /// TypeScript: its claim is proven through an explicitly configured
 /// `CredentialEnv` policy, not the automatic `<ENV_PREFIX>_API_KEY` service
 /// identity the fragment exercises. C# deliberately claims no
-/// `env-var-credentials` support. The `retries` claims are proven by the native
-/// suites, which call a server that fails on purpose.
+/// `env-var-credentials` support. The `retries` and `client-parameters` claims
+/// are proven by the native suites, which call a server of their own.
 const COVERAGE_DEBT: &[(&str, &str)] = &[
+    ("client-parameters", "cpp"),
+    ("client-parameters", "csharp"),
+    ("client-parameters", "dart"),
+    ("client-parameters", "go"),
+    ("client-parameters", "java"),
+    ("client-parameters", "kotlin"),
+    ("client-parameters", "php"),
+    ("client-parameters", "python"),
+    ("client-parameters", "ruby"),
+    ("client-parameters", "rust"),
+    ("client-parameters", "swift"),
+    ("client-parameters", "typescript"),
     ("env-var-credentials", "typescript"),
     ("retries", "cpp"),
     ("retries", "csharp"),

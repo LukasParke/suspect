@@ -223,13 +223,14 @@ pub(super) fn first_request(plan: &SdkPlan) -> Option<(&w::OperationPlan, String
             "std::move(credentials)".into()
         };
     }
-    if needs_server(&op.wire) {
-        let server = read(SERVER);
-        write!(
-            setup,
-            "    ClientOptions options;\n    options.server_url = {server};\n"
-        )
-        .unwrap();
+    let needed = w::client_parameters::needed(&plan.protocol, &op.wire);
+    let server = needs_server(&op.wire).then(|| read(SERVER));
+    if server.is_some() || !needed.is_empty() {
+        setup.push_str("    ClientOptions options;\n");
+        if let Some(server) = server {
+            writeln!(setup, "    options.server_url = {server};").unwrap();
+        }
+        setup.push_str(&super::client_parameters::assignments("    ", &needed));
         if !options.is_empty() {
             options.push_str(", ");
         }

@@ -758,6 +758,7 @@ pub(crate) fn reserved_types() -> BTreeSet<String> {
         "AutoCloseable",
         "Client",
         "ClientOptions",
+        "ClientParameters",
         "Credentials",
         "RequestOptions",
         "HttpRequest",

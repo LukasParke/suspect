@@ -14,6 +14,7 @@ use suspect_schema::{Config, OwnedCompiler, OwnedProgram};
 
 pub use crate::http_contract::HttpDiagnostic;
 
+mod client_parameters;
 mod docs;
 mod emit;
 pub mod http;
