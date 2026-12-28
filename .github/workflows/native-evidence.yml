@@ -9,8 +9,9 @@ name: native-evidence
 # and publishes the declared coverage matrix (`suspect dev evidence`) beside
 # the run results as an artifact.
 #
-# It is deliberately non-blocking for PRs. The blocking correctness gate is
-# ci.yml; this is the dated evidence record.
+# It runs on a schedule only, so a failure never blocks a pull request; the
+# blocking gate is ci.yml. A failed night opens one issue that lists the failing
+# suites, and the next night that passes closes it.
 
 on:
   schedule:
@@ -19,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       backend:
-        description: Run a single backend (empty runs all)
+        description: Run a single backend, by its name in .github/native-suites.json (empty runs all)
         required: false
         default: ""
 
@@ -30,43 +31,48 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      suites: ${{ steps.plan.outputs.suites }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # `test_filter` is the grouped test binary
+      # (crates/suspect-codegen/tests/groups/<name>.rs); `setup` is the
+      # backend name tools/native-setup.sh provisions. The Swift suite needs
+      # macOS because the SDK targets Apple platforms (docs/sdk/swift). `shared`
+      # holds the cross-backend suites, with Go, Node, Python, Swift and Chrome.
+      - id: plan
+        env:
+          BACKEND: ${{ inputs.backend }}
+        run: |
+          suites=$(jq -c --arg name "$BACKEND" 'map(select($name == "" or .name == $name))' .github/native-suites.json)
+          if [ "$suites" = "[]" ]; then
+            echo "::error::There is no backend '$BACKEND' in .github/native-suites.json."
+            exit 1
+          fi
+          echo "suites=$suites" >> "$GITHUB_OUTPUT"
+
   matrix:
     name: ${{ matrix.name }} native evidence
+    needs: plan
     runs-on: ${{ matrix.os || 'ubuntu-latest' }}
-    # Never block a push or pull request on a scheduled evidence run.
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
-        # `test_filter` is the grouped test binary
-        # (crates/suspect-codegen/tests/groups/<name>.rs); `setup` is the
-        # backend name tools/native-setup.sh provisions.
-        include:
-          - {name: rust, toolchain: "stable", test_filter: rust, setup: rust}
-          - {name: go, toolchain: "go1.23", test_filter: go, setup: go}
-          - {name: node, toolchain: "node22.23.1+node24", test_filter: typescript, setup: typescript}
-          - {name: python, toolchain: "python3.11+3.14", test_filter: python, setup: python}
-          - {name: dotnet, toolchain: "8.0+10.0", test_filter: csharp, setup: csharp}
-          - {name: jdk, toolchain: "21+25", test_filter: java, setup: java}
-          - {name: kotlin, toolchain: "jdk21+25", test_filter: kotlin, setup: kotlin}
-          - {name: ruby, toolchain: "3.3", test_filter: ruby, setup: ruby}
-          - {name: php, toolchain: "8.3", test_filter: php, setup: php}
-          - {name: dart, toolchain: "3.9.4", test_filter: dart, setup: dart}
-          - {name: cpp, toolchain: "c++/cmake/doxygen", test_filter: cpp, setup: cpp}
-          # The generated Swift SDK targets Apple platforms (docs/sdk/swift).
-          - {name: swift, toolchain: "Xcode Swift 6", test_filter: swift, setup: swift, os: macos-15}
-          - {name: terraform, toolchain: "1.15.8+go1.23", test_filter: terraform, setup: terraform}
-          # Cross-backend suites: Go, Node, Python, Swift and a headless
-          # Chrome (preinstalled on the image).
-          - {name: shared, toolchain: "go+node+python+swift", test_filter: shared, setup: "typescript python rust"}
+        include: ${{ fromJSON(needs.plan.outputs.suites) }}
     env:
       OPENROUTER_WEB_TOKEN: ${{ secrets.OPENROUTER_WEB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # The OpenRouter gates read OPENROUTER_WEB_ROOT, a private
       # openrouter-web checkout at toolchain::OPENROUTER_SPEC_COMMIT (a
       # codegen test keeps the two in sync). Needs the OPENROUTER_WEB_TOKEN
-      # secret; without it those gates fail this (non-blocking) entry.
+      # secret; without it those gates are left out, and the summary says so.
       - if: env.OPENROUTER_WEB_TOKEN != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -202,14 +208,50 @@ jobs:
         run: |
           # `--ignored` runs the opt-in native suites. Each backend's suites
           # are one grouped test binary
-          # (`crates/suspect-codegen/tests/groups/<name>.rs`). A failure fails
-          # this matrix entry; the job's `continue-on-error` keeps it from
-          # blocking anything else.
-          cargo test -p suspect-codegen --release \
-            --test "${{ matrix.test_filter }}" \
-            -- --ignored --nocapture
+          # (`crates/suspect-codegen/tests/groups/<name>.rs`).
+          skip=()
+          if [ -z "$OPENROUTER_WEB_TOKEN" ]; then
+            echo "The gates that need the private OpenRouter spec did not run: the OPENROUTER_WEB_TOKEN secret is not set." >> "$GITHUB_STEP_SUMMARY"
+            for name in openrouter tracked_ \
+              installed_real_binary_and_extra_json_operations \
+              browser_environment_absence_preserves_explicit_and_anonymous_source_clients \
+              installed_sdk_checks_floor_current_types_and_executes_both_node_runtimes \
+              five_operations_preserve_the_actual_wire_contract; do
+              skip+=(--skip "$name")
+            done
+          fi
+          set -o pipefail
+          cargo test -p suspect-codegen --release --test "$SUITE" \
+            -- --ignored --nocapture "${skip[@]}" 2>&1 | tee suite.log
+        env:
+          SUITE: ${{ matrix.test_filter }}
+
+      - name: List the failed tests
+        if: failure()
+        run: |
+          {
+            echo "### ${{ matrix.name }}"
+            echo '```'
+            # The last "failures:" list holds only names. No list means that a
+            # step before the tests failed.
+            if [ -f suite.log ]; then
+              names=$(awk '/^failures:$/ { names = ""; next } /^    [a-z0-9_]+::/ { names = names $1 "\n" } END { printf "%s", names }' suite.log)
+              if [ -n "$names" ]; then echo "$names"; else tail -n 5 suite.log; fi
+            else
+              echo "The suite did not start."
+            fi
+            echo '```'
+          } | tee "failed-${{ matrix.name }}.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the failed tests
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failed-${{ matrix.name }}
+          path: failed-${{ matrix.name }}.md
 
       - name: Publish the declared coverage matrix
+        if: ${{ !cancelled() }}
         run: |
           ./target/release/suspect dev evidence --format json > evidence.json
           {
@@ -221,6 +263,7 @@ jobs:
           } > evidence.md
 
       - name: Upload evidence
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sdk-evidence-${{ matrix.name }}
@@ -228,3 +271,45 @@ jobs:
             evidence.json
             evidence.md
             toolchain.txt
+
+  # Only this job can write, and it runs no code from the suites.
+  report:
+    name: Update the issue
+    needs: [plan, matrix]
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.matrix.result != 'success'
+        with:
+          pattern: failed-*
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.matrix.result }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create native-suites --force --color D93F0B \
+            --description "The nightly native SDK suites fail"
+          existing=$(gh issue list --label native-suites --state open --json number --jq '.[0].number // empty')
+          if [ "$RESULT" = success ]; then
+            if [ -n "$existing" ]; then
+              gh issue close "$existing" --comment "All native SDK suites pass again: $RUN"
+            fi
+            exit 0
+          fi
+          {
+            echo "These native SDK suites fail: $RUN"
+            echo
+            cat failed-*.md 2>/dev/null || echo "No suite started."
+            echo
+            echo "Rerun one after a fix with \`gh workflow run native-evidence.yml -f backend=<name>\`."
+          } | head -c 60000 > issue.md
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" --body-file issue.md
+          else
+            gh issue create --title "The nightly native SDK suites fail" --label native-suites --body-file issue.md
+          fi
