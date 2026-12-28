@@ -59,6 +59,21 @@ fn compile_validation(
     Ok(program)
 }
 
+/// The indices of the selected roots, as inclusive ranges in ascending order.
+/// A runtime tells with them whether a node is a root, without reading the names of all roots.
+pub(crate) fn root_ranges(program: &OwnedProgram) -> Vec<[usize; 2]> {
+    let indices: std::collections::BTreeSet<usize> =
+        program.roots.iter().map(|root| root.target).collect();
+    let mut ranges: Vec<[usize; 2]> = Vec::new();
+    for index in indices {
+        match ranges.last_mut() {
+            Some([_, last]) if *last + 1 == index => *last = index,
+            _ => ranges.push([index, index]),
+        }
+    }
+    ranges
+}
+
 pub(crate) fn check(
     contract: &Contract,
     program: &OwnedProgram,

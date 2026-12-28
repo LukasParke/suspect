@@ -250,6 +250,13 @@ original `https://openrouter.ai/api/v1` server through a controlled JDK transpor
 No real account call is part of those tests. Maintained selectors are `java_credential_env::native_credential_env_controls`
 and `java_credential_env::native_credential_env_openrouter` on JDK 21/25.
 
+### Start-up
+
+`validation-program.json` and `protocol-program.json` have a line for each entry, and
+`PlanRows` parses an entry when a call first needs it. The files are ordinary JSON.
+The generator checks the validation program, so the package doesn't check it again when
+it loads; `Validation.Program.fromJson` checks a program that a caller passes in.
+
 ## Maven, documentation and examples
 
 ```sh
