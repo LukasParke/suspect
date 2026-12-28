@@ -119,7 +119,7 @@ internal static class Probe
             Check(reference.RootElement.GetProperty("validation").GetProperty("profile").GetString()=="oas31-jsonschema202012-resources-dynamic","Installed rendered reference records exact v3 profile");
             foreach(var symbol in reference.RootElement.GetProperty("symbols").EnumerateArray())
             {Check(xml.Contains(symbol.GetProperty("xmlId").GetString()!),"Installed XML native symbol");Check(html.Contains("id=\""+symbol.GetProperty("id").GetString()+"\"",StringComparison.Ordinal),"Rendered source/native anchor");}
-            Check(Read("README.md").Contains("Resource-scoped source validation",StringComparison.Ordinal)&&html.Contains("Indexed schema resources",StringComparison.Ordinal),"Installed guide explains dynamic carrier and indexed scope obligations");
+            Check(File.ReadAllText("../csharp/GUIDE.md").Contains("Resource-scoped source validation",StringComparison.Ordinal)&&html.Contains("Indexed schema resources",StringComparison.Ordinal),"Installed guide explains dynamic carrier and indexed scope obligations");
             Check(xmlText.Contains("https://schemas.csharp.test/catalog",StringComparison.Ordinal)&&xmlText.Contains("https://storage.csharp.test/schema/catalog.json",StringComparison.Ordinal),"Compiler XML keeps logical metadata separate from physical ownership");
             using var examples=JsonDocument.Parse(File.ReadAllText("../csharp/examples/examples.json"));Check(examples.RootElement.GetProperty("diagnostics").GetArrayLength()==0&&examples.RootElement.GetProperty("operations").GetArrayLength()==8,"Source-bound installed example coverage");
         }

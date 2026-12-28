@@ -155,12 +155,33 @@ pub(super) fn install(root: &Path, files: &[OutFile], name: &str) -> PathBuf {
     let installed = consumer
         .join("vendor")
         .join(manifest["name"].as_str().unwrap());
+    // A complete package names the files that only its repository has.
+    let attributes = fs::read_to_string(package.join(".gitattributes")).unwrap_or_default();
+    let excluded: Vec<&str> = attributes
+        .lines()
+        .filter_map(|line| line.strip_prefix('/')?.strip_suffix(" export-ignore"))
+        .collect();
     for file in files {
+        let relative = file.path.strip_prefix("php/").unwrap_or(&file.path);
+        if excluded
+            .iter()
+            .any(|path| Path::new(relative).starts_with(path))
+        {
+            assert!(
+                !installed.join(relative).exists(),
+                "the package contains {relative}"
+            );
+            // The analysis of the installed code needs these files next to it.
+            let path = installed.join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, &file.content).unwrap();
+            continue;
+        }
         assert_eq!(
-            fs::read(installed.join(file.path.strip_prefix("php/").unwrap_or(&file.path))).unwrap(),
+            fs::read(installed.join(relative))
+                .unwrap_or_else(|error| panic!("{relative}: {error}")),
             file.content.as_bytes(),
-            "installed artifact drift: {}",
-            file.path
+            "installed artifact drift: {relative}"
         );
     }
     fs::write(root.join("emitted-manifest.json"),serde_json::to_string_pretty(&files.iter().map(|f|json!({"path":f.path,"sha256":format!("{:x}",Sha256::digest(f.content.as_bytes()))})).collect::<Vec<_>>()).unwrap()).unwrap();

@@ -201,7 +201,7 @@ internal static class Probe
                 Check(xml.Contains(symbol.GetProperty("xmlId").GetString()!), "Installed XML symbol: " + symbol.GetProperty("xmlId"));
                 Check(html.Contains("id=\"" + symbol.GetProperty("id").GetString() + "\"", StringComparison.Ordinal), "Rendered source/native symbol anchor");
             }
-            Check(Read("README.md").Contains("## Scoped source validation", StringComparison.Ordinal) && html.Contains("Checked JSON-value carrier", StringComparison.Ordinal), "Native guide explains source codec obligations");
+            Check(File.ReadAllText("../csharp/GUIDE.md").Contains("## Scoped source validation", StringComparison.Ordinal) && html.Contains("Checked JSON-value carrier", StringComparison.Ordinal), "Native guide explains source codec obligations");
             using var examples = JsonDocument.Parse(File.ReadAllText("../csharp/examples/examples.json"));
             Check(examples.RootElement.GetProperty("diagnostics").GetArrayLength() == 0, "All required source-bound example recipes are available");
             Check(examples.RootElement.GetProperty("operations").GetArrayLength() == 8, "Every actual v2 SDK operation has source examples");

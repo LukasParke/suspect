@@ -342,3 +342,16 @@ pub fn install_package(
     );
     installed
 }
+
+/// The README's program, sent to the server in `API_SERVER` instead of the one
+/// that the source declares.
+#[allow(dead_code)]
+pub fn at_api_server(program: &str) -> String {
+    let transport = "transport: IoTransport(),";
+    assert_eq!(program.matches(transport).count(), 1, "{program}");
+    let program = program.replace(
+        transport,
+        &format!("{transport}\n    server: Uri.parse(Platform.environment['API_SERVER']!),"),
+    );
+    format!("import 'dart:io' show Platform;\n{program}")
+}

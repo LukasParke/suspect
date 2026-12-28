@@ -290,7 +290,12 @@ fn native_document_relative_servers() {
     assert_eq!(records.len(), expected.len());
     for (record, (origin, path)) in records.iter().zip(expected) {
         assert_eq!(record["origin"], origin);
-        assert_eq!(record["request"], format!("GET {path} HTTP/1.1"));
+        // Newer versions of libcurl write the same escapes with capitals.
+        let request = record["request"].as_str().unwrap();
+        assert_eq!(
+            capital_escapes(request),
+            capital_escapes(&format!("GET {path} HTTP/1.1"))
+        );
     }
     assert!(
         records[7]["headers"]
@@ -354,4 +359,16 @@ fn schema_resource_and_dynamic_execution_require_capabilities() {
         assert!(diagnostic.resource_context().is_some());
         assert!(!diagnostic.source().span().is_empty());
     }
+}
+
+fn capital_escapes(text: &str) -> String {
+    let mut parts = text.split('%');
+    let mut result = parts.next().unwrap().to_owned();
+    for part in parts {
+        let (escape, rest) = part.split_at(2);
+        result.push('%');
+        result.push_str(&escape.to_ascii_uppercase());
+        result.push_str(rest);
+    }
+    result
 }

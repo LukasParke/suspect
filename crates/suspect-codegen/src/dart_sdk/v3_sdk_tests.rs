@@ -194,7 +194,11 @@ fn native_v3_sdk_operations() {
         .unwrap()
         .0;
     assert!(snippet.contains("client."));
-    std::fs::write(consumer.join("bin/readme.dart"), snippet).unwrap();
+    std::fs::write(
+        consumer.join("bin/readme.dart"),
+        support::at_api_server(snippet),
+    )
+    .unwrap();
     support::check(
         support::dart(&root)
             .args(["analyze", "--fatal-infos"])
@@ -289,7 +293,7 @@ fn native_v3_sdk_operations() {
     let log = std::fs::read_to_string(root.join("logs/dartdoc.log")).unwrap();
     assert!(log.contains("Found 0 warnings and 0 errors."), "{log}");
     assert!(
-        std::fs::read_to_string(root.join("dartdoc/index.html"))
+        std::fs::read_to_string(root.join("dart/GUIDE.md"))
             .unwrap()
             .contains("Resource and dynamic validation")
     );

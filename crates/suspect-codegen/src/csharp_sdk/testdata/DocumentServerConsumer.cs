@@ -94,7 +94,7 @@ internal static class Probe
             string Read(string path){using var reader=new StreamReader(zip.GetEntry(path)!.Open());return reader.ReadToEnd();}
             var xml=XDocument.Parse(Read("lib/net8.0/Documents.Csharp.xml")).Descendants("member").Select(m=>(string)m.Attribute("name")!).ToHashSet();
             foreach(var name in new[]{"P:Documents.Csharp.ServerInfo.DocumentUrl","P:Documents.Csharp.ServerInfo.DocumentSource","P:Documents.Csharp.CredentialContext.ServerUrl","P:Documents.Csharp.CredentialContext.UrlBase"})Check(xml.Contains(name),"Installed physical/logical/base XML docs");
-            Check(Read("README.md").Contains("Physical document server bases",StringComparison.Ordinal),"Native server resolution guide");
+            Check(File.ReadAllText("../csharp/GUIDE.md").Contains("Physical document server bases",StringComparison.Ordinal),"Native server resolution guide");
         }
         File.WriteAllText("document-server-results.json",JsonSerializer.Serialize(new{checks,requests=server.Requests.ToArray(),framework=System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription},new JsonSerializerOptions{WriteIndented=true}));
         Console.WriteLine($"PHYSICAL SERVER PASS: {checks} checks; {server.Requests.Count} loopback requests; {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");
