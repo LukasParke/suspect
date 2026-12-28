@@ -1624,7 +1624,7 @@ interface ServedAttach {
  * and exactly one replay of the request with the fresh token. The second
  * response is surfaced whatever it is: a second 401 reaches the caller as
  * the declared error. The overall budget is one refresh plus one replay,
- * never nested with other retry policies (requests are not retried today).
+ * for each attempt; automatic retries never react to a 401.
  * Attaches for stream-protected requirements are never replayed, because
  * delivered stream data prevents a transparent restart. A refresh failure
  * surfaces as the typed `AuthError` instead of a replay. The plain provider

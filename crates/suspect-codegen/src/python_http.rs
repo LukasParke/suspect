@@ -80,6 +80,7 @@ pub struct HttpPlan {
     stream_semantics: protocol::StreamSemanticsPlan,
     incoming: protocol::IncomingPlan,
     incoming_receipts: Vec<incoming::IncomingReceipt>,
+    retries: protocol::RetryPlan,
 }
 impl HttpPlan {
     /// The source contract this plan was built from.
@@ -374,6 +375,7 @@ pub fn plan_http(
     } else {
         None
     };
+    let retries = protocol::plan_retries(&contract, config.sdk_defaults.as_ref())?;
     // OAuth lifecycle planning shares the pagination gate: without configured
     // client defaults the runtime stays exactly the pre-OAuth emission, and
     // configuration errors surface as the shared HttpDiagnostics.
@@ -441,6 +443,7 @@ pub fn plan_http(
         stream_semantics,
         incoming,
         incoming_receipts,
+        retries,
     })
 }
 

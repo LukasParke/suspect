@@ -127,8 +127,10 @@ public sealed record ClientOptions
     public IReadOnlyDictionary<string,string> ServerVariables { get; init; } = new ReadOnlyDictionary<string,string>(new Dictionary<string,string>());
     /// <summary>Explicit HTTP(S) document base for relative servers in a local specification.</summary>
     public string? DocumentUrl { get; init; }
-    /// <summary>Whole exchange and streaming lifetime deadline, in (0,10 minutes].</summary>
+    /// <summary>Deadline of a whole call with its retries, and of a stream, in (0,10 minutes].</summary>
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>How often a failed call is sent again when that is safe, 0 through 10. Null keeps the SDK's default; see the README.</summary>
+    public int? MaxRetries { get; init; }
     /// <summary>Buffered and total streamed response byte ceiling, at most 8 MiB.</summary>
     public int MaxResponseBytes { get; init; } = JsonRuntime.DefaultBytes;
     /// <summary>Explicit failure capture, zero through 64 KiB, clamped to the response ceiling.</summary>
@@ -161,6 +163,8 @@ public sealed record RequestOptions
     public IReadOnlyDictionary<string,string>? ServerVariables { get; init; }
     /// <summary>Per-call base for a source-relative server.</summary>
     public string? DocumentUrl { get; init; }
+    /// <summary>Per-call replacement of <see cref="ClientOptions.MaxRetries"/>, 0 through 10.</summary>
+    public int? MaxRetries { get; init; }
 }
 internal sealed class WireRequest
 {
@@ -243,7 +247,7 @@ internal sealed class HttpRuntime : IDisposable
     internal HttpRuntime(ClientOptions? options,HttpClient? http)
     {
         _options=options??new ClientOptions();
-        if(_options.Timeout<=TimeSpan.Zero||_options.Timeout>TimeSpan.FromMinutes(10)||_options.MaxResponseBytes<1||_options.MaxResponseBytes>JsonRuntime.MaxBytes||_options.MaxCaptureBytes<0||_options.MaxCaptureBytes>65_536||_options.MaxHeaderBytes<1||_options.MaxHeaderBytes>65_536||_options.MaxHeaderValues<1||_options.MaxHeaderValues>1024)throw new SdkException(SdkErrorKind.RequestRepresentation);
+        if(_options.Timeout<=TimeSpan.Zero||_options.Timeout>TimeSpan.FromMinutes(10)||_options.MaxResponseBytes<1||_options.MaxResponseBytes>JsonRuntime.MaxBytes||_options.MaxCaptureBytes<0||_options.MaxCaptureBytes>65_536||_options.MaxHeaderBytes<1||_options.MaxHeaderBytes>65_536||_options.MaxHeaderValues<1||_options.MaxHeaderValues>1024||_options.MaxRetries is <0 or >10)throw new SdkException(SdkErrorKind.RequestRepresentation);
         if(_options.ServerUrl is not null)ServerRuntime.Explicit(_options.ServerUrl,_options.AllowInsecureHttp);
         _lifetimeToken=_lifetime.Token;_owned=http is null;
         _http=http??new HttpClient(new SocketsHttpHandler {AllowAutoRedirect=false,UseCookies=false,UseProxy=false,AutomaticDecompression=DecompressionMethods.None,Credentials=null,PreAuthenticate=false,MaxConnectionsPerServer=16,MaxResponseDrainSize=0,MaxResponseHeadersLength=Math.Max(1,(_options.MaxHeaderBytes+1023)/1024)},true){Timeout=global::System.Threading.Timeout.InfiniteTimeSpan};
@@ -252,42 +256,64 @@ internal sealed class HttpRuntime : IDisposable
     {
         var operation=ProtocolData.Operation(index);var source=ProtocolRuntime.Source(operation.GetProperty("source").GetProperty("use_site"));
         caller.ThrowIfCancellationRequested();if(Volatile.Read(ref _disposed)!=0)throw new SdkException(SdkErrorKind.Disposed,source);
-        var deadline=CancellationTokenSource.CreateLinkedTokenSource(caller,_lifetimeToken);deadline.CancelAfter(_options.Timeout);var cancel=deadline.Token;
+        var deadline=CancellationTokenSource.CreateLinkedTokenSource(caller,_lifetimeToken);deadline.CancelAfter(_options.Timeout);var cancel=deadline.Token;var started=global::System.Diagnostics.Stopwatch.GetTimestamp();
         HttpRequestMessage? request=null;HttpResponseMessage? response=null;Stream? stream=null;Task<HttpResponseMessage>? pendingResponse=null;Task<Stream>? pendingStream=null;
         ResponseMetadata? metadata=null;var stage=SdkErrorKind.RequestRepresentation;using var body=new MemoryStream();var complete=false;var handedOff=false;
         byte[] Capture()=>body.GetBuffer().AsSpan(0,(int)Math.Min(body.Length,Math.Min(_options.MaxCaptureBytes,_options.MaxResponseBytes))).ToArray();
         try
         {
-            if(_http.DefaultRequestHeaders.Any())throw new SdkException(SdkErrorKind.RequestRepresentation,source);
+            if(options?.MaxRetries is <0 or >10||_http.DefaultRequestHeaders.Any())throw new SdkException(SdkErrorKind.RequestRepresentation,source);
             WireRequest prepared;
             try { prepared=prepare(); }
             catch(CodecException error){throw new SdkException(error.Kind is CodecErrorKind.ResourceLimit or CodecErrorKind.EvaluationFailure?SdkErrorKind.ResourceLimit:SdkErrorKind.RequestValidation,source,codec:error);}
             var server=ProtocolRuntime.SelectServer(operation,_options,options);
             await Security(operation,options,prepared,credential,cancel,server).ConfigureAwait(false);cancel.ThrowIfCancellationRequested();
             var method=operation.GetProperty("method").GetString()!;
-            request=new HttpRequestMessage(new HttpMethod(method),BuildUri(server,operation.GetProperty("path").GetString()!,prepared));
-            foreach(var header in prepared.Headers)if(!request.Headers.TryAddWithoutValidation(header.Key,header.Value))throw new SdkException(SdkErrorKind.RequestRepresentation);
-            if(prepared.Cookies.Count!=0)request.Headers.TryAddWithoutValidation("Cookie",string.Join("; ",prepared.Cookies));
-            AddHeaders(request,options);
-            // ua/v1 attribution is applied last so an explicit caller-supplied
-            // User-Agent header parameter keeps precedence over the automatic value.
-            if(!request.Headers.Contains("User-Agent")&&ResolveUserAgent() is { } userAgent)request.Headers.TryAddWithoutValidation("User-Agent",userAgent);
-            var accept=options?.Accept;
-            if(accept is not null) { MediaRuntime.Parse(accept);request.Headers.Accept.ParseAdd(accept); }
-            else { var types=operation.GetProperty("responses").EnumerateArray().SelectMany(r=>r.GetProperty("media").EnumerateArray()).Select(m=>m.GetProperty("media_type").GetProperty("declared").GetString()!).Distinct(StringComparer.OrdinalIgnoreCase);foreach(var type in types)request.Headers.Accept.ParseAdd(type); }
-            if(prepared.Body is { } encoded)
+            // A message can be sent only once, so every attempt gets its own.
+            HttpRequestMessage Build()
             {
-                var bodyPlan=operation.GetProperty("body");var media=bodyPlan.GetProperty("media");
-                var type=encoded.ContentType??options?.ContentType;
-                if(options?.ContentType is { } requested && MediaRuntime.Match(media,requested)!=encoded.Media)throw new SdkException(SdkErrorKind.RequestRepresentation);
-                type??=media[encoded.Media].GetProperty("media_type").GetProperty("range").GetProperty("kind").GetString()=="concrete"?media[encoded.Media].GetProperty("media_type").GetProperty("declared").GetString():null;
-                if(type is null||MediaRuntime.Match(media,type)!=encoded.Media)throw new SdkException(SdkErrorKind.RequestRepresentation);
-                var representation=media[encoded.Media].GetProperty("representation");var maximum=representation.GetProperty("kind").GetString()=="binary"?representation.GetProperty("bytes").GetProperty("max_bytes").GetInt64():bodyPlan.GetProperty("limits").GetProperty("body").GetInt64();
-                if(encoded.Bytes.Length>maximum)throw new SdkException(SdkErrorKind.ResourceLimit);
-                request.Content=new ByteArrayContent(encoded.Bytes);request.Content.Headers.ContentType=MediaTypeHeaderValue.Parse(type);
+                var message=new HttpRequestMessage(new HttpMethod(method),BuildUri(server,operation.GetProperty("path").GetString()!,prepared));
+                foreach(var header in prepared.Headers)if(!message.Headers.TryAddWithoutValidation(header.Key,header.Value))throw new SdkException(SdkErrorKind.RequestRepresentation);
+                if(prepared.Cookies.Count!=0)message.Headers.TryAddWithoutValidation("Cookie",string.Join("; ",prepared.Cookies));
+                AddHeaders(message,options);
+                // ua/v1 attribution is applied last so an explicit caller-supplied
+                // User-Agent header parameter keeps precedence over the automatic value.
+                if(!message.Headers.Contains("User-Agent")&&ResolveUserAgent() is { } userAgent)message.Headers.TryAddWithoutValidation("User-Agent",userAgent);
+                var accept=options?.Accept;
+                if(accept is not null) { MediaRuntime.Parse(accept);message.Headers.Accept.ParseAdd(accept); }
+                else { var types=operation.GetProperty("responses").EnumerateArray().SelectMany(r=>r.GetProperty("media").EnumerateArray()).Select(m=>m.GetProperty("media_type").GetProperty("declared").GetString()!).Distinct(StringComparer.OrdinalIgnoreCase);foreach(var type in types)message.Headers.Accept.ParseAdd(type); }
+                if(prepared.Body is { } encoded)
+                {
+                    var bodyPlan=operation.GetProperty("body");var media=bodyPlan.GetProperty("media");
+                    var type=encoded.ContentType??options?.ContentType;
+                    if(options?.ContentType is { } requested && MediaRuntime.Match(media,requested)!=encoded.Media)throw new SdkException(SdkErrorKind.RequestRepresentation);
+                    type??=media[encoded.Media].GetProperty("media_type").GetProperty("range").GetProperty("kind").GetString()=="concrete"?media[encoded.Media].GetProperty("media_type").GetProperty("declared").GetString():null;
+                    if(type is null||MediaRuntime.Match(media,type)!=encoded.Media)throw new SdkException(SdkErrorKind.RequestRepresentation);
+                    var representation=media[encoded.Media].GetProperty("representation");var maximum=representation.GetProperty("kind").GetString()=="binary"?representation.GetProperty("bytes").GetProperty("max_bytes").GetInt64():bodyPlan.GetProperty("limits").GetProperty("body").GetInt64();
+                    if(encoded.Bytes.Length>maximum)throw new SdkException(SdkErrorKind.ResourceLimit);
+                    message.Content=new ByteArrayContent(encoded.Bytes);message.Content.Headers.ContentType=MediaTypeHeaderValue.Parse(type);
+                }
+                return message;
             }
+            request=Build();
             stage=SdkErrorKind.Transport;
-            pendingResponse=_http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,cancel);response=await pendingResponse.WaitAsync(cancel).ConfigureAwait(false);pendingResponse=null;
+            var retries=operation.GetProperty("retries");
+            var allowed=retries.ValueKind==JsonValueKind.Null?0:options?.MaxRetries??_options.MaxRetries??retries.GetInt32();
+            for(var attempt=0;;attempt++)
+            {
+                // Null means that the outcome is final. No response is a failed connection.
+                TimeSpan? Again(HttpResponseMessage? answer)=>attempt<allowed&&RetryDelay(attempt,answer) is { } delay&&delay<_options.Timeout-global::System.Diagnostics.Stopwatch.GetElapsedTime(started)?delay:null;
+                TimeSpan wait;
+                try
+                {
+                    pendingResponse=_http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,cancel);response=await pendingResponse.WaitAsync(cancel).ConfigureAwait(false);pendingResponse=null;
+                    if(Again(response) is not { } answered)break;
+                    wait=answered;
+                }
+                catch(HttpRequestException error)when(error.HttpRequestError!=HttpRequestError.ConfigurationLimitExceeded&&!cancel.IsCancellationRequested&&Again(null) is { } failed){pendingResponse=null;wait=failed;}
+                Close(response);response=null;Close(request);request=null;
+                await Task.Delay(wait,cancel).ConfigureAwait(false);request=Build();
+            }
             cancel.ThrowIfCancellationRequested();
             var status=(int)response.StatusCode;var selected=MediaRuntime.Response(operation,status);var responsePlan=selected<0?(JsonElement?)null:operation.GetProperty("responses")[selected];
             metadata=Headers(response,source,responsePlan);var forbidden=MediaRuntime.Forbidden(method,status);var mediaIndex=-1;var dispatchFailed=selected<0;
@@ -348,6 +374,19 @@ internal sealed class HttpRuntime : IDisposable
             if(pendingResponse is not null)_=DisposeLater(pendingResponse);if(pendingStream is not null)_=DisposeLater(pendingStream);
             if(!handedOff){var failed=!Close(stream);failed=!Close(response)||failed;failed=!Close(request)||failed;deadline.Dispose();if(complete&&failed)throw new SdkException(SdkErrorKind.Transport,source,metadata,Capture());}
         }
+    }
+    /// <summary>The wait before the next attempt, or null when the outcome is final.</summary>
+    private static TimeSpan? RetryDelay(int attempt,HttpResponseMessage? response)
+    {
+        if(response is not null)
+        {
+            if((int)response.StatusCode is not (408 or 429 or 500 or 502 or 503 or 504))return null;
+            var stated=response.Headers.RetryAfter;var after=stated?.Delta??stated?.Date-DateTimeOffset.UtcNow;
+            // A server that asks for more than a minute gets its answer to the caller.
+            if(after>=TimeSpan.Zero)return after<=TimeSpan.FromMinutes(1)?after:null;
+        }
+        // Half to all of 0.5, 1, 2, 4 and then 8 seconds: clients that failed together don't come back together.
+        return TimeSpan.FromMilliseconds((500<<Math.Min(attempt,4))*(0.5+Random.Shared.NextDouble()/2));
     }
     private static async Task Security(JsonElement operation,RequestOptions? options,WireRequest request,Func<string,object?> get,CancellationToken token,string server)
     {

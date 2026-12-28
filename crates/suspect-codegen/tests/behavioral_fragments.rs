@@ -377,8 +377,23 @@ fn markers_hold_under_sdk_defaults_and_stay_absent_without() {
 /// TypeScript: its claim is proven through an explicitly configured
 /// `CredentialEnv` policy, not the automatic `<ENV_PREFIX>_API_KEY` service
 /// identity the fragment exercises. C# deliberately claims no
-/// `env-var-credentials` support.
-const COVERAGE_DEBT: &[(&str, &str)] = &[("env-var-credentials", "typescript")];
+/// `env-var-credentials` support. The `retries` claims are proven by the native
+/// suites, which call a server that fails on purpose.
+const COVERAGE_DEBT: &[(&str, &str)] = &[
+    ("env-var-credentials", "typescript"),
+    ("retries", "cpp"),
+    ("retries", "csharp"),
+    ("retries", "dart"),
+    ("retries", "go"),
+    ("retries", "java"),
+    ("retries", "kotlin"),
+    ("retries", "php"),
+    ("retries", "python"),
+    ("retries", "ruby"),
+    ("retries", "rust"),
+    ("retries", "swift"),
+    ("retries", "typescript"),
+];
 
 #[test]
 fn every_feature_claim_has_behavioral_fragment_coverage() {

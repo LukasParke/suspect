@@ -112,6 +112,7 @@ pub(super) fn package(plan: &HttpPlan, package: &PackageConfig, crate_name: &str
         ("http/servers.rs", include_str!("runtime/servers.rs")),
         ("http/parts.rs", include_str!("runtime/parts.rs")),
         ("http/stream.rs", include_str!("runtime/stream.rs")),
+        ("http/retry.rs", include_str!("runtime/retry.rs")),
         ("reqwest_transport.rs", include_str!("reqwest.rs")),
     ] {
         files.insert(format!("rust/src/{name}"), text.into());
@@ -378,7 +379,7 @@ fn root(
     if let Some(oauth) = oauth {
         code.push_str(&oauth.methods);
     }
-    code.push_str("#[cfg(feature=\"reqwest-rustls\")]\nimpl Client<reqwest_transport::ReqwestTransport> {\n    /// Construct a caller-owned no-redirect, no-retry reqwest/rustls client.\n    pub fn with_reqwest(credentials:Credentials)->std::result::Result<Self,reqwest::Error>{Ok(Self::with_transport(reqwest_transport::ReqwestTransport::new()?,credentials))}\n}\n");
+    code.push_str("#[cfg(feature=\"reqwest-rustls\")]\nimpl Client<reqwest_transport::ReqwestTransport> {\n    /// Construct a caller-owned no-redirect reqwest/rustls client.\n    pub fn with_reqwest(credentials:Credentials)->std::result::Result<Self,reqwest::Error>{Ok(Self::with_transport(reqwest_transport::ReqwestTransport::new()?,credentials))}\n}\n");
     if plan.credential_env().is_some() {
         code.push_str("#[cfg(feature=\"http\")]\nmod credential_env;\n");
     }

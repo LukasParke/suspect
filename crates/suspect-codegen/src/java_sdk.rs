@@ -101,6 +101,7 @@ pub struct SdkPlan {
     native_examples: Vec<JavaOperationExample>,
     protocol: crate::http_protocol::ProtocolPlan,
     credential_env: Option<crate::credential_env::CredentialEnvPlan>,
+    retries: crate::http_protocol::RetryPlan,
     attribution: Option<crate::attribution::AttributionDescriptor>,
     pagination: Option<crate::http_protocol::PaginationOutcome>,
     oauth: Option<crate::http_protocol::OAuthPlan>,
@@ -409,6 +410,7 @@ fn plan_sdk_internal(
     };
     let credential_env =
         crate::credential_env::plan_with_defaults(&contract, &wire, protocol_config.credential_env.as_ref(), protocol_config.sdk_defaults.as_ref())?;
+    let retries = crate::http_protocol::plan_retries(&contract, protocol_config.sdk_defaults.as_ref())?;
     let attribution = protocol_config.attribution;
     // Compiled pagination policy: SDK defaults are required, and a policy
     // failure is a plan failure like every other diagnostic.
@@ -540,6 +542,7 @@ fn plan_sdk_internal(
         attribution,
         pagination,
         oauth,
+        retries,
         stream_semantics,
         incoming,
     })

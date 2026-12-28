@@ -99,7 +99,13 @@ fn operations_source(files: &[suspect_codegen::OutFile]) -> String {
 
 fn pagination_options() -> GenerationOptions {
     GenerationOptions {
-        sdk_defaults: Some(SdkDefaults::v1()),
+        sdk_defaults: Some(SdkDefaults {
+            retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                max: 0,
+                ..Default::default()
+            },
+            ..SdkDefaults::v1()
+        }),
         ..GenerationOptions::default()
     }
 }
@@ -414,6 +420,7 @@ fn page_size_options() -> GenerationOptions {
         sdk_defaults: Some(
             serde_json::from_value::<SdkDefaults>(json!({
                 "version": "v1",
+                "retries": {"max": 0},
                 "pagination": {"mode": "auto", "page_size": 5}
             }))
             .unwrap(),

@@ -4,6 +4,8 @@
 //! full test build links one executable per backend rather than one per
 //! file. Run one file with `cargo test -p suspect-codegen --test typescript <file>::`.
 
+#[path = "../support/retries.rs"]
+mod retries;
 #[path = "../typescript_applicators.rs"]
 mod typescript_applicators;
 #[path = "../typescript_codecs.rs"]
@@ -58,6 +60,8 @@ mod typescript_protocol;
 mod typescript_protocol_compatibility;
 #[path = "../typescript_resources.rs"]
 mod typescript_resources;
+#[path = "../typescript_retries.rs"]
+mod typescript_retries;
 #[path = "../typescript_stream_typed.rs"]
 mod typescript_stream_typed;
 #[path = "../typescript_validation.rs"]

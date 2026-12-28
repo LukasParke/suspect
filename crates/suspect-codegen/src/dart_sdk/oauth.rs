@@ -414,7 +414,7 @@ final class MemoryTokenStore implements TokenStore {
 /// Typed OAuth lifecycle failure. Messages never contain token or secret
 /// values; fields carry only safe metadata (kind, scheme, status, server error
 /// code, retry hint).
-final class AuthException implements Exception {
+final class AuthException implements _FinalFailure {
   const AuthException(this.kind, this.scheme, this.message, {this.status, this.serverError, this.retryAfterSeconds});
   final String kind;
   final String scheme;
@@ -783,7 +783,7 @@ const API_REFRESH: &str = r#"
 /// refreshed exactly once with its stored refresh token before serving. There
 /// is no token at all until an authorization or device flow has completed.
 /// Automatic retry hook: when a protected call still fails with a declared
-/// 401, call `refreshToken` explicitly and retry; the SDK itself never retries.
+/// 401, call `refreshToken` explicitly and retry; the SDK itself never retries a 401.
 CredentialProvider createRefreshProvider(String scheme, {String? clientId, String? clientSecret, TokenStore? store, int Function()? clock, OAuthTransport? transport}) {
   final tokenStore = store ?? MemoryTokenStore();
   return (request) async {
@@ -1163,7 +1163,7 @@ const API_REFRESH_DISCOVERY: &str = r#"
 /// refreshed exactly once with its stored refresh token before serving. There
 /// is no token at all until an authorization or device flow has completed.
 /// Automatic retry hook: when a protected call still fails with a declared
-/// 401, call `refreshToken` explicitly and retry; the SDK itself never retries.
+/// 401, call `refreshToken` explicitly and retry; the SDK itself never retries a 401.
 ///
 /// Endpoint resolution follows the compiled precedence: the declared refresh
 /// URL, else the compiled flow's token URL, always wins; otherwise, when the
@@ -1552,7 +1552,7 @@ final class _ServedAttach {
 /// and exactly one replay of the request with the fresh token. The second
 /// response is surfaced whatever it is: a second 401 reaches the caller as
 /// the declared error. The overall budget is one refresh plus one replay,
-/// never nested with other retry policies (requests are not retried today).
+/// for each attempt; automatic retries never react to a 401.
 /// Attaches for stream-protected requirements are never replayed, because
 /// delivered stream data prevents a transparent restart. A refresh failure
 /// surfaces as the typed AuthException instead of a replay. The plain

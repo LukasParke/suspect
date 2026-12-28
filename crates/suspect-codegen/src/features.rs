@@ -99,6 +99,13 @@ pub const FEATURES: &[Feature] = &[
         evidence_marker: None,
         evidence_suffix: "_attribution.rs",
     },
+    Feature {
+        id: "retries",
+        title: "Timeouts and automatic retries",
+        description: "Every call has a deadline; `sdk_defaults.retries` repeats failed calls that are safe to send twice, with backoff and `Retry-After`.",
+        evidence_marker: None,
+        evidence_suffix: "_retries.rs",
+    },
 ];
 
 /// One claim: feature `fi` (index into [`FEATURES`]) is supported by
@@ -213,6 +220,19 @@ const CLAIMS: &[Claim] = &[
     claim(6, 9, "sdk_attribution.rs"),
     claim(6, 10, "swift_attribution.rs"),
     claim(6, 11, "sdk_attribution.rs"),
+    // retries (7)
+    claim(7, 0, "cpp_retries.rs"),
+    claim(7, 1, "csharp_retries.rs"),
+    claim(7, 2, "dart_retries.rs"),
+    claim(7, 3, "go_retries.rs"),
+    claim(7, 4, "java_retries.rs"),
+    claim(7, 5, "kotlin_retries.rs"),
+    claim(7, 6, "php_retries.rs"),
+    claim(7, 7, "python_retries.rs"),
+    claim(7, 8, "ruby_retries.rs"),
+    claim(7, 9, "rust_retries.rs"),
+    claim(7, 10, "swift_retries.rs"),
+    claim(7, 11, "typescript_retries.rs"),
 ];
 
 /// Whether the feature is claimed for the backend, and the evidence file

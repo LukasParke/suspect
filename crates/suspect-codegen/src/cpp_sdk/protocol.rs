@@ -787,6 +787,7 @@ pub(super) fn plan_capabilities(
         });
     }
     let aggregates = state.aggregates;
+    let retries = wire::plan_retries(&contract, config.sdk_defaults.as_ref())?;
     let pagination = match config.sdk_defaults.as_ref() {
         Some(defaults) => {
             let outcome = wire::plan_pagination(&contract, &protocol, Some(defaults))?;
@@ -847,6 +848,7 @@ pub(super) fn plan_capabilities(
         protocol,
         pagination,
         oauth,
+        retries,
         stream_events,
         incoming,
     })

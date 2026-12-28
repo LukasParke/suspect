@@ -394,6 +394,7 @@ pub fn plan_sdk_with_profiles(
         })?;
     let credential_env =
         crate::credential_env::plan_with_defaults(&contract, &protocol, config.credential_env.as_ref(), config.sdk_defaults.as_ref())?;
+    let retries = wire::plan_retries(&contract, config.sdk_defaults.as_ref())?;
     let pagination = if config.sdk_defaults.is_some() {
         Some(wire::plan_pagination(&contract, &protocol, config.sdk_defaults.as_ref())?)
     } else {
@@ -799,6 +800,7 @@ pub fn plan_sdk_with_profiles(
         credential_env,
         pagination,
         oauth,
+        retries,
         incoming,
         incoming_receipts,
         stream_semantics,

@@ -193,6 +193,10 @@ fn oauth_options() -> GenerationOptions {
     GenerationOptions {
         sdk_defaults: Some(SdkDefaults {
             oauth: oauth_config(),
+            retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                max: 0,
+                ..Default::default()
+            },
             ..SdkDefaults::v1()
         }),
         ..GenerationOptions::default()
@@ -205,6 +209,10 @@ fn off_options() -> GenerationOptions {
             oauth: OAuthDefaults {
                 mode: suspect_codegen::http_protocol::OAuthMode::Off,
                 ..oauth_config()
+            },
+            retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                max: 0,
+                ..Default::default()
             },
             ..SdkDefaults::v1()
         }),
@@ -285,7 +293,13 @@ fn oauth_module_emits_exactly_for_executable_schemes() {
     // Control A: the same options against a document without OAuth schemes
     // keep the pre-OAuth bytes identical, with no new file and no re-exports.
     let mut unbound = oauth_options();
-    unbound.sdk_defaults = Some(SdkDefaults::v1());
+    unbound.sdk_defaults = Some(SdkDefaults {
+        retries: suspect_codegen::sdk_defaults::RetryDefaults {
+            max: 0,
+            ..Default::default()
+        },
+        ..SdkDefaults::v1()
+    });
     let control = files_map(&generate(plain_document(), &unbound));
     let baseline = files_map(&generate(plain_document(), &GenerationOptions::default()));
     let differing: Vec<&String> = control
@@ -348,6 +362,10 @@ fn discovery_options() -> GenerationOptions {
                     ),
                 ]),
                 ..OAuthDefaults::default()
+            },
+            retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                max: 0,
+                ..Default::default()
             },
             ..SdkDefaults::v1()
         }),

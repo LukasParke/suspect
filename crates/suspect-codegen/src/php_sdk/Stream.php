@@ -103,7 +103,7 @@ final class CurlBody implements BodyReader
     }
     public static function open(HttpRequest $request): StreamResponse
     {
-        if(!extension_loaded('curl')){throw new SdkError('transport','streaming requires ext-curl or an injected StreamTransport');}
+        if(!extension_loaded('curl')){throw new SdkError('configuration','streaming requires ext-curl or an injected StreamTransport');}
         $body=new self($request);
         try{
             while(!$body->state->headersDone){$body->tick();if($body->state->done&&!$body->state->headersDone){throw new SdkError('transport','response headers incomplete');}}

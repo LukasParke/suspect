@@ -4,6 +4,8 @@
 //! full test build links one executable per backend rather than one per
 //! file. Run one file with `cargo test -p suspect-codegen --test rust <file>::`.
 
+#[path = "../support/retries.rs"]
+mod retries;
 #[path = "../rust_codecs.rs"]
 mod rust_codecs;
 #[path = "../rust_contract.rs"]
@@ -34,6 +36,8 @@ mod rust_protocol;
 mod rust_protocol_resources;
 #[path = "../rust_protocol_v3.rs"]
 mod rust_protocol_v3;
+#[path = "../rust_retries.rs"]
+mod rust_retries;
 #[path = "../rust_serde.rs"]
 mod rust_serde;
 #[path = "../rust_stream_typed.rs"]

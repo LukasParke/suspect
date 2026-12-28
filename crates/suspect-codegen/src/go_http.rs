@@ -349,6 +349,7 @@ pub struct HttpPlan {
     stream_events: Option<stream_events::StreamEventsPlan>,
     incoming: protocol::IncomingPlan,
     incoming_receipts: Vec<incoming::IncomingReceipt>,
+    retries: protocol::RetryPlan,
 }
 
 impl HttpPlan {

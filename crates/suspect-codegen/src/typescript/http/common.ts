@@ -174,7 +174,10 @@ export function decodeUtf8(bytes: Uint8Array): string { return new TextDecoder('
 export function capture(bytes: Uint8Array, maximum: number): { rawCapture: string; truncated: boolean } {
     return { rawCapture: new TextDecoder().decode(bytes.subarray(0, maximum)), truncated: bytes.byteLength > maximum };
 }
-export function cancelError(operation: ValidationSource, source: ValidationSource, signal: AbortSignal): RuntimeError<'cancelled'> {
+/** The abort reason of our own timer, so it can't be taken for the caller's signal. */
+class Expired { constructor(readonly milliseconds: number) {} }
+export function cancelError(operation: ValidationSource, source: ValidationSource, signal: AbortSignal): RuntimeError<'cancelled' | 'timeout'> {
+    if (signal.reason instanceof Expired) return new RuntimeError('timeout', `the call took longer than ${signal.reason.milliseconds} ms`, operation, source);
     return new RuntimeError('cancelled', 'operation was cancelled', operation, source, signal.reason);
 }
 export function cancelBody(response: Response, reason?: unknown): void {
@@ -189,6 +192,8 @@ export class Control {
     private readonly parentAbort: (() => void) | undefined;
     private readonly rejectAbort: () => void;
     private disposed = false;
+    private timer: ReturnType<typeof setTimeout> | undefined;
+    private deadline = Infinity;
     constructor(readonly operation: ValidationSource, private readonly parent?: AbortSignal) {
         let reject!: (error: unknown) => void;
         this.aborted = new Promise<never>((_, rejecter) => { reject = rejecter; });
@@ -205,10 +210,25 @@ export class Control {
     check(source: ValidationSource = this.operation): void {
         if (this.signal.aborted) throw cancelError(this.operation, source, this.signal);
     }
+    /** Ends the call after this long, unless `untimed` comes first. */
+    limit(milliseconds: number): void {
+        this.deadline = Date.now() + milliseconds;
+        this.timer = setTimeout(() => this.controller.abort(new Expired(milliseconds)), milliseconds);
+    }
+    /** A started stream lasts as long as its reader wants. */
+    untimed(): void { clearTimeout(this.timer); this.deadline = Infinity; }
+    /** Whether the call still has time after waiting this long. */
+    allows(milliseconds: number): boolean { return Date.now() + milliseconds < this.deadline; }
+    async wait(milliseconds: number): Promise<void> {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try { await this.race(new Promise<void>(resolve => { timer = setTimeout(resolve, milliseconds); })); }
+        finally { clearTimeout(timer); }
+    }
     race<T>(promise: Promise<T>): Promise<T> { this.check(); return Promise.race([promise, this.aborted]); }
     dispose(): void {
         if (this.disposed) return;
         this.disposed = true;
+        clearTimeout(this.timer);
         if (this.parentAbort !== undefined) this.parent!.removeEventListener('abort', this.parentAbort);
         this.signal.removeEventListener('abort', this.rejectAbort);
     }

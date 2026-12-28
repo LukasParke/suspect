@@ -157,6 +157,10 @@ fn oauth_options() -> GenerationOptions {
     GenerationOptions {
         sdk_defaults: Some(SdkDefaults {
             oauth: oauth_config(),
+            retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                max: 0,
+                ..Default::default()
+            },
             ..SdkDefaults::v1()
         }),
         ..GenerationOptions::default()
@@ -169,6 +173,10 @@ fn off_options() -> GenerationOptions {
             oauth: OAuthDefaults {
                 mode: suspect_codegen::http_protocol::OAuthMode::Off,
                 ..oauth_config()
+            },
+            retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                max: 0,
+                ..Default::default()
             },
             ..SdkDefaults::v1()
         }),
@@ -214,7 +222,7 @@ fn oauth_part_emits_exactly_for_executable_schemes() {
         "final class TokenSet {",
         "abstract interface class TokenStore {",
         "final class MemoryTokenStore implements TokenStore {",
-        "final class AuthException implements Exception {",
+        "final class AuthException implements _FinalFailure {",
         // Frozen compiled descriptors carry the plan, including configuration
         // supplements and the compiled client authentication.
         "\"serviceOAuth\": CompiledScheme(\"serviceOAuth\", \"oauth2\", 30, null, \"https://auth.oauth.test/revoke\", \"https://auth.oauth.test/introspect\", \"SUSPECT_OAUTH_CLIENT_ID\", \"SUSPECT_OAUTH_CLIENT_SECRET\", <CompiledFlow>[",
@@ -301,7 +309,13 @@ fn oauth_part_emits_exactly_for_executable_schemes() {
     // Control A: the same options against a document without OAuth schemes
     // keep the pre-OAuth bytes identical, with no new files.
     let mut unbound = oauth_options();
-    unbound.sdk_defaults = Some(SdkDefaults::v1());
+    unbound.sdk_defaults = Some(SdkDefaults {
+        retries: suspect_codegen::sdk_defaults::RetryDefaults {
+            max: 0,
+            ..Default::default()
+        },
+        ..SdkDefaults::v1()
+    });
     let control = files_map(&generate(plain_document(), &unbound));
     let baseline = files_map(&generate(plain_document(), &GenerationOptions::default()));
     assert_unchanged(
@@ -366,6 +380,10 @@ fn plan_carries_the_oauth_plan_only_when_configured() {
             },
             sdk_defaults: Some(SdkDefaults {
                 oauth: oauth_config(),
+                retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                    max: 0,
+                    ..Default::default()
+                },
                 ..SdkDefaults::v1()
             }),
             ..Default::default()
@@ -515,6 +533,10 @@ fn discovery_options() -> GenerationOptions {
                 .collect(),
                 ..OAuthDefaults::default()
             },
+            retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                max: 0,
+                ..Default::default()
+            },
             ..SdkDefaults::v1()
         }),
         ..GenerationOptions::default()
@@ -636,6 +658,10 @@ fn discovery_plan_carries_the_compiled_discovery_urls() {
                     .sdk_defaults
                     .expect("discovery defaults")
                     .oauth,
+                retries: suspect_codegen::sdk_defaults::RetryDefaults {
+                    max: 0,
+                    ..Default::default()
+                },
                 ..SdkDefaults::v1()
             }),
             ..Default::default()
@@ -960,7 +986,7 @@ fn replay_lifecycle_is_static_and_the_plain_part_is_unchanged() {
     assert!(
         plain_oauth.contains("CredentialProvider createClientCredentialsProvider(String scheme,")
     );
-    assert!(plain_oauth.contains("the SDK itself never retries."));
+    assert!(plain_oauth.contains("the SDK itself never retries a 401."));
     let again = generate(oauth_document(), &oauth_options());
     for (plain, other) in plain.iter().zip(again.iter()) {
         assert_eq!(plain.path, other.path);

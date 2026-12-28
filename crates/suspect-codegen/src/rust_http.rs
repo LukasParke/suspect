@@ -89,6 +89,10 @@ pub fn source_assets() -> &'static [(&'static str, &'static [u8])] {
             include_bytes!("rust_http/runtime/stream.rs"),
         ),
         (
+            "rust_http/runtime/retry.rs",
+            include_bytes!("rust_http/runtime/retry.rs"),
+        ),
+        (
             "rust_http/reqwest.rs",
             include_bytes!("rust_http/reqwest.rs"),
         ),
@@ -415,6 +419,7 @@ pub struct HttpPlan {
     stream_events: Vec<stream_events::StreamEventsEntry>,
     incoming: Option<http_protocol::IncomingPlan>,
     incoming_receipts: Vec<incoming::IncomingReceipt>,
+    retries: http_protocol::RetryPlan,
 }
 
 /// One security requirement bound to its allocated credential constructor.

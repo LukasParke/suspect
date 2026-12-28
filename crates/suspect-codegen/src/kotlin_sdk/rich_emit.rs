@@ -101,7 +101,7 @@ pub(super) fn package(plan: &Plan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>> 
         format!("src/main/resources/{prefix}/validation.json"),
         serde_json::to_string(&plan.program).unwrap(),
     );
-    let protocol = crate::shared_json::data(&plan.protocol().runtime_data());
+    let protocol = crate::shared_json::data(&plan.retries.program(plan.protocol()));
     if protocol.len() > 16 * 1024 * 1024 {
         return Err(vec![diagnostic(
             &plan.contract,
@@ -846,8 +846,8 @@ fn reference(plan: &Plan) -> String {
     out
 }
 /// The shared guide.
-fn guide(_plan: &Plan) -> String {
-    include_str!("guide.md").to_owned()
+fn guide(plan: &Plan) -> String {
+    include_str!("guide.md").replace("{{retries}}", &plan.retries.guide("maxRetries"))
 }
 fn readme(plan: &Plan, samples: &samples::Samples<'_>) -> String {
     let (group, artifact, version) = (

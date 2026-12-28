@@ -1583,8 +1583,8 @@ const REPLAY_CREDENTIALS_PLAIN: &str = r#"
      * preserving method, URL and body while regenerating headers through the
      * normal attach path. The second response is surfaced whatever it is: a
      * second 401 reaches the caller as the declared error. The overall budget
-     * is one refresh plus one replay, never nested with other retry policies
-     * (requests are not retried today). Attaches for stream-protected
+     * is one refresh plus one replay, for each attempt; automatic retries never
+     * react to a 401. Attaches for stream-protected
      * requirements are never replayed, because delivered stream data prevents
      * a transparent restart. A refresh failure surfaces as the typed
      * {@link AuthException} instead of a replay. The plain provider keeps

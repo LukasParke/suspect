@@ -117,6 +117,7 @@ pub struct SdkPlan {
     operations: Vec<PlannedOperation>,
     credentials: BTreeMap<SourceId, PlannedCredential>,
     credential_env: Option<crate::credential_env::CredentialEnvPlan>,
+    retries: crate::http_protocol::RetryPlan,
     aggregates: Vec<PlannedAggregate>,
     program: OwnedProgram,
     examples: examples::ExamplePlan,

@@ -56,7 +56,17 @@ Inject a standard `java.net.http.HttpClient` with `.httpClient(transport)`.
 It must disable redirects, cookies and implicit authentication. It remains
 caller-owned, while the SDK still enforces its own deadlines and cancellation.
 SDK-created transports disable redirect following, cookie persistence and
-environment proxy selection. No SDK retries or pagination loops are inferred.
+environment proxy selection.
+
+### Timeouts and retries
+
+A call may take 30 seconds, with its retries and the whole body. `timeout` on the
+options or on `RequestOptions` replaces this.
+
+{{retries}}
+
+Java's own `HttpClient` may also open a new connection for a `GET` whose
+connection closed before any answer, whatever `maxRetries` says.
 
 `maxResponseBytes`, `maxRequestBytes`, `maxUrlBytes`, `maxHeaderBytes`,
 `maxStreamBufferBytes`, `maxCaptureBytes` and `codecLimits` make resource policies
@@ -115,7 +125,7 @@ incomplete capture. Codec failures retain `schemaSource()` and `instancePath()`.
 
 `RequestOptions.builder()` provides per-call `serverUrl`, `documentUrl`,
 `serverIndex`, `serverName`, `serverVariable`, `securityAlternative`, `accept` and
-`timeout` choices. A per-call server name/index overrides the default source
+`timeout` and `maxRetries` choices. A per-call server name/index overrides the default source
 selection. Explicit URLs are absolute HTTP(S) bases. Relative source servers
 resolve against their document's retrieval URL; local files need an explicit
 HTTP `documentUrl`. Variables use literal substitution with source defaults,

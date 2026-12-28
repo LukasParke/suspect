@@ -2,6 +2,7 @@
 require 'net/http'
 require 'uri'
 require 'openssl'
+require 'time'
 require 'timeout'
 
 module __NAMESPACE__
@@ -46,7 +47,7 @@ module __NAMESPACE__
     end
   end
 
-  # Thread-safe explicit caller cancellation, with no inferred retry behavior.
+  # Thread-safe explicit caller cancellation.
   class CancellationToken
     def initialize = (@mutex, @cancelled, @listeners = Mutex.new, false, {})
     def cancel
@@ -151,7 +152,7 @@ module __NAMESPACE__
   end
 
   # One connection per exchange. Exact method tokens, verified TLS, no proxy,
-  # redirect, decompression, auto-auth, or retry behavior.
+  # redirect, decompression, auto-auth, or retry behavior: the client repeats.
   class NetHTTPTransport
     def exchange(request:, context:)
       uri = ::URI.parse(request.url)
@@ -235,6 +236,22 @@ module __NAMESPACE__
       end
       out.each_value(&:freeze); out.freeze
     end
+    CONNECTION_ERRORS = [::IOError, ::SocketError, ::SystemCallError, ::OpenSSL::SSL::SSLError].freeze
+    # Seconds before the next attempt, or nil when the outcome is final. No
+    # response is a failed connection.
+    def retry_delay(attempt, response)
+      if response
+        return nil unless [408, 429, 500, 502, 503, 504].include?(response.status)
+        _, stated = response.headers.find { |name, _| name.casecmp?('retry-after') }
+        stated = Array(stated).first.to_s.strip
+        wait = /\A[0-9]+\z/.match?(stated) ? stated.to_i : (::Time.httpdate(stated) - ::Time.now rescue -1)
+        # A server that asks for more than a minute gets its answer to the caller.
+        return (wait if wait <= 60) unless wait.negative?
+      end
+      # Half to all of 0.5, 1, 2, 4 and then 8 seconds: clients that failed
+      # together don't come back together.
+      0.5 * 2**[attempt, 4].min * (0.5 + ::Random.rand / 2)
+    end
     # ua/v1 application identity: `<name>` or `<name>/<version>` of RFC 9110 tokens.
     def application_identity?(value)
       name, slash, version = value.partition('/')
@@ -252,8 +269,10 @@ module __NAMESPACE__
     # attribution header with a caller identity (RFC 9110 token or token/version).
     # `allow_insecure_http: true` permits a plain-HTTP `server_url:` to a
     # non-loopback host; source-declared servers keep their scheme regardless.
+    # `max_retries:` is how often a failed call is sent again when that is safe,
+    # 0 through 10; nil keeps the SDK's default.
     def initialize(auth: {}, credential_provider: nil, security: UNSET, transport: nil, server_url: nil, allow_insecure_http: false,
-                   server: UNSET, server_variables: {}, document_url: nil, timeout: 30.0,
+                   server: UNSET, server_variables: {}, document_url: nil, timeout: 30.0, max_retries: nil,
                    max_response_bytes: Internal::POLICY[:max_response_bytes], max_capture_bytes: Internal::POLICY[:max_capture_bytes],
                    user_agent: UNSET, application_id: nil)
       raise ArgumentError, 'auth must be a string-keyed Hash' unless auth.instance_of?(Hash) && auth.keys.all? { |k| k.instance_of?(String) }
@@ -270,6 +289,8 @@ module __NAMESPACE__
       @server_url = server_url && Internal.server_url(server_url, loopback_only: !allow_insecure_http)
       @server, @server_variables, @document_url = server, server_variables.dup.freeze, document_url&.dup&.freeze
       @timeout = timeout; ExchangeContext.new(timeout: timeout, cancellation: nil, operation_id: '', source: '')
+      raise ArgumentError, 'max_retries must be an Integer from 0 to 10 or nil' unless max_retries.nil? || (max_retries.instance_of?(Integer) && max_retries.between?(0, 10))
+      @max_retries = max_retries
       @max_response_bytes = Internal.bounded_limit(max_response_bytes, Internal::POLICY[:max_response_bytes], 'max_response_bytes')
       @max_capture_bytes = Internal.bounded_limit(max_capture_bytes, [Internal::POLICY[:max_capture_bytes], @max_response_bytes].min, 'max_capture_bytes')
       raise ArgumentError, 'user_agent must be a String, nil or unset' unless user_agent.equal?(UNSET) || user_agent.nil? || user_agent.instance_of?(String)
@@ -305,28 +326,32 @@ module __NAMESPACE__
       lease = nil; streaming = false
       context.run do
         request = prepare_request(op, parameters, body, content_type, accept, security, server, server_variables, document_url)
-        if op[:streaming]
-          lease = Internal::ExchangeLease.new(@transport, request, context)
-          response = consume_response(op, lease, context, limit, capture)
-          streaming = response.data.is_a?(ItemStream)
-          response
-        else
-          yielded = false; result = nil
-          @transport.exchange(request: request, context: context) do |wire|
-            begin
-              raise TransportError, 'transport yielded multiple responses' if yielded
-              yielded = true
-              result = consume_response(op, wire, context, limit, capture)
-            ensure
-              primary = $!
-              begin wire.close
-              rescue StandardError
-                raise unless primary
+        repeated(op, context) do |answered|
+          if op[:streaming]
+            lease = Internal::ExchangeLease.new(@transport, request, context)
+            answered.call(lease)
+            response = consume_response(op, lease, context, limit, capture)
+            streaming = response.data.is_a?(ItemStream)
+            response
+          else
+            yielded = false; result = nil
+            @transport.exchange(request: request, context: context) do |wire|
+              begin
+                raise TransportError, 'transport yielded multiple responses' if yielded
+                yielded = true
+                answered.call(wire)
+                result = consume_response(op, wire, context, limit, capture)
+              ensure
+                primary = $!
+                begin wire.close
+                rescue StandardError
+                  raise unless primary
+                end
               end
             end
+            raise TransportError, 'transport did not yield a response' unless yielded
+            result
           end
-          raise TransportError, 'transport did not yield a response' unless yielded
-          result
         end
       end
     rescue SdkError
@@ -338,6 +363,36 @@ module __NAMESPACE__
       raise TransportError.new('the request failed', source: op[:source], operation_id: op[:id]), cause: error
     ensure
       lease&.close unless streaming
+    end
+
+    # Runs the block until its outcome is final. The block passes every response
+    # to its argument, which leaves the block when the call is to be repeated.
+    def repeated(op, context)
+      retries = op[:wire].fetch('retries')
+      retries = retries.nil? ? 0 : @max_retries || Internal::Wire.integer(retries)
+      attempt = 0
+      while true
+        again, wait, started = Object.new, nil, false
+        delay = lambda do |response|
+          stated = Internal.retry_delay(attempt, response) if attempt < retries
+          stated if stated && stated < context.remaining
+        end
+        catch(again) do
+          return yield(lambda do |response|
+            started = true
+            wait = delay.call(response)
+            next if wait.nil?
+            response.close
+            throw again
+          end)
+        rescue TransportError, *Internal::CONNECTION_ERRORS => error
+          error = error.cause if error.is_a?(TransportError)
+          wait = delay.call(nil) if !started && Internal::CONNECTION_ERRORS.any? { |kind| error.is_a?(kind) }
+          raise if wait.nil?
+        end
+        attempt += 1
+        sleep(wait)
+      end
     end
 
     def attach(headers, queries, cookies, ownership, location, name, value, source)

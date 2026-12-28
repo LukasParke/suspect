@@ -215,7 +215,7 @@ and overflow is an explicit error.
 | Queued stream transport bytes | 64 KiB |
 | Raw failure capture | 8 MiB, independently configurable |
 | Headers | 256 fields / 64 KiB |
-| Timeout | 60 seconds, positive finite values up to one day |
+| Timeout | 30 seconds, positive finite values up to one day |
 
 ### Transport
 
@@ -224,9 +224,9 @@ and overflow is an explicit error.
 an ephemeral session for each transfer, disables cookie/cache/credential storage,
 rejects redirects and bounds response accumulation in delegate callbacks,
 including responses without Content-Length. It invalidates its session on
-completion, error, size rejection or cancellation. No operation retries
-([ADR 0025](../../adr/0025-one-http-exchange-per-call.md)); pagination is generated only
-through an `sdk_defaults` policy.
+completion, error, size rejection or cancellation. Automatic
+retries follow the [SDK generation guide](../../guide/sdk-generation.md#timeouts-and-retries);
+pagination is generated only through an `sdk_defaults` policy.
 
 The one `@unchecked Sendable` type is the private URLSession delegate state
 holder. Its mutable state is protected by a lock; continuations and external

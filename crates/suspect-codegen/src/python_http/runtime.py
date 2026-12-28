@@ -4,9 +4,12 @@ from __future__ import annotations
 import inspect
 import math
 import platform
+import random
 import re
 import sys
+import time
 from collections.abc import AsyncIterable, AsyncIterator, Iterable, Iterator, Mapping
+from email.utils import parsedate_to_datetime
 from types import MappingProxyType
 from typing import Any, Self, cast
 from urllib.parse import unquote
@@ -36,6 +39,54 @@ def _validate_application_id(value: str | None) -> str | None:
     if not value or len(value) > 128 or _APPLICATION_ID.fullmatch(value) is None:
         raise ValueError('application_id must be <name> or <name>/<version> of RFC 9110 tokens, e.g. "acme-chatbot/7"')
     return value
+
+
+_TEMPORARY = frozenset({408, 429, 500, 502, 503, 504})
+
+
+def _checked_retries(value: int | None) -> int | None:
+    if value is not None and (type(value) is not int or not 0 <= value <= 10):
+        raise ValueError('max_retries must be a whole number from 0 to 10')
+    return value
+
+
+def _connection_failed(error: Exception) -> bool:
+    # A timeout has used up the time that the caller allowed.
+    return isinstance(error, (httpx.TransportError, OSError)) and not isinstance(error, (httpx.TimeoutException, TimeoutError))
+
+
+def _retry_delay(attempt: int, response: httpx.Response | None) -> float | None:
+    """Seconds until the next attempt, or ``None`` when the outcome is final."""
+    if response is not None:
+        if response.status_code not in _TEMPORARY:
+            return None
+        stated = response.headers.get('retry-after', '').strip()
+        wait = -1.0
+        if stated.isascii() and stated.isdigit():
+            wait = float(stated[:9])
+        elif stated:
+            try:
+                wait = parsedate_to_datetime(stated).timestamp() - time.time()
+            except (ValueError, OverflowError, OSError):
+                pass
+        # A server that asks for more than a minute gets its answer to the caller.
+        if wait > 60:
+            return None
+        if wait >= 0:
+            return wait
+    # Half to all of 0.5, 1, 2, 4 and then 8 seconds: clients that failed
+    # together don't come back together.
+    return min(8.0, 0.5 * 2.0 ** attempt) * random.uniform(0.5, 1.0)
+
+
+async def _sleep(seconds: float) -> None:
+    # A dependency of httpx that also works on trio. It is slow to load, and few calls need it.
+    import anyio
+    await anyio.sleep(seconds)
+
+
+def _transport_error(error: Exception, source: Source) -> SdkError:
+    return SdkError('timeout' if isinstance(error, httpx.TimeoutException) else 'transport', source, cause=error)
 
 
 def server_url(op: Operation, override: str | None, selected: int | str, variables: Mapping[str, str], document_url: str | None, allow_insecure_http: bool = False) -> str:
@@ -309,7 +360,7 @@ class SyncResponse(RawResponse):
         except SdkError:
             raise
         except Exception as error:
-            raise self.failure('transport', error, truncated=True) from None
+            raise self.failure('timeout' if isinstance(error, httpx.TimeoutException) else 'transport', error, truncated=True) from None
 
     def close(self, primary: BaseException | None = None) -> None:
         if self.closed:
@@ -354,7 +405,7 @@ class AsyncResponse(RawResponse):
         except SdkError:
             raise
         except Exception as error:
-            raise self.failure('transport', error, truncated=True) from None
+            raise self.failure('timeout' if isinstance(error, httpx.TimeoutException) else 'transport', error, truncated=True) from None
 
     async def close(self, primary: BaseException | None = None) -> None:
         if self.closed:
@@ -381,7 +432,9 @@ class _Base:
     def _configure(self, auth: Mapping[str, Credential] | None, override: str | None, selected: int | str,
                    variables: Mapping[str, str] | None, document: str | None, security: int | None,
                    maximum: int | None, capture: int, timeout: float | None,
-                   user_agent: str | None = _AUTO, application_id: str | None = None, allow_insecure_http: bool = False) -> None:
+                   user_agent: str | None = _AUTO, application_id: str | None = None, allow_insecure_http: bool = False,
+                   max_retries: int | None = None) -> None:
+        self._max_retries = _checked_retries(max_retries)
         if type(allow_insecure_http) is not bool:
             raise ValueError('allow_insecure_http must be a bool')
         self._allow_insecure_http = allow_insecure_http
@@ -411,6 +464,11 @@ class _Base:
             identity = self._application_id
         return ('suspect/' + plan['suspect_version'] + ' ' + identity
                 + ' (python/' + platform.python_version() + '; openapi/' + plan['spec_version'] + ')')
+
+    def _retries(self, op: Operation) -> int:
+        if op.retries is None:
+            return 0
+        return op.retries if self._max_retries is None else self._max_retries
 
     def _prepare(self, op: Operation, encoded_parameters: list[tuple[str, str, str]], body: bytes | None,
                  content_type: str | None, attachments: list[tuple[str, str, str]], base: str) -> tuple[httpx.Request, int]:
@@ -502,8 +560,8 @@ class SyncClient(_Base):
                  transport: httpx.BaseTransport | None = None, max_response_bytes: int | None = None,
                  max_capture_bytes: int = 4096, timeout: float | None = 30,
                  user_agent: str | None = _AUTO, application_id: str | None = None,
-                 allow_insecure_http: bool = False) -> None:
-        self._configure(auth, server_url, server, server_variables, document_url, auth_alternative, max_response_bytes, max_capture_bytes, timeout, user_agent, application_id, allow_insecure_http)
+                 allow_insecure_http: bool = False, max_retries: int | None = None) -> None:
+        self._configure(auth, server_url, server, server_variables, document_url, auth_alternative, max_response_bytes, max_capture_bytes, timeout, user_agent, application_id, allow_insecure_http, max_retries)
         self._owned = transport is None
         self._transport = httpx.HTTPTransport(trust_env=False, retries=0) if transport is None else transport
         self._responses: set[SyncResponse] = set()
@@ -543,10 +601,23 @@ class SyncClient(_Base):
         base = server_url(op, self._server_url, self._server, self._variables, self._document_url, self._allow_insecure_http)
         attachments = auth_runtime.resolve(self._auth, op.wire['security'], self._security, op.source, op.max_request_bytes, effective_server_url=base)
         request, maximum = self._prepare(op, params, payload, content, attachments, base)
-        try:
-            response = self._transport.handle_request(request)
-        except Exception as error:
-            raise SdkError('transport', op.source, cause=error) from None
+        retries = self._retries(op)
+        for attempt in range(retries + 1):
+            try:
+                response = self._transport.handle_request(request)
+            except Exception as error:
+                delay = _retry_delay(attempt, None) if attempt < retries and _connection_failed(error) else None
+                if delay is None:
+                    raise _transport_error(error, op.source) from None
+            else:
+                delay = None if attempt == retries else _retry_delay(attempt, response)
+                if delay is None:
+                    break
+                try:
+                    response.close()
+                except Exception as error:
+                    raise _transport_error(error, op.source) from None
+            time.sleep(delay)
         raw = SyncResponse(self, op, response, maximum, self._max_capture)
         streaming = False
         try:
@@ -587,8 +658,8 @@ class AsyncClientBase(_Base):
                  transport: httpx.AsyncBaseTransport | None = None, max_response_bytes: int | None = None,
                  max_capture_bytes: int = 4096, timeout: float | None = 30,
                  user_agent: str | None = _AUTO, application_id: str | None = None,
-                 allow_insecure_http: bool = False) -> None:
-        self._configure(auth, server_url, server, server_variables, document_url, auth_alternative, max_response_bytes, max_capture_bytes, timeout, user_agent, application_id, allow_insecure_http)
+                 allow_insecure_http: bool = False, max_retries: int | None = None) -> None:
+        self._configure(auth, server_url, server, server_variables, document_url, auth_alternative, max_response_bytes, max_capture_bytes, timeout, user_agent, application_id, allow_insecure_http, max_retries)
         self._owned = transport is None
         self._transport = httpx.AsyncHTTPTransport(trust_env=False, retries=0) if transport is None else transport
         self._responses: set[AsyncResponse] = set()
@@ -628,10 +699,23 @@ class AsyncClientBase(_Base):
         base = server_url(op, self._server_url, self._server, self._variables, self._document_url, self._allow_insecure_http)
         attachments = await auth_runtime.resolve_async(self._auth, op.wire['security'], self._security, op.source, op.max_request_bytes, effective_server_url=base)
         request, maximum = self._prepare(op, params, payload, content, attachments, base)
-        try:
-            response = await self._transport.handle_async_request(request)
-        except Exception as error:
-            raise SdkError('transport', op.source, cause=error) from None
+        retries = self._retries(op)
+        for attempt in range(retries + 1):
+            try:
+                response = await self._transport.handle_async_request(request)
+            except Exception as error:
+                delay = _retry_delay(attempt, None) if attempt < retries and _connection_failed(error) else None
+                if delay is None:
+                    raise _transport_error(error, op.source) from None
+            else:
+                delay = None if attempt == retries else _retry_delay(attempt, response)
+                if delay is None:
+                    break
+                try:
+                    await response.aclose()
+                except Exception as error:
+                    raise _transport_error(error, op.source) from None
+            await _sleep(delay)
         raw = AsyncResponse(self, op, response, maximum, self._max_capture)
         streaming = False
         try:

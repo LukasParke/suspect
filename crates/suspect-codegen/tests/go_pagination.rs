@@ -91,7 +91,9 @@ fn generate(options: &GenerationOptions) -> Vec<OutFile> {
 
 fn configured_options() -> GenerationOptions {
     GenerationOptions {
-        sdk_defaults: Some(serde_json::from_value(json!({"version":"v1"})).unwrap()),
+        sdk_defaults: Some(
+            serde_json::from_value(json!({"version":"v1","retries":{"max":0}})).unwrap(),
+        ),
         ..Default::default()
     }
 }
@@ -171,7 +173,8 @@ fn policy_without_paginated_operations_emits_nothing_new() {
     let off = GenerationOptions {
         sdk_defaults: Some(
             serde_json::from_value(json!({
-                "version":"v1","pagination":"off"
+                "version":"v1",
+                "retries": {"max": 0},"pagination":"off"
             }))
             .unwrap(),
         ),
@@ -199,7 +202,9 @@ fn plan_carries_the_pagination_outcome_only_when_configured() {
         contract.clone(),
         &selected,
         go_http::HttpConfig {
-            sdk_defaults: Some(serde_json::from_value(json!({"version":"v1"})).unwrap()),
+            sdk_defaults: Some(
+                serde_json::from_value(json!({"version":"v1","retries":{"max":0}})).unwrap(),
+            ),
             ..Default::default()
         },
     )
@@ -503,6 +508,7 @@ fn page_size_options() -> GenerationOptions {
         sdk_defaults: Some(
             serde_json::from_value(json!({
                 "version": "v1",
+                "retries": {"max": 0},
                 "pagination": {"mode": "auto", "page_size": 5}
             }))
             .unwrap(),

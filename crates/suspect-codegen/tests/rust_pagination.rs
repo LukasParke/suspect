@@ -119,7 +119,8 @@ fn configured_options() -> GenerationOptions {
     GenerationOptions {
         sdk_defaults: Some(
             serde_json::from_value::<SdkDefaults>(json!({
-                "version":"v1","pagination":"auto"
+                "version":"v1",
+                "retries": {"max": 0},"pagination":"auto"
             }))
             .unwrap(),
         ),
@@ -156,7 +157,8 @@ fn sdk_defaults_compile_pagination_selection_into_the_plan() {
     .into_result()
     .unwrap();
     let defaults: SdkDefaults =
-        serde_json::from_value(json!({"version":"v1","pagination":"auto"})).unwrap();
+        serde_json::from_value(json!({"version":"v1", "retries": {"max": 0},"pagination":"auto"}))
+            .unwrap();
     let outcome =
         suspect_codegen::http_protocol::plan_pagination(&contract, &protocol, Some(&defaults))
             .unwrap();
@@ -185,7 +187,8 @@ fn sdk_defaults_compile_pagination_selection_into_the_plan() {
         suspect_codegen::rust_http::HttpConfig {
             sdk_defaults: Some(
                 serde_json::from_value(json!({
-                    "version":"v1","pagination":"auto"
+                    "version":"v1",
+                    "retries": {"max": 0},"pagination":"auto"
                 }))
                 .unwrap(),
             ),
@@ -355,6 +358,7 @@ fn manual_document() -> Value {
 fn manual_defaults() -> SdkDefaults {
     serde_json::from_value(json!({
         "version":"v1",
+        "retries": {"max": 0},
         "pagination": {"mode":"auto","operations":{
             "listRows": {
                 "pattern":"page-number",
@@ -730,6 +734,7 @@ fn page_size_options() -> GenerationOptions {
         sdk_defaults: Some(
             serde_json::from_value::<SdkDefaults>(json!({
                 "version": "v1",
+                "retries": {"max": 0},
                 "pagination": {"mode": "auto", "page_size": 5}
             }))
             .unwrap(),

@@ -313,7 +313,7 @@ fn operation_source(
             )
             .unwrap();
         }
-        out.push_str("auto request = detail::prepare_request(operation, parameters, std::move(body), credentials, settings, context);\nauto opened = detail::open_exchange(transport_, request, settings, operation.source);\nif (!opened) {\n    auto error = std::move(opened).error(); error.operation_source = operation.source; error.operation_id = operation.id;\n");
+        out.push_str("auto request = detail::prepare_request(operation, parameters, std::move(body), credentials, settings, context);\nauto opened = detail::open_exchange(transport_, request, settings, operation);\nif (!opened) {\n    auto error = std::move(opened).error(); error.operation_source = operation.source; error.operation_id = operation.id;\n");
         writeln!(
             out,
             "    return Outcome::failure({}(std::in_place_type<SdkError>, std::move(error)));\n}}",

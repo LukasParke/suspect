@@ -142,6 +142,7 @@ fn discovery_options() -> GenerationOptions {
         sdk_defaults: Some(
             serde_json::from_value(json!({
                 "version": "v1",
+                "retries": {"max": 0},
                 "oauth": {"schemes": {
                     "identity": {
                         "client_id_env": "PHP_OAUTH_CLIENT_ID",
@@ -206,6 +207,7 @@ fn configured() -> GenerationOptions {
         sdk_defaults: Some(
             serde_json::from_value(json!({
                 "version": "v1",
+                "retries": {"max": 0},
                 "oauth": {"schemes": {"service": {
                     "client_id_env": "PHP_OAUTH_CLIENT_ID",
                     "client_secret_env": "PHP_OAUTH_CLIENT_SECRET",
@@ -324,6 +326,7 @@ fn oauth_file_emits_only_under_a_usable_scheme() {
             sdk_defaults: Some(
                 serde_json::from_value(json!({
                     "version": "v1",
+                    "retries": {"max": 0},
                     "oauth": {"schemes": {"legacy": {"client_id_env": "PHP_OAUTH_CLIENT_ID"}}}
                 }))
                 .unwrap(),
@@ -352,7 +355,10 @@ fn oauth_file_emits_only_under_a_usable_scheme() {
         &service_document(),
         &GenerationOptions {
             sdk_defaults: Some(
-                serde_json::from_value(json!({"version": "v1", "oauth": "off"})).unwrap(),
+                serde_json::from_value(
+                    json!({"version": "v1", "retries": {"max": 0}, "oauth": "off"}),
+                )
+                .unwrap(),
             ),
             ..Default::default()
         },
@@ -1162,6 +1168,7 @@ fn code_only_options() -> GenerationOptions {
         sdk_defaults: Some(
             serde_json::from_value(json!({
                 "version": "v1",
+                "retries": {"max": 0},
                 "oauth": {"schemes": {"userOAuth": {
                     "client_id_env": "PHP_OAUTH_CODE_ONLY_ID",
                     "client_secret_env": "PHP_OAUTH_CODE_ONLY_SECRET"

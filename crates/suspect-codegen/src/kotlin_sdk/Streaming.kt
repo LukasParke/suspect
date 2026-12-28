@@ -140,7 +140,7 @@ internal class ProtocolLease(val response: StreamingResponse, private val option
 
 internal suspend fun openProtocol(transport: Transport, request: HttpRequest, options: ClientOptions, control: CallContext): ProtocolLease {
     val response = try {
-        if(transport is StreamingTransport) transport.open(request) else {
+        control.repeated(StreamingResponse::status,StreamingResponse::headers,StreamingResponse::close){ if(transport is StreamingTransport) transport.open(request) else {
             val buffered=transport.execute(request)
             if(!bodyForbidden(request.method,buffered.status)&&(buffered.truncated||buffered.body.size>options.maxResponseBytes))throw SdkException(FailureKind.RESPONSE_LIMIT,"buffered transport response exceeds limit",capture(buffered,options.captureBytes))
             var offset=0
@@ -148,7 +148,7 @@ internal suspend fun openProtocol(transport: Transport, request: HttpRequest, op
                 override suspend fun read():ByteArray? {if(offset>=buffered.body.size)return null;val end=minOf(offset+8192,buffered.body.size);return buffered.body.copyOfRange(offset,end).also{offset=end}}
                 override fun close(){offset=buffered.body.size}
             })
-        }
+        } }
     } catch(cancelled:CancellationException){throw cancelled}
     catch(error:Exception){control.check();if(error is SdkException)throw error;throw SdkException(FailureKind.TRANSPORT,"HTTP stream open failed",cause=error)}
     val lease=ProtocolLease(response,options,control)

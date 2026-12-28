@@ -180,12 +180,13 @@ pub(super) fn operation(plan: &SdkPlan, op: &PlannedOperation) -> String {
         }
     }
     format!(
-        "detail::Operation{{{}, {}, {}, {}, {{{servers}}}, {{{security}}}, {{{}}}}}",
+        "detail::Operation{{{}, {}, {}, {}, {{{servers}}}, {{{security}}}, {{{}}}, {}}}",
         source_expr(plan, &op.source),
         string(&op.operation_id),
         string(op.wire.method().as_str()),
         string(op.wire.path()),
-        accept.values().cloned().collect::<Vec<_>>().join(", ")
+        accept.values().cloned().collect::<Vec<_>>().join(", "),
+        plan.retries.of(&op.wire).map_or_else(|| "std::nullopt".into(), |max| format!("{max}u"))
     )
 }
 pub(super) fn part(plan: &SdkPlan, value: &PlannedPart) -> String {

@@ -131,6 +131,7 @@ pub struct Plan {
     operations: Vec<PlannedOperation>,
     credentials: Vec<PlannedCredential>,
     credential_env: Option<crate::credential_env::CredentialEnvPlan>,
+    retries: crate::http_protocol::RetryPlan,
     pagination: Option<http_protocol::PaginationOutcome>,
     oauth: Option<http_protocol::OAuthPlan>,
     /// Compiled incoming webhook/callback receipts over the whole contract.

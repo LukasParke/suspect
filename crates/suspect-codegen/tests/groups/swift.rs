@@ -9,6 +9,8 @@
 #[path = "../../src/swift_sdk/validation_v2_support.rs"]
 mod swift_validation_v2_support;
 
+#[path = "../support/retries.rs"]
+mod retries;
 #[path = "../swift_attribution.rs"]
 mod swift_attribution;
 #[path = "../swift_credential_env.rs"]
@@ -25,6 +27,8 @@ mod swift_oauth;
 mod swift_pagination;
 #[path = "../swift_protocol.rs"]
 mod swift_protocol;
+#[path = "../swift_retries.rs"]
+mod swift_retries;
 #[path = "../swift_sdk.rs"]
 mod swift_sdk;
 #[path = "../swift_stream_typed.rs"]
