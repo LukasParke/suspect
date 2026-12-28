@@ -633,3 +633,101 @@ pub(super) fn call(plan: &SdkPlan, op: &PlannedOperation) -> Option<String> {
         op.method_name
     ))
 }
+
+/// The operation of the first request and a complete program that calls it, as
+/// a SwiftPM snippet with top-level code.
+pub(super) fn first_request<'a>(
+    plan: &'a SdkPlan,
+    module: &str,
+) -> Option<(&'a crate::http_protocol::OperationPlan, String)> {
+    use crate::first_request::{CredentialKind, SERVER, credentials, needs_server, ranked};
+    let (op, call) = ranked(&plan.protocol, &plan.operations, |op| {
+        op.wire.source().use_site().source()
+    })
+    .into_iter()
+    .filter(|op| {
+        !op.wire.responses().iter().any(|response| {
+            response
+                .media()
+                .iter()
+                .any(|media| matches!(media.representation(), Representation::Stream { .. }))
+        })
+    })
+    .find_map(|op| Some((op, call(plan, op)?)))?;
+    let environment = |variable: &str| format!("environment[{}]", q(variable));
+    let mut arguments = Vec::new();
+    if plan.credential_env.is_none() {
+        let requirements = op
+            .wire
+            .security()
+            .alternatives()
+            .first()
+            .map_or(&[][..], |alternative| alternative.requirements());
+        let values = credentials(&op.wire, None)
+            .iter()
+            .zip(requirements)
+            .map(|(credential, requirement)| {
+                let native = plan
+                    .credential_bindings
+                    .iter()
+                    .find(|native| native.requirement.scheme() == requirement.scheme())?;
+                let variable = environment(&credential.variable);
+                Some(format!(
+                    "{}: {}",
+                    native.property,
+                    match credential.kind {
+                        CredentialKind::Token => variable,
+                        CredentialKind::Basic => format!(
+                            "HTTPBasicCredential(username: {} ?? \"\", password: {variable} ?? \"\")",
+                            environment(&credential.user_variable())
+                        ),
+                        CredentialKind::Authorization =>
+                            format!("{{ _ in \"Bearer \\({variable} ?? \"\")\" }}"),
+                    }
+                ))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        if !values.is_empty() {
+            arguments.push(format!("credentials: Credentials({})", values.join(", ")));
+        }
+    }
+    if needs_server(&op.wire) {
+        arguments.push(format!(
+            "options: ClientOptions(serverURL: {})",
+            environment(SERVER)
+        ));
+    }
+    let read = if arguments.is_empty() {
+        ""
+    } else {
+        "let environment = ProcessInfo.processInfo.environment\n"
+    };
+    let client = format!(
+        "Client{}({})",
+        if plan.credential_env.is_some() {
+            ".fromEnvironment"
+        } else {
+            ""
+        },
+        if arguments.len() > 1 {
+            format!("\n    {}\n", arguments.join(",\n    "))
+        } else {
+            arguments.join(", ")
+        }
+    );
+    let answer = crate::first_request::answer(&op.wire)
+        .and_then(|schema| plan.models.codecs.get(schema))
+        .map_or_else(
+            || "result.status".to_owned(),
+            |codec| {
+                format!("String(decoding: try Codecs.{codec}.encode(result.data), as: UTF8.self)")
+            },
+        );
+    Some((
+        &op.wire,
+        format!(
+            "import Foundation\nimport {module}\n\n{read}let client = {client}\nlet result = {}\nprint({answer})\n",
+            call.trim().trim_start_matches("return ")
+        ),
+    ))
+}

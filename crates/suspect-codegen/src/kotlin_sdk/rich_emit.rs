@@ -122,7 +122,7 @@ pub(super) fn package(plan: &Plan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>> 
         format!("src/test/kotlin/{prefix}/GeneratedExamples.kt"),
         samples::examples(plan, &samples),
     );
-    if let Some(quickstart) = samples::quickstart(plan, &samples) {
+    if let Some((_, quickstart)) = samples::quickstart(plan, &samples) {
         add(
             format!("src/test/kotlin/{prefix}/Quickstart.kt"),
             format!("{}{quickstart}", header(plan)),
@@ -169,7 +169,7 @@ pub(super) fn package(plan: &Plan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>> 
 fn class_fields(
     out: &mut String,
     name: &str,
-    fields: &[(String, String, bool)],
+    fields: &[(String, String, bool, String)],
     description: &str,
 ) {
     writeln!(
@@ -183,10 +183,11 @@ fn class_fields(
         }
     )
     .unwrap();
-    for (n, ty, required) in fields {
+    for (n, ty, required, docs) in fields {
         writeln!(
             out,
-            "    /** Source-bound {n}. */\n    public val {n}: {}{},",
+            "    /** {} */\n    public val {n}: {}{},",
+            kdoc(docs),
             if *required {
                 ty.clone()
             } else {
@@ -213,7 +214,14 @@ fn headers(
         name,
         &fields
             .iter()
-            .map(|h| (h.name.clone(), h.ty.kotlin(&plan.models), h.wire.required()))
+            .map(|h| {
+                (
+                    h.name.clone(),
+                    h.ty.kotlin(&plan.models),
+                    h.wire.required(),
+                    format!("Received as the header `{}`.", h.wire.name()),
+                )
+            })
             .collect::<Vec<_>>(),
         "Typed source-declared HTTP headers. Missing optional fields remain Absent.",
     );
@@ -596,12 +604,20 @@ fn client(plan: &Plan) -> String {
                     p.name.clone(),
                     plan.models.get(&p.schema).kotlin_type.clone(),
                     p.required,
+                    crate::param_docs::line(&p.wire),
                 )
             })
             .chain(
                 op.body
                     .iter()
-                    .map(|b| (b.name.clone(), b.ty.kotlin(&plan.models), b.required)),
+                    .map(|b| {
+                        (
+                            b.name.clone(),
+                            b.ty.kotlin(&plan.models),
+                            b.required,
+                            "The request body.".into(),
+                        )
+                    }),
             )
             .collect::<Vec<_>>();
         class_fields(
@@ -834,18 +850,33 @@ fn guide(_plan: &Plan) -> String {
     include_str!("guide.md").to_owned()
 }
 fn readme(plan: &Plan, samples: &samples::Samples<'_>) -> String {
-    let mut out = format!(
-        "# {} — Kotlin/JVM SDK\n\nKotlin {KOTLIN_VERSION}, coroutines {COROUTINES_VERSION}, JVM 21+.\n\n```sh\nmvn verify\nmvn install\n```\n\nMaven dependency: `{}:{}:{}`.\n\n",
-        plan.config.artifact_id, plan.config.group_id, plan.config.artifact_id, plan.config.version
+    let (group, artifact, version) = (
+        &plan.config.group_id,
+        &plan.config.artifact_id,
+        &plan.config.version,
     );
-    if let Some(code) = samples::quickstart(plan, samples) {
-        writeln!(
-            out,
-            "## First request\n\n```kotlin\nimport {}.*\n{code}\n```\n",
-            plan.config.package_name
-        )
-        .unwrap();
+    let mut out = crate::first_request::Opening {
+        package: &format!("{group}:{artifact}"),
+        language: "Kotlin",
+        requires: "Java 21 or newer",
+        install: format!(
+            "Gradle:\n\n```kotlin\nimplementation(\"{group}:{artifact}:{version}\")\n```\n\nMaven:\n\n```xml\n<dependency>\n  <groupId>{group}</groupId>\n  <artifactId>{artifact}</artifactId>\n  <version>{version}</version>\n</dependency>\n```"
+        ),
+        fence: "kotlin",
+        example: samples::quickstart(plan, samples).map(|(operation, code)| {
+            (
+                operation,
+                format!("import {}.*\n{code}", plan.config.package_name),
+            )
+        }),
+        file: None,
     }
+    .render(&plan.protocol, plan.credential_env());
+    writeln!(
+        out,
+        "Calls are `suspend` functions, and event streams are a `Flow`. Closing the client releases its connections. Built with Kotlin {KOTLIN_VERSION} and coroutines {COROUTINES_VERSION}.\n"
+    )
+    .unwrap();
     let guide = guide(plan);
     if plan.program.version != OwnedProgram::V1_VERSION {
         out.push_str(&guide.replace("Native intersections, positional tuples, active directional views", "Active directional views"));

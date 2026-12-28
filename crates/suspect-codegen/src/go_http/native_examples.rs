@@ -187,7 +187,7 @@ fn expression(plan: &HttpPlan, ty: &GoType, value: &Value, depth: usize) -> Opti
     })
 }
 
-fn input(plan: &HttpPlan, op: &PlannedOperation) -> Option<(String, Vec<Value>)> {
+fn input(plan: &HttpPlan, op: &PlannedOperation, optional: bool) -> Option<(String, Vec<Value>)> {
     let bindings = http_examples::bindings(plan.examples());
     let binding = bindings.get(&op.source)?;
     let parameters = op.parameters.iter().map(|p| http_examples::InputSlot {
@@ -199,7 +199,10 @@ fn input(plan: &HttpPlan, op: &PlannedOperation) -> Option<(String, Vec<Value>)>
     let mut args = Vec::new();
     let mut setters = String::new();
     let mut records = Vec::new();
-    for member in bound {
+    for member in bound
+        .into_iter()
+        .filter(|member| optional || member.required)
+    {
         let entry = &binding.operation.entries[member.example_index];
         let parameter = op.parameters.iter().find(|p| p.field_name == member.name)?;
         if parameter.wire.serialize(&entry.value).is_err() {
@@ -230,7 +233,7 @@ fn input(plan: &HttpPlan, op: &PlannedOperation) -> Option<(String, Vec<Value>)>
         }
         records.push(json!({"member":member.name,"entry":member.example_index,"container":location(&entry.container),"construction":"native-constructor"}));
     }
-    if let Some(body) = op.body() {
+    if let Some(body) = op.body().filter(|body| optional || body.wire.required()) {
         let candidate=body.media.iter().find_map(|media| {
             let mut record=Vec::new();let value=media_example(plan,media,binding.operation,&mut record)?;
             // Example media choices are explicit. A broad representation cannot
@@ -711,7 +714,7 @@ pub(super) fn render(plan: &HttpPlan, package: &PackageConfig) -> (String, Vec<V
     let mut records = Vec::new();
     let mut available = Vec::new();
     for (i, op) in plan.operations.iter().enumerate() {
-        if let Some((expr, bindings)) = input(plan, op) {
+        if let Some((expr, bindings)) = input(plan, op, true) {
             code.push_str(&format!("func call{i}(ctx context.Context,client *sdk.Client)(sdk.{},error){{input:={expr};return client.{}(ctx,input)}}\n",op.success_type,op.method_name));
             available.push(i);
             records.push(json!({"source":location(&op.source),"method":op.method_name,"available":true,"bindings":bindings}));
@@ -760,25 +763,77 @@ pub(super) fn render(plan: &HttpPlan, package: &PackageConfig) -> (String, Vec<V
     }
     (code, records)
 }
-pub(super) fn quickstart(plan: &HttpPlan, package: &PackageConfig) -> String {
-    for op in plan
-        .operations
+/// The operation of the first request and a complete program that calls it:
+/// credentials and the server come from the environment, and the answer is
+/// printed. The program is formatted the way `gofmt` does it.
+pub(super) fn quickstart<'a>(
+    plan: &'a HttpPlan,
+    package: &PackageConfig,
+) -> Option<(&'a protocol::OperationPlan, String)> {
+    use crate::first_request::{CredentialKind, SERVER, credentials, needs_server, ranked};
+    let (op, expression) = ranked(&plan.protocol, &plan.operations, |op| &op.source)
+        .into_iter()
+        .find_map(|op| Some((op, input(plan, op, false)?.0)))?;
+    // `must` unwraps literals that need a checked constructor.
+    let must = expression.contains("must(");
+    let pointer = expression.contains("pointer(");
+    let environment = plan.credential_env();
+    let credentials = credentials(&op.wire, environment)
         .iter()
-        .filter(|op| !op.optional_input)
-        .chain(plan.operations.iter().filter(|op| op.optional_input))
-    {
-        if let Some((expr, _)) = input(plan, op) {
-            let method = op.data_method.as_ref().unwrap_or(&op.method_name);
-            let call = if op.parameters.is_empty() && op.body.is_none() {
-                format!("value, err := client.{method}(ctx)")
-            } else {
-                format!("input := {expr}\nvalue, err := client.{method}(ctx, input)")
-            };
-            return format!(
-                "## Native callsite\n\nImport `sdk {}`. With a configured `client` and caller-owned `ctx`:\n\n```go\n{call}\nif err != nil {{ return err }}\n_ = value\n```\n\nThe executable `examples/validated/main.go` contains these native constructors. Its `must` helper only unwraps checked exact-number literals; live calls return ordinary Go errors. Values are labeled as declared or synthesized in `examples.json`.\n",
-                q(&package.module_path)
-            );
-        }
+        .map(|credential| {
+            let scheme = q(&credential.scheme);
+            let variable = format!("os.Getenv({})", q(&credential.variable));
+            match credential.kind {
+                CredentialKind::Token => {
+                    let bearer = crate::first_request::bearer(&plan.protocol, credential);
+                    let method = if bearer { "WithBearer" } else { "WithAPIKey" };
+                    format!(".{method}({scheme}, {variable})")
+                }
+                CredentialKind::Basic => format!(
+                    ".WithBasic({scheme}, os.Getenv({}), {variable})",
+                    q(&credential.user_variable())
+                ),
+                CredentialKind::Authorization => format!(
+                    ".WithAuthorization({scheme}, sdk.Authorization{{Scheme: \"Bearer\", Value: {variable}}})"
+                ),
+            }
+        })
+        .collect::<String>();
+    let options = if needs_server(&op.wire) {
+        format!("sdk.ClientOptions{{ServerURL: os.Getenv({})}}", q(SERVER))
+    } else {
+        "sdk.ClientOptions{}".to_owned()
+    };
+    let client = match plan.credential_env_factory() {
+        Some(factory) if credentials.is_empty() => format!("sdk.{factory}({options})"),
+        _ => format!("sdk.NewClient(sdk.Credentials{{}}{credentials}, {options})"),
+    };
+    let method = op.data_method.as_ref().unwrap_or(&op.method_name);
+    let (input, argument) = if op.optional_input {
+        (String::new(), "")
+    } else {
+        (
+            format!("\tinput := {}\n", expression.replace("\",\"", "\", \"")),
+            ", input",
+        )
+    };
+    let mut imports = vec!["context", "encoding/json", "fmt", "log"];
+    if client.contains("os.Getenv(") {
+        imports.push("os");
     }
-    "## Native callsites\n\nUse each operation's required-input constructor and source-typed parts. Required byte examples must be supplied explicitly as `[]byte`; the generator does not turn JSON example values into file contents.\n".into()
+    let imports = imports
+        .iter()
+        .map(|import| format!("\t{}\n", q(import)))
+        .collect::<String>();
+    let mut code = format!(
+        "package main\n\nimport (\n{imports}\n\tsdk {}\n)\n\nfunc main() {{\n\tclient, err := {client}\n\tif err != nil {{\n\t\tlog.Fatal(err)\n\t}}\n\tdefer client.CloseIdleConnections()\n\n{input}\tvalue, err := client.{method}(context.Background(){argument})\n\tif err != nil {{\n\t\tlog.Fatal(err)\n\t}}\n\tanswer, err := json.MarshalIndent(value, \"\", \"  \")\n\tif err != nil {{\n\t\tlog.Fatal(err)\n\t}}\n\tfmt.Println(string(answer))\n}}\n",
+        q(&package.module_path)
+    );
+    if must {
+        code.push_str("\nfunc must[T any](value T, err error) T {\n\tif err != nil {\n\t\tlog.Fatal(err)\n\t}\n\treturn value\n}\n");
+    }
+    if pointer {
+        code.push_str("\nfunc pointer[T any](value T) *T { return &value }\n");
+    }
+    Some((&op.wire, code))
 }

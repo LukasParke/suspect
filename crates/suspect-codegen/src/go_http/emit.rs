@@ -205,11 +205,14 @@ fn raw_string(text: &str) -> String {
 fn structure(
     name: &str,
     constructor: &str,
-    members: &[(String, String, bool, Option<String>)],
+    members: &[(String, String, bool, Option<String>, String)],
 ) -> String {
     let mut code =
         format!("// {name} contains typed source-defined inputs.\ntype {name} struct{{\n");
-    for (field, ty, required, _) in members {
+    for (field, ty, required, _, docs) in members {
+        if !docs.is_empty() {
+            code.push_str(&format!("// {field}: {}\n//\n", prose(docs)));
+        }
         code.push_str(&format!(
             "// {field} is {}.\n{field} {}\n",
             if *required {
@@ -228,21 +231,21 @@ fn structure(
     let args = members
         .iter()
         .enumerate()
-        .filter(|(_, (_, _, required, _))| *required)
-        .map(|(i, (_, ty, _, _))| format!("value{i} {ty}"))
+        .filter(|(_, (_, _, required, _, _))| *required)
+        .map(|(i, (_, ty, _, _, _))| format!("value{i} {ty}"))
         .collect::<Vec<_>>()
         .join(",");
     let values = members
         .iter()
         .enumerate()
-        .filter(|(_, (_, _, required, _))| *required)
-        .map(|(i, (field, _, _, _))| format!("{field}:value{i}"))
+        .filter(|(_, (_, _, required, _, _))| *required)
+        .map(|(i, (field, _, _, _, _))| format!("{field}:value{i}"))
         .collect::<Vec<_>>()
         .join(",");
     code.push_str(&format!("// {constructor} supplies the required fields without applying defaults.\nfunc {constructor}({args}){name}{{return {name}{{{values}}}}}\n"));
-    for (field, ty, _, setter) in members {
+    for (field, ty, _, setter, docs) in members {
         if let Some(setter) = setter {
-            code.push_str(&format!("// {setter} supplies the optional {field}.\nfunc(v {name}){setter}(value {ty}){name}{{v.{field}=OptionalSome(value);return v}}\n"));
+            code.push_str(&format!("// {setter} supplies the optional {field}.{}\nfunc(v {name}){setter}(value {ty}){name}{{v.{field}=OptionalSome(value);return v}}\n",if docs.is_empty() { String::new() } else { format!(" {}", prose(docs)) }));
         }
     }
     code
@@ -257,6 +260,7 @@ fn aggregate(a: &PlannedAggregate) -> String {
                 p.native_type.clone(),
                 p.wire.required(),
                 p.setter_name.clone(),
+                String::new(),
             )
         })
         .collect::<Vec<_>>();
@@ -312,6 +316,7 @@ fn operation(plan: &HttpPlan, op: &PlannedOperation, index: usize) -> String {
                 plan.symbols[p.schema()].clone(),
                 p.wire.required(),
                 p.setter_name.clone(),
+                crate::param_docs::line(&p.wire),
             )
         })
         .collect::<Vec<_>>();
@@ -321,6 +326,7 @@ fn operation(plan: &HttpPlan, op: &PlannedOperation, index: usize) -> String {
             b.native_type.clone(),
             b.wire.required(),
             b.setter_name.clone(),
+            String::new(),
         ));
     }
     code.push_str(&structure(input, &op.input_constructor, &members));
@@ -497,27 +503,39 @@ pub(super) fn binding(plan: &HttpPlan, op: &PlannedOperation) -> Value {
         "responses":op.responses.iter().map(|r|json!({"type":r.type_name,"nativeType":r.type_name,"status":status(r),"selector":r.wire.status(),"model":r.schema().map(|s|&plan.symbols[s]),"dataType":r.native_type,"headersType":r.headers_type,"schema":r.schema().map(location),"source":location(r.wire.source().use_site().source()),"mediaType":r.media.as_ref().map(|m|m.wire.media_type().declared()),"forbiddenBody":r.forbidden_body})).collect::<Vec<_>>(),"protocol":op.wire})
 }
 fn readme(plan: &HttpPlan, package: &PackageConfig) -> String {
-    let mut text = format!(
-        "# {}\n\nSource-selected Go SDK (`go 1.23`), using standard `net/http` and exact typed codecs.\n\nCreate a reusable `Client` with explicit `Credentials` and `ClientOptions`. All calls take `context.Context`; no-input operations accept the context alone. A `*Data` method returns an unambiguous success payload directly; the ordinary operation returns typed status/media wrappers and decoded headers. Use `errors.As` for declared API errors and `*SDKError` for transport, representation, codec or budget failures.\n\n",
-        package.module_path
-    );
-    text.push_str(&super::docs::quickstart(plan, package));
-    text.push_str("\n## Protocol and transport\n\n- `ServerIndex`, `ServerVariables` and `DocumentURL` select source servers; `ServerURL` supplies an explicit absolute override including its prefix.\n- Security OR members use the first complete supplied alternative; `SecurityAlternative` selects one explicitly. AND members attach together. OAuth/OIDC accept caller `Authorization` or `CredentialHook` values with source scopes/roles/flow metadata.\n- JSON/text codecs validate mutable inputs before transport. Binary data is `[]byte`; forms and multipart have structural typed fields and per-part codecs. `Part[T]` carries in-memory data, optional filename, concrete media and headers.\n- Exact status precedes class then default. Media precedence is concrete, type wildcard, then any wildcard, with declared parameters breaking ties. Actual status determines success.\n- `Stream[T]` is a finite pull iterator: `defer stream.Close(); for stream.Next() { item := stream.Value(); _ = item }; err := stream.Err()`. The context/timeout owns its whole lifetime. SSE validates parsed envelopes, including string data and numeric retry.\n\nDefault HTTP transport ignores ambient proxies, follows no redirects and disables decompression. Inject a standard HTTP client or `Doer` for transport policy. Request bodies have no replay factory. Request, response, capture, part and item limits are finite; callers may lower limits. Error display omits bodies, credentials and causes; explicit fields and `Unwrap` retain diagnostic metadata. The SDK adds no retries, pagination, token acquisition, refresh, stream sentinels or JSON-in-SSE decoding.\n\n## Operations\n\n");
-    for op in &plan.operations {
-        text.push_str(&format!(
-            "- `{}` (`{} {}`): `{}` → `{}`{}. {}\n",
-            op.method_name,
-            op.wire.method().as_str(),
-            op.wire.path(),
-            op.input_type,
-            op.success_type,
-            op.data_method
-                .as_ref()
-                .map_or(String::new(), |m| format!("; direct data: `{m}`")),
-            prose(description(op))
-        ));
+    let mut text = crate::first_request::Opening {
+        package: &package.module_path,
+        language: "Go",
+        requires: "Go 1.23 or newer",
+        install: format!("```sh\ngo get {}\n```", package.module_path),
+        fence: "go",
+        example: super::native_examples::quickstart(plan, package),
+        file: Some("examples/quickstart/main.go"),
     }
+    .render(&plan.protocol, plan.credential_env());
+    text.push_str("\
+Import the package as `sdk`. Use one client for many calls.
+
+## How calls behave
+
+- Every call takes a `context.Context`, which cancels it or gives it a deadline.
+- A method that ends in `Data` returns the answer itself. The method without it also returns the status, headers and links.
+- A declared error response is an error type of its own; get it with `errors.As`. Everything else that can go wrong is an `*sdk.SDKError`.
+- Requests are sent once. The client doesn't retry, follow redirects or use a proxy from the environment. Pass your own `http.Client` to change that.
+- Errors print without response bodies, credentials or causes. Their fields and `Unwrap` have the details.
+- Requests, responses and stream items have size limits. Client options can lower them.
+
+## Servers, credentials, bodies and streams
+
+- `ServerIndex` and `ServerVariables` select a server from the API description. `ServerURL` replaces it.
+- When an operation accepts several kinds of credentials, the client uses the first one you supplied completely. `SecurityAlternative` selects one.
+- Binary data is `[]byte`. Forms and multipart bodies have typed fields; `Part[T]` adds a file name, content type and headers.
+- An event stream is a `Stream[T]`: `defer stream.Close(); for stream.Next() { item := stream.Value(); _ = item }; err := stream.Err()`.
+
+## Reference
+
+[docs/operations.rst](docs/operations.rst) lists every operation. `go doc -all .` prints the whole API. `http-manifest.json` and `docs/source-bindings.json` say where in the API description each part comes from.
+");
     text.push_str(&super::credential_env::readme(plan));
-    text.push_str("\nRun `go test ./...`, `go run ./examples/validated`, and `go doc -all .`. `http-manifest.json` and `docs/source-bindings.json` retain typed protocol/native bindings and source provenance. Generation certifies only the admitted selected-operation slice.\n");
     text
 }

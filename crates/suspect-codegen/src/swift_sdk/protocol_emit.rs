@@ -19,9 +19,10 @@ fn optional(ty: &str, required: bool) -> String {
         format!("OptionalField<{ty}>")
     }
 }
-fn fields(out: &mut String, name: &str, fields: &[(String, String, bool)]) {
+fn fields(out: &mut String, name: &str, fields: &[(String, String, bool, String)]) {
     let _ = writeln!(out, "public struct {name}: Sendable {{");
-    for (name, ty, _) in fields {
+    for (name, ty, _, docs) in fields {
+        doc(out, docs, "    ");
         let _ = writeln!(out, "    public var {name}: {ty}");
     }
     let _ = writeln!(
@@ -29,14 +30,14 @@ fn fields(out: &mut String, name: &str, fields: &[(String, String, bool)]) {
         "    public init({}) {{",
         fields
             .iter()
-            .map(|(name, ty, required)| format!(
+            .map(|(name, ty, required, _)| format!(
                 "{name}: {ty}{}",
                 if *required { "" } else { " = .missing" }
             ))
             .collect::<Vec<_>>()
             .join(", ")
     );
-    for (name, _, _) in fields {
+    for (name, _, _, _) in fields {
         let _ = writeln!(out, "        self.{name} = {name}");
     }
     out.push_str("    }\n");
@@ -243,6 +244,7 @@ pub(super) fn operations(plan: &SdkPlan) -> String {
                         p.wire.required(),
                     ),
                     p.wire.required(),
+                    crate::param_docs::line(&p.wire),
                 )
             })
             .collect::<Vec<_>>();
@@ -251,6 +253,7 @@ pub(super) fn operations(plan: &SdkPlan) -> String {
                 "body".into(),
                 optional(&body.type_name, body.wire.required()),
                 body.wire.required(),
+                "The request body.".into(),
             ));
         }
         fields(&mut out, &op.input_type, &input);
@@ -414,6 +417,7 @@ fn headers_type(out: &mut String, name: &str, headers: &[PlannedHeader], plan: &
                 h.field_name.clone(),
                 optional(&h.type_name, h.wire.required()),
                 h.wire.required(),
+                format!("Received as the header `{}`.", h.wire.name()),
             )
         })
         .collect::<Vec<_>>();

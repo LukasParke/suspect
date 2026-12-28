@@ -641,12 +641,16 @@ fn tagged(plan: &ModelPlan, program: &OwnedProgram, targets: &[usize]) -> bool {
 
 fn source_name(contract: &Contract, id: &SchemaId) -> String {
     let pointer = id.pointer();
+    if let Some(name) = crate::model_naming::component(pointer) {
+        return exported(&name);
+    }
     let segments = pointer
         .split('/')
         .skip(1)
         .map(|s| s.replace("~1", "/").replace("~0", "~"))
         .collect::<Vec<_>>();
     let mut names = Vec::new();
+    let mut parameter_name = None;
     let mut start = 0;
     let mut sole_success = None;
     if segments.first().is_some_and(|s| s == "components")
@@ -661,6 +665,7 @@ fn source_name(contract: &Contract, id: &SchemaId) -> String {
     {
         names.push(exported(operation.operation_id().unwrap_or("Operation")));
         start = operation.source().pointer().split('/').count() - 1;
+        parameter_name = crate::model_naming::parameter(&operation, pointer);
         let successes = operation
             .responses()
             .iter()
@@ -693,6 +698,12 @@ fn source_name(contract: &Contract, id: &SchemaId) -> String {
                         exported(&segments[i])
                     });
                 }
+            }
+            "parameters" if parameter_name.is_some() => {
+                // The next segment is the position in the list, which says nothing.
+                names.push(exported(&parameter_name.take().unwrap()));
+                names.push("Parameter".into());
+                i += 1;
             }
             "parameters" => names.push("Parameter".into()),
             "additionalProperties" => names.push("Extra".into()),

@@ -59,6 +59,14 @@ pub struct JavaOperation {
     /// Shared wire decisions for the operation.
     pub wire: wire::OperationPlan,
 }
+
+impl JavaOperation {
+    /// Whether a call can leave its input out: the source requires none of it.
+    pub(crate) fn input_is_optional(&self) -> bool {
+        self.parameters.iter().all(|parameter| !parameter.required)
+            && self.body.as_ref().is_none_or(|body| !body.required)
+    }
+}
 /// One operation parameter as an input-builder member.
 #[derive(Debug, Clone)]
 pub struct JavaParameter {
@@ -190,7 +198,7 @@ pub(crate) fn plan_operations(
                 .iter()
                 .map(|p| JavaParameter {
                     source: p.source().use_site().source().clone(),
-                    native_name: allocate(&member(p.name()), &mut members),
+                    native_name: allocate(&member(&crate::model_naming::spoken(p.name())), &mut members),
                     native_type: models.native_type(p.codec().schema().id()),
                     schema: p.codec().schema().id().clone(),
                     required: p.required(),

@@ -435,8 +435,9 @@ if (httpImplemented) {
       if (binding.location) {
         const page = native(member, `${operation.inputType}.${binding.member}`);
         assert.ok(page.page.text.includes(normalized(`${binding.source.document}#${binding.source.pointer}`)), `Missing parameter origin for ${binding.member}`);
-        assert.ok(commentText(member.comment?.summary).includes(`${binding.location} parameter`), `Missing parameter location for ${binding.member}`);
-        assert.ok(commentText(member.comment?.summary).includes(`style=${binding.style}, explode=${binding.explode}`), `Parameter serialization drifted for ${binding.member}`);
+        const place = { path: "in the path as", query: "as the query parameter", querystring: "as the whole query string", header: "as the header", cookie: "as the cookie" }[binding.location];
+        assert.ok(place && commentText(member.comment?.summary).includes(`Sent ${place}`), `Missing parameter location for ${binding.member}`);
+        assert.ok(page.page.text.includes(normalized(`style=${binding.style}, explode=${binding.explode}`)), `Parameter serialization drifted for ${binding.member}`);
       }
     }
     const success = one(ReflectionKind.TypeAlias, operation.successType);

@@ -1013,6 +1013,9 @@ fn annotation(key: &str) -> bool {
 }
 
 fn source_name(contract: &Contract, id: &SchemaId) -> String {
+    if let Some(name) = crate::model_naming::component(id.pointer()) {
+        return bounded(&crate::rust_models::pascal(&name));
+    }
     for operation in contract.operations() {
         if id.document() == operation.source().document()
             && let Some(tail) = id

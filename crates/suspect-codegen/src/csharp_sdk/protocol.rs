@@ -655,7 +655,7 @@ pub(super) fn plan_with_capabilities(
             .parameters()
             .iter()
             .map(|p| PlannedParameter {
-                property_name: allocate(&exported(p.name()), &mut members),
+                property_name: allocate(&exported(&crate::model_naming::spoken(p.name())), &mut members),
                 source: p.source().use_site().source().clone(),
                 schema: p.codec().schema().id().clone(),
                 native_type: models.native_type(p.codec().schema().id()),

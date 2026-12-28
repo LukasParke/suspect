@@ -49,6 +49,12 @@ if(SUSPECT_SDK_BUILD_EXAMPLES)
             add_test(NAME sdk_${example} COMMAND sdk_${example})
         endif()
     endforeach()
+    # Calls the real server, so it is built but isn't a test.
+    if(SUSPECT_SDK_WITH_CURL AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/quickstart.cpp")
+        add_executable(sdk_quickstart examples/quickstart.cpp)
+        target_link_libraries(sdk_quickstart PRIVATE @PACKAGE@::@PACKAGE@)
+        sdk_warnings(sdk_quickstart)
+    endif()
 endif()
 
 if(SUSPECT_SDK_BUILD_DOCS)

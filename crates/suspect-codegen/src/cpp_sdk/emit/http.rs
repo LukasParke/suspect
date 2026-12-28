@@ -57,9 +57,8 @@ pub(super) fn header(plan: &SdkPlan) -> String {
         for p in &op.parameters {
             writeln!(
                 out,
-                "    /// {:?} wire member {}.\n    {} {}{};",
-                p.wire.location(),
-                single_line(&p.wire_name),
+                "    /// {}\n    {} {}{};",
+                single_line(&crate::param_docs::line(&p.wire)),
                 p.cpp_type,
                 p.field_name,
                 if p.required { "" } else { " = std::nullopt" }

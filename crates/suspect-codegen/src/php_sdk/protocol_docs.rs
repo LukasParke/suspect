@@ -399,7 +399,9 @@ fn status(op: &Operation, response: &super::super::Response) -> Option<u16> {
     })
 }
 
-fn call(context: &Emitter<'_>, op: &Operation) -> Option<String> {
+/// The named arguments of the inputs that the source requires; `None` when one
+/// of them has no example.
+fn arguments(context: &Emitter<'_>, op: &Operation) -> Option<Vec<String>> {
     let mut args = Vec::new();
     for parameter in op.parameters.iter().filter(|p| p.wire.required()) {
         let value = sample(
@@ -425,6 +427,139 @@ fn call(context: &Emitter<'_>, op: &Operation) -> Option<String> {
         });
         args.push(format!("body: {value}"));
     }
+    Some(args)
+}
+
+/// The operation of the first request and a complete program that calls it:
+/// credentials and the server come from the environment, and the answer is
+/// printed.
+pub(super) fn first_request<'a>(
+    context: &Emitter<'a>,
+) -> Option<(&'a wire::OperationPlan, String)> {
+    use crate::first_request::{
+        CredentialKind, SERVER, answer, bearer, credentials, needs_server, ranked,
+    };
+    let plan = context.plan;
+    let protocol = &plan.surface.protocol;
+    let (op, arguments) = ranked(protocol, plan.operations(), |op| {
+        op.wire.source().use_site().source()
+    })
+    .into_iter()
+    .find_map(|op| Some((op, arguments(context, op)?)))?;
+    let credentials = credentials(&op.wire, plan.credential_env());
+    let options = needs_server(&op.wire)
+        .then(|| format!("new ClientOptions(serverUrl: (string) getenv({}))", php(SERVER)));
+    let client = if plan.credential_env().is_some() && credentials.is_empty() {
+        options.map_or_else(
+            || "Client::fromEnv()".to_owned(),
+            |options| format!("Client::fromEnv(options: {options})"),
+        )
+    } else {
+        let credentials = credentials
+            .iter()
+            .map(|credential| {
+                let variable = format!("(string) getenv({})", php(&credential.variable));
+                let value = match credential.kind {
+                    CredentialKind::Token if bearer(protocol, credential) => variable,
+                    CredentialKind::Token => format!("new ApiKeyCredential({variable})"),
+                    CredentialKind::Basic => format!(
+                        "new BasicCredential((string) getenv({}), {variable})",
+                        php(&credential.user_variable())
+                    ),
+                    CredentialKind::Authorization => format!(
+                        "static fn (CredentialRequest $request): AuthorizationCredential => new AuthorizationCredential(\"Bearer \" . getenv({}))",
+                        php(&credential.variable)
+                    ),
+                };
+                format!("{} => {value}", php(&credential.scheme))
+            })
+            .collect::<Vec<_>>();
+        let credentials = format!("new Credentials([{}])", credentials.join(", "));
+        options.map_or_else(
+            || format!("new Client({credentials})"),
+            |options| format!("new Client(\n    {credentials},\n    options: {options},\n)"),
+        )
+    };
+    let input = if arguments.is_empty() {
+        String::new()
+    } else {
+        format!("new {}({})", op.input, arguments.join(", "))
+    };
+    let model = answer(&op.wire)
+        .map(|schema| plan.models().type_name(schema, false))
+        .is_some_and(|name| {
+            name.starts_with(|first: char| first.is_ascii_uppercase())
+                && !name.contains('|')
+                && name != "JsonNumber"
+        });
+    let answer = if model {
+        "$response->body->toJson()"
+    } else {
+        "$response->response->status"
+    };
+    let code = format!(
+        "$client = {client};\n$response = $client->{}({input});\necho {answer}, PHP_EOL;\n",
+        op.method
+    );
+    let names = classes(&code);
+    let names = names.iter().map(String::as_str).collect::<Vec<_>>();
+    Some((
+        &op.wire,
+        format!(
+            "<?php\ndeclare(strict_types=1);\n\nuse {}\\{};\n\nrequire \"vendor/autoload.php\";\n\n{code}",
+            plan.config().namespace,
+            match names.as_slice() {
+                [name] => (*name).to_owned(),
+                names => format!("{{{}}}", names.join(", ")),
+            }
+        ),
+    ))
+}
+
+/// The class names that PHP code uses, for its `use` statement. The code quotes
+/// strings the way `php` does.
+fn classes(code: &str) -> std::collections::BTreeSet<String> {
+    let mut names = std::collections::BTreeSet::new();
+    let mut outside = String::new();
+    let mut characters = code.chars();
+    while let Some(character) = characters.next() {
+        if character == '"' || character == '\'' {
+            while let Some(next) = characters.next() {
+                match next {
+                    '\\' => drop(characters.next()),
+                    _ if next == character => break,
+                    _ => {}
+                }
+            }
+            outside.push('"');
+        } else {
+            outside.push(character);
+        }
+    }
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut previous = ' ';
+    let mut rest = outside.as_str();
+    while let Some(first) = rest.chars().next() {
+        let length = if word(first) {
+            rest.find(|c| !word(c)).unwrap_or(rest.len())
+        } else {
+            first.len_utf8()
+        };
+        let (token, tail) = rest.split_at(length);
+        if first.is_ascii_uppercase()
+            && !matches!(previous, '$' | '>' | ':' | '\\')
+            && token != "PHP_EOL"
+        {
+            names.insert(token.to_owned());
+        }
+        previous = token.chars().next_back().unwrap_or(' ');
+        rest = tail;
+    }
+    names
+}
+
+fn call(context: &Emitter<'_>, op: &Operation) -> Option<String> {
+    let args = arguments(context, op)?;
     let (response, status, wire) =
         op.responses
             .iter()

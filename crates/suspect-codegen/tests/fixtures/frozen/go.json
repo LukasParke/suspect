@@ -1,5 +1,5 @@
 {
-  "go/README.md": "c83e270977931baf56c608a4769f717dda98ae07219b02d125db0314bf52da80",
+  "go/README.md": "603247889d97f6cf0156e9fc4fca2914e35552b5b8b5b2286a0586e22b931354",
   "go/attribution.go": "6f7154b01b69f544559e1a36f6676cf6dd7de0e34129cb55158b27c56246f7ec",
   "go/codec-plan.json": "1a8b84614b509d8c0be9c9d23594a2a4bbfdf62c3a3d7bbee6c4d8fe3696335d",
   "go/codec_runtime.go": "2da9321f4a8c4f3a1a58dd82eb4e6b2eca9e84c8c5f924e4d394d7dcc2473369",
@@ -30,6 +30,7 @@
   "go/docs/requirements.txt": "cdb90e6567bbd5018bf50f010447b8ec4e2478c9b1b4577db54dae1cab823e6e",
   "go/docs/source-bindings.json": "bc5bb6e05dcdad8e685a5c6de3a4365800be9fca1a07ca89ac32df3c48e7ad73",
   "go/examples.json": "cc9a6320aed94376086a1ebe9304ba90d7f1527a28e3d67fd9596087f044edc1",
+  "go/examples/quickstart/main.go": "27fbc30848a7600492889a114debc90c01f459bcc70822dac19c38e37f23a7f7",
   "go/examples/validated/main.go": "3e77845177137829cf7ee13f526a9ffba1fb5503dab42fd91d1b45eb5372bb31",
   "go/go.mod": "c790edb726368ae01a0333b60d9cab510ac3611c896c47f17860476911a5bd8f",
   "go/http-manifest.json": "d4db1b1a0b64294887c7f944b5b44ea4614b9d76627ebcc81ca8fa6f572123ab",

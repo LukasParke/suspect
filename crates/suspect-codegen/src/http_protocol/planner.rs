@@ -355,6 +355,12 @@ pub fn plan(
         codec_roots: if admitted { roots } else { Vec::new() },
         codec_schema_closure: if admitted { reachable } else { Vec::new() },
         diagnostics: p.diagnostics,
+        title: contract
+            .document(contract.entry())
+            .and_then(|document| document.pointer("/info/title"))
+            .and_then(Value::as_str)
+            .map(|title| title.split_whitespace().collect::<Vec<_>>().join(" "))
+            .unwrap_or_default(),
     }
 }
 

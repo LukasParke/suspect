@@ -249,12 +249,17 @@ fn retained_native_descriptors_and_source_bound_onboarding_are_deterministic() {
     assert!(first.iter().all(|f| f.path.starts_with("csharp/")));
     let quickstart = &first
         .iter()
-        .find(|f| f.path == "csharp/examples/Quickstart.cs")
+        .find(|f| f.path == "csharp/examples/quickstart/Program.cs")
         .unwrap()
         .content;
-    assert!(quickstart.contains("new WidgetInput { Name = \"alpha\" }"));
-    assert!(quickstart.contains("catch (CreateWidgetApiException.Status401 error)"));
-    assert!(!quickstart.contains("Codecs.Decode"));
+    assert!(quickstart.contains("Environment.GetEnvironmentVariable(\"API_TOKEN\")"));
+    assert!(quickstart.contains("await using var result = await client.ListWidgetsAsync();"));
+    let recipes = &first
+        .iter()
+        .find(|f| f.path == "csharp/examples/Program.cs")
+        .unwrap()
+        .content;
+    assert!(recipes.contains("new WidgetInput { Name = \"alpha\" }"));
     let example_project = &first
         .iter()
         .find(|f| f.path == "csharp/examples/Examples.csproj")

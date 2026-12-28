@@ -12,6 +12,8 @@ use serde_json::Value;
 /// A native first-request recipe rendered from actual allocated operation types.
 #[derive(Debug, Clone)]
 pub struct FirstRequest {
+    /// The operation called.
+    pub source: suspect_ir::contract::SourceId,
     /// Allocated client method name of the operation called.
     pub operation: String,
     /// Allocated `operations.*` input type name of that operation.
@@ -39,6 +41,62 @@ impl FirstRequest {
         self.render("import { createClient } from './operations.js';\nimport type * as operations from './operations.js';\nimport { JsonNumber } from './json.js';")
     }
 
+    /// A complete program: credentials and the server come from the
+    /// environment, and the answer is printed.
+    pub(crate) fn program(
+        &self,
+        package: &str,
+        operation: &crate::http_protocol::OperationPlan,
+        environment: Option<&crate::credential_env::CredentialEnvPlan>,
+    ) -> Option<String> {
+        use crate::first_request::{CredentialKind, SERVER, credentials, needs_server};
+        let input = self.input.as_deref()?;
+        let argument = if input == "{}" && self.input_optional {
+            ""
+        } else {
+            input
+        };
+        let mut options = String::new();
+        let credentials = credentials(operation, environment)
+            .iter()
+            .map(|credential| {
+                let variable = &credential.variable;
+                let value = match credential.kind {
+                    CredentialKind::Token => format!("process.env.{variable}!"),
+                    CredentialKind::Basic => format!(
+                        "{{ username: process.env.{}!, password: process.env.{variable}! }}",
+                        credential.user_variable()
+                    ),
+                    CredentialKind::Authorization => {
+                        format!("{{ authorization: `Bearer ${{process.env.{variable}}}` }}")
+                    }
+                };
+                format!("{}: {value}", key(&credential.scheme))
+            })
+            .collect::<Vec<_>>();
+        if !credentials.is_empty() {
+            writeln!(options, "  auth: {{ {} }},", credentials.join(", ")).unwrap();
+        }
+        if needs_server(operation) {
+            writeln!(options, "  serverURL: process.env.{SERVER}!,").unwrap();
+        }
+        let options = if options.is_empty() {
+            String::new()
+        } else {
+            format!("{{\n{options}}}")
+        };
+        let numbers = if argument.contains("JsonNumber.") {
+            ", JsonNumber"
+        } else {
+            ""
+        };
+        Some(format!(
+            "import {{ createClient{numbers} }} from {};\n\nconst client = createClient({options});\nconst response = await client.{}({argument});\nconsole.log(response.data);\n",
+            q(package),
+            self.operation
+        ))
+    }
+
     fn render(&self, imports: &str) -> String {
         let parameters = if self.input.is_some() || self.input_optional {
             String::new()
@@ -63,6 +121,7 @@ pub(super) fn emit(
     symbols: &HttpSymbols,
     examples: &ExamplePlan,
     codecs: &CodecPlan,
+    protocol: &crate::http_protocol::ProtocolPlan,
 ) -> (String, Option<FirstRequest>) {
     let definitions = codecs
         .models()
@@ -74,7 +133,7 @@ pub(super) fn emit(
         "/** Executable native values from source-validated examples; origins remain in examples.json. */\nimport * as Codecs from '../model-codecs.js';\nimport type * as Models from '../models.js';\nimport type * as Operations from '../operations.js';\nimport { JsonNumber } from '../json.js';\n\n",
     );
     let mut count = 0;
-    let mut first = None;
+    let mut recipes = Vec::new();
     for (op_index, operation) in operations.iter().enumerate() {
         let entries = examples
             .operations()
@@ -119,7 +178,7 @@ pub(super) fn emit(
             {
                 input.push(format!(
                     "{}: {}",
-                    serde_json::to_string(&parameter.native_name).unwrap(),
+                    key(&parameter.native_name),
                     values[&index]
                 ));
             } else {
@@ -161,19 +220,20 @@ pub(super) fn emit(
         if let Some(input) = &input {
             writeln!(code,"/** Minimal typed native input for {}. */\nexport const input_{op_index}: Operations.{} = {input};\n",crate::typescript::escape_prose(&operation.operation_id),operation.input_type).unwrap();
         }
-        let recipe = FirstRequest {
+        recipes.push(FirstRequest {
+            source: operation.protocol().source().use_site().source().clone(),
             operation: operation.function_name.clone(),
             input_type: operation.input_type.clone(),
             input,
             input_optional: operation.input_optional(),
-        };
-        if first
-            .as_ref()
-            .is_none_or(|first: &FirstRequest| first.input.is_none() && recipe.input.is_some())
-        {
-            first = Some(recipe);
-        }
+        });
     }
+    let ranked = crate::first_request::ranked(protocol, &recipes, |recipe| &recipe.source);
+    let first = ranked
+        .iter()
+        .find(|recipe| recipe.input.is_some())
+        .or(ranked.first())
+        .map(|recipe| (*recipe).clone());
     writeln!(code, "console.log('validated-examples', {count});").unwrap();
     (code, first)
 }
@@ -184,6 +244,13 @@ fn q(value: &str) -> String {
 fn key(value: &str) -> String {
     if value == "__proto__" {
         format!("[{}]", q(value))
+    } else if value
+        .chars()
+        .enumerate()
+        .all(|(index, c)| c.is_ascii_alphabetic() || c == '_' || index > 0 && c.is_ascii_digit())
+        && !value.is_empty()
+    {
+        value.to_owned()
     } else {
         q(value)
     }

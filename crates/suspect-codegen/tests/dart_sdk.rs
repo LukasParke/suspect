@@ -464,15 +464,11 @@ fn native_m2_installed_consumer() {
     {
         let records = server.records.lock().unwrap();
         let request = records.last().unwrap();
-        // The README quickstart is the first planned operation (source
-        // order) whose required inputs all have validated source examples:
-        // listWidgets, with its four example query values.
+        // The README shows the simplest GET that answers with JSON, with only
+        // the inputs it requires.
         assert_eq!(records.len(), 14);
         assert_eq!(request.method, "GET");
-        assert_eq!(
-            request.target,
-            "/api/v1/widgets?tag=x&tags=x&labels=x&limit=1"
-        );
+        assert_eq!(request.target, "/api/v1/widgets");
         assert!(request.body.is_empty());
     }
     native_negative_types(&root);
@@ -626,7 +622,14 @@ fn native_package(plan: &Plan, root: &Path) {
     let readme = std::fs::read_to_string(root.join("dart/README.md")).unwrap();
     for (index, block) in readme.split("```dart\n").skip(1).enumerate() {
         let block = block.split("```").next().unwrap();
-        let source = if block.contains("Future<void> main()") || block.contains("void main()") {
+        let source = if index == 0 && !block.contains("API_SERVER") {
+            // The source has one server, so the first request goes there. Only
+            // this line differs, to call the fixture instead.
+            block.replace(
+                "    transport: IoTransport(),\n",
+                "    transport: IoTransport(),\n    server: Uri.parse(io.Platform.environment['API_SERVER']!),\n",
+            )
+        } else if block.contains("void main()") {
             block.to_owned()
         } else {
             format!(
@@ -985,7 +988,9 @@ fn m2_server(root: &Path) -> LocalServer {
                 &mut stream,
                 200,
                 "Application/JSON; charset=utf-8",
-                if request.target.contains('?') {
+                if request.target.contains('?')
+                    || request.method == "GET" && request.target.ends_with("/widgets")
+                {
                     WIDGET_LIST
                 } else {
                     WIDGET
@@ -1376,15 +1381,10 @@ fn native_five_actual_openrouter_operations() {
     {
         let records = server.records.lock().unwrap();
         let request = records.last().unwrap();
-        // The README quickstart is the first planned operation (source
-        // order) whose required inputs all have validated source examples:
-        // listContainerFiles at the pinned OpenRouter revision.
+        // The README shows the simplest GET that answers with JSON.
         assert_eq!(records.len(), 8);
         assert_eq!(request.method, "GET");
-        assert_eq!(
-            request.target,
-            "/api/v1/containers/sess_abc123/files?limit=100&after=cfile_b3V0L3JlcG9ydC5jc3Y"
-        );
+        assert_eq!(request.target, "/api/v1/credits");
         assert!(request.body.is_empty());
         assert_eq!(
             request.header("authorization"),
@@ -1713,7 +1713,6 @@ fn oas30_nullable_exclusive_bounds_and_reference_siblings_lower_to_native_models
     }
     assert!(!models.contains("Ignored Reference Object sibling"));
     let readme = text("dart/README.md");
-    assert!(readme.contains("generated from OpenAPI 3.0.3"));
     assert!(readme.contains("OpenAPI 3.0 Schema Objects are lowered"));
     assert!(!readme.contains("diagnostics:\nOpenAPI 3.0,"));
 }

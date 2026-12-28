@@ -106,7 +106,7 @@ fn v2_model_admission_retains_patterned_values_and_nullable_carriers() {
             .find(|f| f.path == "dart/example/quickstart.dart")
             .unwrap()
             .content
-            .contains(".scopedEcho(")
+            .contains("await client.")
     );
     // Optional release-evidence comparison. The maintained fixture above is
     // source-driven and works without any prior target/ output.

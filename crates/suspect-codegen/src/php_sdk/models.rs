@@ -764,6 +764,9 @@ fn plan_inner(
 
 fn schema_name(contract: &Contract, id: &SchemaId, operations: &[Operation]) -> String {
     let pointer = id.pointer();
+    if let Some(name) = crate::model_naming::component(pointer) {
+        return pascal(&name);
+    }
     if let Some(tail) = pointer.strip_prefix("/components/schemas/") {
         let (name, rest) = tail.split_once('/').unwrap_or((tail, ""));
         return format!(

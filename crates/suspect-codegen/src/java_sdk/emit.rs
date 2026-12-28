@@ -188,8 +188,7 @@ pub(crate) fn render(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>
             &format!("java -ea -cp target/{artifact}-{version}.jar {package}.SdkExamples"),
         ),
     );
-    let quickstart = super::docs::quickstart(plan);
-    if !quickstart.is_empty() {
+    if let Some((_, quickstart)) = super::docs::quickstart(plan) {
         files.insert("java/examples/GettingStarted.java".into(), quickstart);
     }
     if files.values().map(String::len).sum::<usize>() > 256 * 1024 * 1024 {

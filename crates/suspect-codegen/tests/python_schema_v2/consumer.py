@@ -249,9 +249,8 @@ with httpx.MockTransport(echo) as transport:
         return Client(*args, transport=transport, **kwargs)
     def async_client(*args: Any, **kwargs: Any) -> AsyncClient:
         return AsyncClient(*args, transport=transport, **kwargs)
-    quickstart = guide('quickstart')
-    with patch.object(quickstart, 'Client', sync_client):
-        assert quickstart.first_request('fixture').status == 200
+    with patch.object(sdk, 'Client', sync_client), patch.dict('os.environ', {'API_TOKEN': 'fixture'}):
+        guide('quickstart')
     asynchronous = guide('async_client')
     with patch.object(asynchronous, 'AsyncClient', async_client):
         assert asyncio.run(asynchronous.first_request_async('fixture')).status == 200

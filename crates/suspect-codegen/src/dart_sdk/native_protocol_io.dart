@@ -18,7 +18,7 @@ Future<void> main() async {
     await client.queryKeyCall();await client.cookieKeyCall();await client.headCall();await client.undocumented();
     await client.submitForm(body:SubmitFormBodyFields(name:'form value',tags:const Present(['x','y'])));
     await client.upload(body:UploadBodyFields(file:UploadBodyFieldsFilePart(value:Uint8List.fromList([0,255,13,10]),headers:UploadBodyFieldsFileHeaders(xPart:JsonInteger.parse('1.0'))),title:'real upload'));
-    await client.search(query:SearchParameterN0ApplicationXWwwFormUrlencoded(q:'a b',tags:const Present(['x','y'])));
+    await client.search(query:SearchQueryParameterApplicationXWwwFormUrlencoded(q:'a b',tags:const Present(['x','y'])));
     await client.queryMethod();await client.purge();await client.lowerGet();
     portable.check((await client.lowerGet()).data.message=='chunked','exact custom method handles interim/chunked framing');
     await portable.fails<TimeoutException>(()=>client.lowerGet(timeout:const Duration(milliseconds:60)));

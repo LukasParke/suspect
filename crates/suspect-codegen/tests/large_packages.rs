@@ -153,7 +153,7 @@ fn csharp_models_never_share_a_name_with_an_implicit_using() {
 fn dart_names_a_component_response_with_an_identifier() {
     let files = generate(Backend::DartHttp, 1);
     let models = content(&files, "/models.dart");
-    assert!(models.contains("ResponseOneItem"));
+    assert!(models.contains("OneItemResponse"));
     assert!(!models.contains("class ComponentsResponseone-item"));
 }
 

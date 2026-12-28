@@ -745,7 +745,7 @@ pub fn plan_sdk(
             .parameters()
             .iter()
             .map(|p| {
-                let base = member(p.name());
+                let base = member(&crate::model_naming::spoken(p.name()));
                 let proposed = if members.contains(&base) {
                     format!(
                         "{}{base}",

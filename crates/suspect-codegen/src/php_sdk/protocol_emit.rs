@@ -316,7 +316,16 @@ impl Emitter<'_> {
             writeln!(out, "final class {} {{", op.input).unwrap();
             out.push_str("    /**\n");
             for (name, ty, required) in self.arguments(op, true) {
-                writeln!(out, "     * @param {} ${name}", optional(ty, required)).unwrap();
+                let docs = op.parameters.iter().find(|p| p.name == name).map_or_else(
+                    || "The request body.".into(),
+                    |p| crate::php_sdk::emit::comment_inline(&crate::param_docs::line(&p.wire)),
+                );
+                writeln!(
+                    out,
+                    "     * @param {} ${name} {docs}",
+                    optional(ty, required)
+                )
+                .unwrap();
             }
             out.push_str("     */\n    public function __construct(\n");
             for (name, ty, required) in self.arguments(op, false) {
@@ -969,15 +978,23 @@ impl Emitter<'_> {
         );
     }
     fn readme(&self) -> String {
-        let mut guide = format!(
-            "# {}\n\nPHP 8.3+ typed Composer package generated from the admitted source protocol plan.\n\n```sh\ncomposer install\ncomposer typecheck\nphp examples/codecs.php\nphp examples/quickstart.php\nphp examples/client.php\n```\n\nUse native named constructors, `Absent::Value` for omission, `JsonNumber` for exact values, and `Bytes` for raw data. Explicit credentials use source scheme keys; `BasicCredential`, `ApiKeyCredential` and caller OAuth/OIDC hooks never acquire credentials automatically.\n\nThe client returns declared variants with `body`, `response`, typed `headers`, and source `links`. Actual status controls success/error for range/default declarations. See [native reference](docs/index.html), [source protocol](docs/protocol.json), [native coverage](docs/coverage.json) and [example findings](docs/examples.json).\n",
-            self.plan.config().package_name
-        );
-        guide.push_str("\n## Complete first request\n\nThe executable recipe below uses source-validated values and the actual allocated PHP constructors. Raw bytes and credentials are explicitly labeled application fixtures. A selection without a complete source-compatible recipe reports that fixture obligation. `examples/client.php` contains all available complete calls. For a real call, supply your credential values and use `new CurlTransport()` with a declared server choice (or an explicit override). OAuth/OIDC hooks receive source metadata and permissions; they return an `AuthorizationCredential` and own acquisition/refresh.\n\n```php\n");
-        guide.push_str(&self.quickstart());
-        guide.push_str(r#"
-```
+        let package = &self.plan.config().package_name;
+        let mut guide = crate::first_request::Opening {
+            package,
+            language: "PHP",
+            requires: "PHP 8.3 or newer with cURL",
+            install: format!("```sh\ncomposer require {package}\n```"),
+            fence: "php",
+            example: docs::first_request(self),
+            file: None,
+        }
+        .render(&self.plan.surface.protocol, self.plan.credential_env());
+        guide.push_str("\
+A response has `body`, `headers`, `links` and `response`, which holds the status. A declared error response is thrown as a class of its own.
 
+More examples: `examples/client.php` calls every operation offline, with sample inputs and answers. The [reference](docs/index.html) documents every class.
+");
+        guide.push_str(r#"
 ## Values, presence and errors
 
 Required nullable fields still require a constructor argument. `Absent::Value` omits an optional input; native `null` is an explicit null only where its source codec admits it. Source defaults are guidance, never silently inserted. Model fields are mutable and are validated again before transmission. Source-required constant tags are readonly constructor-initialized fields. String enums use native PHP enum cases.
