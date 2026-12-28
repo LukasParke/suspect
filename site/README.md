@@ -1,6 +1,6 @@
 # suspect.dev
 
-SvelteKit 2 + Svelte 5 documentation and project site for [suspect](../README.md), built from the checked-in repository documentation (`docs/`, `BENCHMARKS.md`, `CHANGELOG.md`) with dual-theme Shiki syntax highlighting and full static prerendering.
+SvelteKit 3 + Svelte 5 documentation and project site for [suspect](../README.md), built from the checked-in repository documentation (`docs/`, `BENCHMARKS.md`, `CHANGELOG.md`) with dual-theme Shiki syntax highlighting and full static prerendering.
 
 ## Development
 

@@ -32,7 +32,7 @@ updates:
     commit-message:
       prefix: chore(deps)
 
-  # Pinned dev tools for codegen tests and the VS Code extension.
+  # Pinned dev tools for codegen tests, the VS Code extension and the site.
   # tools/typescript-floor is omitted on purpose: it pins the TypeScript
   # 5.5.4 support floor, which must not move with releases.
   - package-ecosystem: npm
@@ -41,6 +41,7 @@ updates:
       - /crates/suspect-codegen/tools/typescript-docs
       - /crates/suspect-codegen/tools/typescript-http-bundle
       - /crates/suspect-codegen/tools/yaml-oracle
+      - /site
     schedule:
       interval: weekly
     groups:

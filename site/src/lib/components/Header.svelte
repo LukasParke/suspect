@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import BrandMark from './BrandMark.svelte';
 
 	let {
@@ -38,7 +38,7 @@
 					<a
 						href={item.href}
 						class="nav-link"
-						class:active={item.match($page.url.pathname)}
+						class:active={item.match(page.url.pathname)}
 					>
 						{item.label}
 					</a>
@@ -112,7 +112,7 @@
 				<a
 					href={item.href}
 					class="mobile-link"
-					class:active={item.match($page.url.pathname)}
+					class:active={item.match(page.url.pathname)}
 					onclick={() => (mobileOpen = false)}
 				>
 					{item.label}

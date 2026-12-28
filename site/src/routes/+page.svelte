@@ -1,7 +1,7 @@
 <script lang="ts">
-	import ArchitectureDiagram from '$lib/components/ArchitectureDiagram.svelte';
-	import TerminalDemo from '$lib/components/TerminalDemo.svelte';
-	import { cliData, diagnostics, docsMeta, sdkMatrix } from '$lib/data';
+	import ArchitectureDiagram from '#lib/components/ArchitectureDiagram.svelte';
+	import TerminalDemo from '#lib/components/TerminalDemo.svelte';
+	import { cliData, diagnostics, docsMeta, sdkMatrix } from '#lib/data.ts';
 
 	const installers = [
 		{

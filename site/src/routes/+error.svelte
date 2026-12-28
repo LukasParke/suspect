@@ -1,16 +1,16 @@
 <script lang="ts">
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 </script>
 
 <svelte:head>
-	<title>{$page.status} — suspect.dev</title>
+	<title>{page.status} — suspect.dev</title>
 </svelte:head>
 
 <section class="container err-wrap">
-	<span class="badge badge-err">{$page.status}</span>
+	<span class="badge badge-err">{page.status}</span>
 	<h1>Page not found</h1>
 	<p>
-		The route <code>{$page.url.pathname}</code> does not exist on <code>suspect.dev</code>.
+		The route <code>{page.url.pathname}</code> does not exist on <code>suspect.dev</code>.
 		Press <code>⌘K</code> to search across all docs, diagnostic codes, and CLI commands.
 	</p>
 	<div class="actions">

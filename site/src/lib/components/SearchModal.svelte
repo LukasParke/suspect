@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { cliData, diagnostics, docHref, docsMeta } from '$lib/data';
+	import { cliData, diagnostics, docHref, docsMeta } from '#lib/data.ts';
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
 
