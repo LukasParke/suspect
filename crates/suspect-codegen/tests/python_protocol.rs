@@ -62,7 +62,16 @@ fn readme_snippets(files: &[OutFile], root: &Path) -> PathBuf {
         .find(|file| file.path == "python/README.md")
         .unwrap()
         .content;
-    for (index, block) in readme.split("```python\n").skip(1).enumerate() {
+    // The README's program, and every block of the guide. The README's other
+    // blocks are lines of `examples/errors.py`.
+    let guide = &files
+        .iter()
+        .find(|file| file.path == "python/GUIDE.md")
+        .unwrap()
+        .content;
+    let blocks = readme.split("```python\n").skip(1).take(1);
+    let blocks = blocks.chain(guide.split("```python\n").skip(1));
+    for (index, block) in blocks.enumerate() {
         let snippet = block.split_once("\n```").unwrap().0.to_owned() + "\n";
         assert!(
             files

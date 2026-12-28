@@ -66,7 +66,9 @@ examples/numbers_example.py
 examples/transport.py
 ```
 
-README Python blocks are the exact files included by the Sphinx task pages.
+The README holds the first request (`quickstart.py`) and the lines of `errors.py`
+that handle a failure. The Python blocks of `GUIDE.md` are the exact files
+included by the Sphinx task pages.
 `docs/operations.rst` presents methods, input types, requiredness and status
 classes with links to the native reference. Detailed wire metadata remains in
 `docs/source-bindings.json`. The Sphinx directive imports installed package

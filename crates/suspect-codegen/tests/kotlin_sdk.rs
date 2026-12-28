@@ -1101,14 +1101,14 @@ fn oas30_nullable_exclusive_bounds_and_reference_siblings_lower_natively() {
             .iter()
             .all(|f| !f.content.contains("Ignored Reference Object sibling"))
     );
-    let readme = &files
+    let guide = &files
         .iter()
-        .find(|f| f.path == "kotlin/README.md")
+        .find(|f| f.path == "kotlin/GUIDE.md")
         .unwrap()
         .content;
     assert!(
-        readme.contains("OpenAPI 3.0 Schema Objects are lowered"),
-        "{readme}"
+        guide.contains("OpenAPI 3.0 Schema Objects are lowered"),
+        "{guide}"
     );
 }
 

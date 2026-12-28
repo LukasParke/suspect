@@ -856,6 +856,8 @@ pub(crate) fn reserved_names() -> BTreeSet<String> {
         "Headers",
         "ResponseMetadata",
         "SdkError",
+        "http_status",
+        "describe",
         "TransportError",
         "CodecError",
         "JsonValue",

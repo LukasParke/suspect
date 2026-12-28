@@ -179,6 +179,12 @@ export function isDeclaredApiError(error: unknown, operationSource: ValidationSo
     return typeof error === 'object' && error !== null && apiErrorOperations.get(error) === sourceKey(operationSource);
 }
 
+/** Whether a call failed with an error response that the API description declares, of any operation.
+ * `error.response.status` is the HTTP status. The guard of an operation, such as `isGetPetApiError`, also types the body. */
+export function isApiError(error: unknown): error is DeclaredApiError {
+    return typeof error === 'object' && error !== null && apiErrorOperations.has(error);
+}
+
 /** Accepts only non-API failures created by this runtime for the exact operation. */
 export function isSdkError(error: unknown, operationSource?: ValidationSource): error is SdkError {
     return typeof error === 'object' && error !== null && sdkErrorOperations.has(error) &&

@@ -382,7 +382,7 @@ fn native_artifacts(
     }
     assert!(
         !packed_files.iter().any(|path| !path.starts_with("dist/")
-            && !["README.md", "http.md", "package.json"].contains(path)),
+            && !["API.md", "README.md", "http.md", "package.json"].contains(path)),
         "an application uses none of the rest: {packed_files:?}"
     );
     let tarball = root.join(packed[0]["filename"].as_str().unwrap());
@@ -445,7 +445,7 @@ for (const file of readdirSync(installed, { recursive: true })) {
         let installed = consumer.join("node_modules/@suspect-fixtures/model-codecs");
         for file in &files {
             let relative = file.path.strip_prefix("typescript/").unwrap();
-            if !["README.md", "http.md", "package.json"].contains(&relative) {
+            if !["API.md", "README.md", "http.md", "package.json"].contains(&relative) {
                 continue;
             }
             assert_eq!(
@@ -489,7 +489,19 @@ for (const file of readdirSync(installed, { recursive: true })) {
                 format!("{example}\n{ambient}"),
             )
             .unwrap();
+            let mut programs = vec!["consumer.ts", "readme-example.ts"];
             if http {
+                let failure = content(&files, "typescript/README.md")
+                    .split("```ts\n")
+                    .map(|block| block.split("\n```").next().unwrap())
+                    .find(|block| block.contains("catch (error)"))
+                    .expect("the README handles a failed call");
+                std::fs::write(
+                    consumer.join("readme-failure.ts"),
+                    format!("import {{ createClient }} from '@suspect-fixtures/model-codecs';\ndeclare const client: ReturnType<typeof createClient>;\n{failure}\n"),
+                )
+                .unwrap();
+                programs.push("readme-failure.ts");
                 std::fs::write(
                     consumer.join("first-request.ts"),
                     content(&files, "typescript/examples/first-request.ts")
@@ -520,9 +532,8 @@ for (const file of readdirSync(installed, { recursive: true })) {
                         "out",
                         "--pretty",
                         "false",
-                        "consumer.ts",
-                        "readme-example.ts",
-                    ]),
+                    ])
+                    .args(programs),
             );
             checked(tools.node().current_dir(&consumer).arg("out/consumer.js"));
             // The first request of an HTTP client calls the real server, so it

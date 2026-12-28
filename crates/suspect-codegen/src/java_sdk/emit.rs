@@ -191,6 +191,8 @@ pub(crate) fn render(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>
 </project>
 "#));
     files.insert("java/README.md".into(), super::docs::readme(plan));
+    files.insert("java/GUIDE.md".into(), super::docs::guide(plan));
+    files.insert("java/API.md".into(), super::docs::index(plan));
     files.insert("java/docs/api.md".into(), super::docs::reference(plan));
     files.insert(
         "java/docs/examples.md".into(),
@@ -199,8 +201,15 @@ pub(crate) fn render(plan: &SdkPlan) -> Result<Vec<OutFile>, Vec<HttpDiagnostic>
             &format!("java -ea -cp target/{artifact}-{version}.jar {package}.SdkExamples"),
         ),
     );
-    if let Some((_, quickstart)) = super::docs::quickstart(plan) {
-        files.insert("java/examples/GettingStarted.java".into(), quickstart);
+    if let Some(example) = super::docs::quickstart(plan) {
+        files.insert(
+            "java/examples/GettingStarted.java".into(),
+            example.program,
+        );
+        files.insert(
+            "java/examples/HandleErrors.java".into(),
+            example.failure_program,
+        );
     }
     if files.values().map(String::len).sum::<usize>() > 256 * 1024 * 1024 {
         return Err(vec![super::plan_diag(

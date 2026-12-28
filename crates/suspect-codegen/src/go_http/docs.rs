@@ -127,6 +127,8 @@ fn symbols(plan: &HttpPlan) -> Vec<Symbol> {
                 "SDKError.Unwrap",
                 "SDKError.Format",
                 "SDKError.ResourceLimited",
+                "APIError",
+                "APIError.StatusCode",
                 "APIResponse",
                 "APIResponse.Close",
             ][..],
@@ -1095,10 +1097,18 @@ pub(super) fn artifacts(plan: &HttpPlan, package: &PackageConfig) -> Vec<OutFile
     ]
     .into_iter()
     .chain(
-        super::native_examples::quickstart(plan, package).map(|(_, content)| OutFile {
-            path: "go/examples/quickstart/main.go".into(),
-            content,
-        }),
+        super::native_examples::quickstart(plan, package)
+            .into_iter()
+            .flat_map(|example| {
+                [
+                    ("quickstart", example.program),
+                    ("errors", example.failure_program),
+                ]
+            })
+            .map(|(name, content)| OutFile {
+                path: format!("go/examples/{name}/main.go"),
+                content,
+            }),
     )
     .chain(api_files)
     .chain(operation_files)

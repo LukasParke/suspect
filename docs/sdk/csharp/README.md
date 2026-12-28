@@ -46,10 +46,10 @@ objects. A single successful response has a concrete result with typed `Data`,
 `Metadata` and actual `Status`. Source status/media alternatives use closed nested
 classes. Public API exceptions expose the source-typed error body.
 
-The generated README includes a complete source-bound first-request function with
-native constructors, explicit credentials, cancellation, timeout and public typed
-error handling. The identical `examples/Quickstart.cs` runs against an **installed
-NuGet package**. Byte recipes are explicitly labeled native fixtures.
+The generated README includes a complete first request, which is also the project
+`examples/quickstart`, and the same program with its failures handled, in
+`examples/errors`. `examples/Quickstart.cs` adds cancellation and a timeout, and
+runs against an **installed NuGet package**. Byte recipes are explicitly labeled native fixtures.
 
 ## Implemented protocol families
 

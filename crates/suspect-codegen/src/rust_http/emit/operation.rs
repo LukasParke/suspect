@@ -124,6 +124,10 @@ pub(super) fn emit(plan: &HttpPlan, op: &PlannedOperation, crate_name: &str) -> 
         .iter()
         .flat_map(|r| r.variants.iter().filter(|v| v.error))
         .collect::<Vec<_>>();
+    let statuses = errors
+        .iter()
+        .map(|v| format!("Self::{}(response)=>response.status,", v.name))
+        .collect::<String>();
     if errors.is_empty() {
         code.push_str("let _=f;match *self{} ");
     } else {
@@ -134,7 +138,7 @@ pub(super) fn emit(plan: &HttpPlan, op: &PlannedOperation, crate_name: &str) -> 
         }
         code.push('}');
     }
-    code.push_str(&format!("}}}}\nimpl std::error::Error for {api_error} {{}}\n/// Boxed native API alternatives or a source-linked SDK failure.\n#[derive(Debug)]\npub enum {error}{{Api(std::boxed::Box<{api_error}>),Sdk(std::boxed::Box<crate::http::SdkError>)}}\nimpl std::convert::From<crate::http::SdkError> for {error}{{fn from(error:crate::http::SdkError)->Self{{Self::Sdk(std::boxed::Box::new(error))}}}}\nimpl std::fmt::Display for {error}{{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{{match self{{Self::Api(e)=>std::fmt::Display::fmt(e,f),Self::Sdk(e)=>std::fmt::Display::fmt(e,f)}}}}}}\nimpl std::error::Error for {error}{{fn source(&self)->std::option::Option<&(dyn std::error::Error+'static)>{{match self{{Self::Api(e)=>std::option::Option::Some(e.as_ref()),Self::Sdk(e)=>std::option::Option::Some(e.as_ref())}}}}}}\n"));
+    code.push_str(&format!("}}}}\nimpl {api_error} {{\n    /// The HTTP status the server answered with.\n    #[must_use]\n    pub fn status(&self)->u16{{match {}{{{statuses}}}}}\n}}\nimpl std::error::Error for {api_error} {{}}\n/// Boxed native API alternatives or a source-linked SDK failure.\n#[derive(Debug)]\npub enum {error}{{Api(std::boxed::Box<{api_error}>),Sdk(std::boxed::Box<crate::http::SdkError>)}}\nimpl std::convert::From<crate::http::SdkError> for {error}{{fn from(error:crate::http::SdkError)->Self{{Self::Sdk(std::boxed::Box::new(error))}}}}\nimpl {error}{{\n    /// The HTTP status, when the server answered.\n    #[must_use]\n    pub fn status(&self)->std::option::Option<u16>{{match self{{Self::Api(e)=>std::option::Option::Some(e.status()),Self::Sdk(e)=>e.status}}}}\n}}\nimpl std::fmt::Display for {error}{{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{{match self{{Self::Api(e)=>std::fmt::Display::fmt(e,f),Self::Sdk(e)=>std::fmt::Display::fmt(e,f)}}}}}}\nimpl std::error::Error for {error}{{fn source(&self)->std::option::Option<&(dyn std::error::Error+'static)>{{match self{{Self::Api(e)=>std::option::Option::Some(e.as_ref()),Self::Sdk(e)=>std::option::Option::Some(e.as_ref())}}}}}}\n",if statuses.is_empty(){"*self"}else{"self"}));
     code.push_str(&descriptors::operation(plan, op));
     let bound = if streams(op) {
         " where T::Body:'static"

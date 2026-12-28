@@ -68,7 +68,8 @@ injectable interface for controlled execution.
   are discarded, and protected-operation failures remain secret-free.
 
 Configured packages add `lib/openrouter/credential_env.rb` and
-`lib/openrouter/credential-env.json`, an entrypoint require and a README section.
+`lib/openrouter/credential-env.json` and an entrypoint require, and the README
+lists the variables.
 The runtime uses a private `Internal::CredentialEnvConstructor` module with
 private binding/sentinel constants. It adds only the already-reserved
 `initialize` method, so source operations such as `snapshot` and `env_bindings`

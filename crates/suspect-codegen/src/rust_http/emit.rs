@@ -232,6 +232,14 @@ pub(super) fn package(plan: &HttpPlan, package: &PackageConfig, crate_name: &str
         "rust/examples/validated.rs".into(),
         docs::validated_examples(plan, crate_name),
     );
+    if let Some(example) = docs::first_request(plan, crate_name) {
+        files.insert("rust/examples/quickstart.rs".into(), example.program);
+        files.insert("rust/examples/errors.rs".into(), example.failure_program);
+        // The programs use Tokio's `main`, which the library itself doesn't.
+        files.get_mut("rust/Cargo.toml").expect("package manifest").push_str(
+            "\n[[example]]\nname = \"quickstart\"\nrequired-features = [\"reqwest-rustls\"]\n\n[[example]]\nname = \"errors\"\nrequired-features = [\"reqwest-rustls\"]\n\n[dev-dependencies]\ntokio = { version = \"1\", features = [\"macros\", \"rt-multi-thread\"] }\n",
+        );
+    }
     let operations = plan
         .operations
         .iter()

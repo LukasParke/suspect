@@ -386,7 +386,7 @@ fn installed_gem_uses_effective_physical_document_server_bases() {
     checked(
         command()
             .arg(ruby_home().join("bin/gem"))
-            .args(["install", "--local", "--no-document"])
+            .args(["install", "--local", "--no-user-install", "--no-document"])
             .arg(out.join("ruby/ruby-document-server-gate-0.1.0.gem"))
             .env("GEM_HOME", out.join("installed"))
             .env(

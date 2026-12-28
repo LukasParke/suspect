@@ -42,7 +42,7 @@ pub(super) fn package(plan: &SdkPlan) -> Vec<OutFile> {
         "require-dev":{"phpstan/phpstan":"2.2.13"},"config":{"allow-plugins":false},"archive":{"exclude":["/vendor","/build","/composer.lock","/docs","/examples","/phpstan.neon"]},"scripts":{"typecheck":"phpstan analyse --no-progress"}})).unwrap()));
     // Composer installs the archive that git makes, so only what a consumer uses is in it.
     put(".gitattributes","/docs export-ignore\n/examples export-ignore\n/phpstan.neon export-ignore\n/.gitattributes export-ignore\n".into());
-    put("phpstan.neon","parameters:\n    level: max\n    phpVersion: 80300\n    treatPhpDocTypesAsCertain: false\n    paths: [src, examples]\n    tmpDir: build/phpstan\n".into());
+    put("phpstan.neon","parameters:\n    level: max\n    phpVersion: 80300\n    treatPhpDocTypesAsCertain: false\n    paths: [src, examples]\n    tmpDir: build/phpstan\n    ignoreErrors:\n        # vendor/ is there after `composer install`.\n        - {identifier: require.fileNotFound, reportUnmatched: false}\n        # An operation may declare no error; the example shows how to handle one.\n        - {identifier: catch.neverThrown, path: examples/*, reportUnmatched: false}\n".into());
     put(
         "docs/protocol.json",
         format!(
@@ -55,11 +55,16 @@ pub(super) fn package(plan: &SdkPlan) -> Vec<OutFile> {
         crate::http_examples::manifest(&plan.core.examples),
     );
     put("README.md", context.readme());
+    put(crate::first_request::GUIDE, context.guide());
+    put(crate::first_request::INDEX, context.index());
     put("docs/index.html", context.reference());
     put("docs/coverage.json", context.coverage());
     put("examples/codecs.php", context.examples());
     put("examples/client.php", docs::quickstart(&context, true));
     put("examples/quickstart.php", context.quickstart());
+    if let Some(example) = docs::first_request(&context) {
+        put("examples/errors.php", example.failure_program);
+    }
     files.sort_by(|a, b| a.path.cmp(&b.path));
     files
 }
@@ -981,27 +986,64 @@ impl Emitter<'_> {
     }
     fn readme(&self) -> String {
         let package = &self.plan.config().package_name;
-        let mut guide = crate::first_request::Opening {
+        crate::first_request::Readme {
             package,
             language: "PHP",
             requires: "PHP 8.3 or newer with cURL",
             install: format!("```sh\ncomposer require {package}\n```"),
             fence: "php",
             example: docs::first_request(self),
-            file: None,
+            files: [None, Some("examples/errors.php")],
+            client: "Use one client for many calls. The package has no dependencies.".into(),
             parameters: format!(
                 "$options = new ClientOptions(parameters: {});",
                 super::super::client_parameters::literal(
                     &crate::http_protocol::client_parameters::shown(&self.plan.surface.protocol)
                 )
             ),
+            from_environment: "`Client::fromEnv()`",
+            credentials: "To pass credentials yourself, give `new Credentials(['name' => value])` to `new Client`, with the name that the API description uses. A string is a bearer token; the other kinds are `ApiKeyCredential`, `BasicCredential` and `AuthorizationCredential`.".into(),
+            errors: ["an `ApiError`", "an `SdkError`"],
+            behaviour: "\
+- A response has `body`, `headers`, `links` and `response`, which holds the status.
+- Each declared error response is a class of its own below `ApiError`, with the decoded body in `body`.
+- An optional input is `Absent::Value` unless you pass one, and an absent one isn't sent. `null` sends JSON null where the API allows it.
+- `JsonNumber` and `JsonInteger` keep every digit of a number.
+- `RequestOptions` changes the timeout or the kind of credentials for one call, and takes a `CancellationToken`.
+- `ClientOptions` selects a server from the API description with `serverIndex`, or replaces it with `serverUrl`.
+- An event stream is an `ItemStream`: use `foreach`, and `close()` it when you keep it longer.
+- The client keeps no cookies and doesn't follow redirects.
+- Requests, responses and stream items have size limits. Client options can lower them."
+                .into(),
+            timeout: "A call may take 30 seconds, with its retries and the whole body or stream. `ClientOptions::$timeoutMilliseconds` replaces this.".into(),
+            retries: self.plan.retries.guide("maxRetries"),
+            reference: "\
+- [GUIDE.md](GUIDE.md): values, credentials, servers, forms, streams and limits in detail
+- [docs/index.html](docs/index.html): every operation and class
+- `examples/client.php` calls every operation offline, with sample inputs and answers"
+                .into(),
         }
-        .render(&self.plan.surface.protocol, self.plan.credential_env());
-        guide.push_str("\
-A response has `body`, `headers`, `links` and `response`, which holds the status. A declared error response is thrown as a class of its own.
-
-More examples: `examples/client.php` calls every operation offline, with sample inputs and answers. The [reference](docs/index.html) documents every class.
-");
+        .render(&self.plan.surface.protocol, self.plan.credential_env())
+    }
+    fn index(&self) -> String {
+        use crate::first_request::Call;
+        crate::first_request::index(
+            &self.plan.config().package_name,
+            self.plan.operations().iter().map(|op| {
+                let parameters = op.parameters.iter().filter(|p| p.wire.required());
+                let call = Call {
+                    name: op.method.clone(),
+                    required: parameters
+                        .map(|p| p.name.clone())
+                        .chain(op.body_required.then(|| "body".to_owned()))
+                        .collect(),
+                };
+                (&op.wire, call)
+            }),
+        )
+    }
+    fn guide(&self) -> String {
+        let mut guide = String::new();
         guide.push_str(r#"
 ## Values, presence and errors
 
@@ -1033,15 +1075,7 @@ OAS 3.2 SSE items are parsed envelopes: `data` stays a string, repeated data lin
 
 Per-call settings only lower generated ceilings. Whole-call deadlines include preparation and item consumption. Redirects, cookie persistence, pagination loops, token acquisition and JSON-inside-SSE inference are never added.
 "#);
-        guide.push_str("
-## Timeouts and retries
-
-A call may take 30 seconds, with its retries and the whole body or stream. `ClientOptions::$timeoutMilliseconds` replaces this.
-
-");
-        guide.push_str(&self.plan.retries.guide("maxRetries"));
         guide.push_str(r#"
-
 A transport sends once. A failed connection is an `SdkError` of the kind `transport` without a response, or any other `Exception`.
 
 ## Source examples and interpretation
@@ -1083,7 +1117,7 @@ Standard generation has no compatibility profiles. `LegacyBinaryStringV1` is an 
                 guide.push_str("\n`getCredits` is an explicitly chosen management-key operation; the factory does not infer key privileges or switch operation modes.\n");
             }
         }
-        guide
+        crate::first_request::guide(&config.package_name, &guide)
     }
     fn reference(&self) -> String {
         let mut out = String::from(

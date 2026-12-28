@@ -38,7 +38,7 @@ pub fn not_in_gem(path: &str) -> bool {
     !["lib/", "sig/", "examples/"]
         .iter()
         .any(|directory| path.starts_with(directory))
-        && !["README.md", "OPERATIONS.md", "RUNTIME.md"].contains(&path)
+        && !["API.md", "README.md", "OPERATIONS.md", "RUNTIME.md"].contains(&path)
 }
 
 /// Files of a generated PHP package that its Composer archive leaves out.
@@ -50,5 +50,5 @@ pub fn not_in_archive(path: &str) -> bool {
 
 /// Files of a generated TypeScript package that its npm package leaves out.
 pub fn not_in_npm(path: &str) -> bool {
-    !["package.json", "README.md", "http.md"].contains(&path)
+    !["package.json", "API.md", "README.md", "http.md"].contains(&path)
 }

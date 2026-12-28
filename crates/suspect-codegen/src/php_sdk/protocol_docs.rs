@@ -435,7 +435,7 @@ fn arguments(context: &Emitter<'_>, op: &Operation) -> Option<Vec<String>> {
 /// printed.
 pub(super) fn first_request<'a>(
     context: &Emitter<'a>,
-) -> Option<(&'a wire::OperationPlan, String)> {
+) -> Option<crate::first_request::Example<'a>> {
     use crate::first_request::{
         CredentialKind, SERVER, answer, bearer, credentials, needs_server, ranked,
     };
@@ -508,14 +508,10 @@ pub(super) fn first_request<'a>(
     } else {
         "$response->response->status"
     };
-    let code = format!(
-        "$client = {client};\n$response = $client->{}({input});\necho {answer}, PHP_EOL;\n",
-        op.method
-    );
-    let names = classes(&code);
-    let names = names.iter().map(String::as_str).collect::<Vec<_>>();
-    Some((
-        &op.wire,
+    let program = |body: &str| {
+        let code = format!("$client = {client};\n{body}");
+        let names = classes(&code);
+        let names = names.iter().map(String::as_str).collect::<Vec<_>>();
         format!(
             "<?php\ndeclare(strict_types=1);\n\nuse {}\\{};\n\nrequire \"vendor/autoload.php\";\n\n{code}",
             plan.config().namespace,
@@ -523,8 +519,29 @@ pub(super) fn first_request<'a>(
                 [name] => (*name).to_owned(),
                 names => format!("{{{}}}", names.join(", ")),
             }
+        )
+    };
+    let call = format!(
+        "$response = $client->{}({input});\necho {answer}, PHP_EOL;\n",
+        op.method
+    );
+    let indented = call
+        .lines()
+        .map(|line| format!("    {line}\n"))
+        .collect::<String>();
+    let failure = format!(
+        "try {{\n{indented}}} catch (ApiError $error) {{\n    echo \"HTTP \", $error->status, PHP_EOL;\n}} catch (SdkError $error) {{\n    echo $error->kind, \": \", $error->getMessage(), PHP_EOL;\n}}\n"
+    );
+    Some(crate::first_request::Example {
+        operation: &op.wire,
+        program: program(&call),
+        failure_program: program(&failure),
+        // Without these names in scope PHP matches no error, and says nothing.
+        failure: format!(
+            "use {}\\{{ApiError, SdkError}};\n\n{failure}",
+            plan.config().namespace
         ),
-    ))
+    })
 }
 
 /// The class names that PHP code uses, for its `use` statement. The code quotes

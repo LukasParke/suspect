@@ -370,19 +370,29 @@ pub(super) fn render(plan: &SdkPlan) -> Vec<OutFile> {
             ),
         );
     }
-    let mut files=vec![file("README.md",readme(plan)+&super::credential_env::guide(plan)),file("docs/index.html",html),file("docs/reference.json",crate::shared_json::evidence(&reference)),
+    let mut files=vec![file("README.md",readme(plan)),file("GUIDE.md",guide(plan)),file("API.md",index(plan)),file("docs/index.html",html),file("docs/reference.json",crate::shared_json::evidence(&reference)),
         file("http-manifest.json",crate::shared_json::evidence(&json!({"format":"suspect-csharp-http-v2","package":{"name":plan.config.name,"version":plan.config.version,"namespace":ns,"targetFramework":"net8.0"},"capabilities":plan.protocol.capabilities(),"operations":operations,"credentials":plan.credential_bindings.iter().map(|c|json!({"key":c.key,"property":c.property_name,"type":c.native_type,"requirement":c.requirement})).collect::<Vec<_>>()}))),
         file("examples/examples.json",http_examples::manifest(&plan.examples)),file("examples/README.md",http_examples::markdown(&plan.examples,"dotnet run --project examples/Examples.csproj --no-restore")),
-        file("examples/Examples.csproj",format!("<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType><LangVersion>12.0</LangVersion><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><TreatWarningsAsErrors>true</TreatWarningsAsErrors><DefaultItemExcludes>$(DefaultItemExcludes);quickstart/**</DefaultItemExcludes></PropertyGroup><ItemGroup><ProjectReference Include=\"../Suspect.csproj\" Condition=\"Exists('../Suspect.csproj')\" /><PackageReference Include=\"{}\" Version=\"[{}]\" Condition=\"!Exists('../Suspect.csproj')\" /></ItemGroup></Project>",xml(&plan.config.name),xml(&plan.config.version))),file("examples/Program.cs",program),file("examples/Quickstart.cs",quickstart),
+        file("examples/Examples.csproj",format!("<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType><LangVersion>12.0</LangVersion><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><TreatWarningsAsErrors>true</TreatWarningsAsErrors><DefaultItemExcludes>$(DefaultItemExcludes);quickstart/**;errors/**</DefaultItemExcludes></PropertyGroup><ItemGroup><ProjectReference Include=\"../Suspect.csproj\" Condition=\"Exists('../Suspect.csproj')\" /><PackageReference Include=\"{}\" Version=\"[{}]\" Condition=\"!Exists('../Suspect.csproj')\" /></ItemGroup></Project>",xml(&plan.config.name),xml(&plan.config.version))),file("examples/Program.cs",program),file("examples/Quickstart.cs",quickstart),
         file("examples/native-fixtures.json",json!({"format":"suspect-csharp-native-fixtures-v1","binary":{"origin":"explicit-native-fixture","bytes":[0,255,42],"policy":"truncate to declared byte limit; never JSON null"},"credentials":{"origin":"application-owned sample fixture","token":"example-token"}}).to_string())
     ]
     .into_iter()
     .chain(symbol_files)
     .collect::<Vec<_>>();
-    if let Some((_, program)) = first_request(plan) {
-        files.push(file("examples/quickstart/Program.cs", program));
+    let example = first_request(plan);
+    for (name, program) in example.iter().flat_map(|example| {
+        [
+            ("Quickstart", &example.program),
+            ("Errors", &example.failure_program),
+        ]
+    }) {
+        let folder = name.to_lowercase();
         files.push(file(
-            "examples/quickstart/Quickstart.csproj",
+            &format!("examples/{folder}/Program.cs"),
+            program.clone(),
+        ));
+        files.push(file(
+            &format!("examples/{folder}/{name}.csproj"),
             format!(
                 "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <TargetFramework>net8.0</TargetFramework>\n    <Nullable>enable</Nullable>\n    <ImplicitUsings>enable</ImplicitUsings>\n  </PropertyGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"../../Suspect.csproj\" Condition=\"Exists('../../Suspect.csproj')\" />\n    <PackageReference Include=\"{}\" Version=\"{}\" Condition=\"!Exists('../../Suspect.csproj')\" />\n  </ItemGroup>\n</Project>\n",
                 xml(&plan.config.name),
@@ -421,7 +431,7 @@ fn symbol_section(s: &Value) -> String {
 
 /// The operation of the first request and a complete program that calls it, in
 /// the top-level statements of a new console project.
-fn first_request(plan: &SdkPlan) -> Option<(&p::OperationPlan, String)> {
+fn first_request(plan: &SdkPlan) -> Option<crate::first_request::Example<'_>> {
     use crate::first_request::{CredentialKind, SERVER, credentials, needs_server, ranked};
     let (op, input) = ranked(&plan.protocol, &plan.operations, |op| &op.source)
         .into_iter()
@@ -519,34 +529,89 @@ fn first_request(plan: &SdkPlan) -> Option<(&p::OperationPlan, String)> {
         || "result.Status".to_owned(),
         |codec| format!("Encoding.UTF8.GetString(Codecs.Encode{codec}(result.Data))"),
     );
-    Some((
-        &op.wire,
-        format!(
-            "{usings}\nusing var client = {client};\nawait using var result = await client.{}({input});\nConsole.WriteLine({answer});\n",
-            op.method_name
-        ),
-    ))
+    let program = |body: &str| format!("{usings}\nusing var client = {client};\n{body}");
+    let call = format!(
+        "await using var result = await client.{}({input});\nConsole.WriteLine({answer});\n",
+        op.method_name
+    );
+    let indented = call
+        .lines()
+        .map(|line| format!("    {line}\n"))
+        .collect::<String>();
+    let failure = format!(
+        "try\n{{\n{indented}}}\ncatch (ApiException error)\n{{\n    Console.Error.WriteLine($\"HTTP {{error.Response?.Status}}\");\n}}\ncatch (SdkException error)\n{{\n    Console.Error.WriteLine($\"{{error.Kind}}: {{error.Message}}\");\n}}\n"
+    );
+    Some(crate::first_request::Example {
+        operation: &op.wire,
+        program: program(&call),
+        failure_program: program(&failure),
+        failure,
+    })
 }
 fn readme(plan: &SdkPlan) -> String {
-    crate::first_request::Opening {
+    crate::first_request::Readme {
         package: &plan.config.name,
         language: "C#",
         requires: ".NET 8 or newer",
         install: format!("```sh\ndotnet add package {}\n```", plan.config.name),
         fence: "csharp",
         example: first_request(plan),
-        file: Some("examples/quickstart/Program.cs"),
+        files: [
+            Some("examples/quickstart/Program.cs"),
+            Some("examples/errors/Program.cs"),
+        ],
+        client: "Every type and method has XML documentation, so the editor shows it as you type. Use one client for many calls. The package has no dependencies.".into(),
         parameters: format!(
             "var options = new ClientOptions {{ Parameters = {} }};",
             super::client_parameters::literal(&p::client_parameters::shown(&plan.protocol))
         ),
+        from_environment: "`Client.FromEnvironment()`",
+        credentials: "To pass credentials yourself, give `Credentials` to `new Client(credentials, options)`; it has a property for each one that the API declares.".into(),
+        errors: ["an `ApiException`", "an `SdkException`"],
+        behaviour: "\
+- When an operation can succeed in only one way, `result.Data` is the answer. Otherwise the result is a class hierarchy: use a `switch`.
+- Each declared error response is a class of its own below `ApiException`, with the decoded body in `Data`.
+- Every method takes a `CancellationToken`. A cancelled call throws `OperationCanceledException`.
+- `Optional<T>` is empty unless you set it, and an empty one isn't sent. `Optional<T?>.Present(null)` sends JSON null.
+- `RequestOptions` changes the server, the timeout or the kind of credentials for one call.
+- An event stream is an `HttpStream<T>`: use `await foreach`. Dispose the result if you don't read it.
+- The client keeps no cookies, and doesn't follow redirects or use a proxy from the environment. Pass your own `HttpClient` to change that.
+- Requests, responses and stream items have size limits. Client options can lower them."
+            .into(),
+        timeout: "A call may take 30 seconds, with its retries and the whole body or stream. `ClientOptions.Timeout` replaces this.".into(),
+        retries: plan.retries.guide("MaxRetries"),
+        reference: "\
+- [GUIDE.md](GUIDE.md): credentials, servers, values, forms, streams and limits in detail
+- `docs/index.html`: every operation and type
+- [examples/README.md](examples/README.md): example values and where they come from"
+            .into(),
     }
     .render(&plan.protocol, plan.credential_env())
-        + "Every type and method has XML documentation, so the editor shows it as you type. The same reference is in `docs/index.html`.\n\n"
-        + "## Credentials and servers\n\nCredentials are source-allocated properties. Bearer strings, `BasicCredential`, header/query/cookie API keys and `AuthorizationProvider` hooks attach only to a selected source security alternative. `RequestOptions.SecurityAlternative` chooses an OR alternative explicitly; otherwise the first complete alternative is used. AND requirements must all be supplied. Scopes/roles and OAuth/OIDC URLs are metadata passed to hooks. Hooks return `AuthorizationValue` with an explicit scheme: the SDK never discovers, acquires or refreshes tokens or infers bearer types. Basic is an explicit ASCII wire profile.\n\n`ClientOptions` and `RequestOptions` support `ServerUrl`, source `ServerIndex`, `ServerVariables` and `DocumentUrl`. Relative servers in local files require an explicit HTTP(S) document base. Unknown variables, invalid enums and malformed URLs fail before sending. `Client.Operations` exposes source server metadata.\n\n## Native data and response dispatch\n\n`Optional<T>` defaults to absent; `Optional<T?>.Present(null)` is present JSON null. `JsonNumber`/`JsonInteger` preserve tokens and mathematical values. Use generated `Codecs`; encoding validates all current mutable values. Sealed union arms validate both their payload and their parent.\n\nSingle-success operations return a direct result. Status ranges/defaults preserve the actual status and success classification. Exact status beats range then default; media is chosen only inside that response. Concrete media beats type wildcards then `*/*`, with matching declared parameters breaking ties. No sniffing or fallback to a less-specific status occurs.\n\nBody alternatives are sealed native classes. JSON, UTF-8 text, `byte[]`, named form/multipart records, and `HttpNoContent` are distinct. HEAD/1xx/204/304 suppress body decoding; missing response content retains bounded bytes. Required typed headers are checked; Links remain inert `ResponseLinkInfo` metadata. Wildcard request media require a concrete Content-Type and cannot bypass a more-specific schema.\n\n## Parts and streaming\n\nNamed multipart records use native part values and explicit filename/media/typed header properties. Filenames are bounded ASCII metadata, never filesystem reads. Form/part structural requiredness, extras and cardinalities are checked separately from item codecs. Binary bytes never enter a JSON validator as null. Streamed multipart and undefined inverse styled response groupings are declined.\n\nA sequential response's `Data` contains `HttpStream<T>` (or a typed media arm containing it). Use `await foreach` and dispose the result or stream if it is never enumerated. Early iteration disposal closes the response. JSON lines validate each actual JSON item. OAS 3.2 SSE validates the HTML-framed event envelope; `data` stays a string, ids persist, multiline data is joined and numeric retry is metadata. No JSON-in-data, `[DONE]`, retry, reconnection or pagination behavior is inferred.\n\n## Failure and lifetime policy\n\nTask methods accept `CancellationToken` and `RequestOptions`. Cancellation remains `OperationCanceledException`; whole-call timeout is `SdkErrorKind.Timeout`, including response streaming. `SdkException` distinguishes request/auth/transport/response/resource failures. Declared API error classes expose source-typed `Data`. Captures are bounded copies excluded from default exception formatting.\n\nThe default HttpClient disables cookies, redirects, proxy discovery, decompression and drain-after-close. Injected clients remain caller-owned and must have empty DefaultRequestHeaders; their handler policies are explicitly application-controlled.\n\n## Timeouts and retries\n\nA call may take 30 seconds, with its retries and the whole body or stream. `ClientOptions.Timeout` replaces this.\n\n"
-        + &plan.retries.guide("MaxRetries")
-        + "\n\n## Limits\n\nDefault ceilings: 32 MiB body/total stream/part, 1 MiB item, 64 KiB headers, 4096-byte capture, 30-second whole-call lifetime, 128 JSON/conversion depth, 4096-byte number operands and finite shared validation/conversion work. Options may lower transport limits. Cleanup preserves primary failures; late completion after cancellation is observed and disposed.\n"
+}
+fn guide(plan: &SdkPlan) -> String {
+    let sections = String::from("## Credentials and servers\n\nCredentials are source-allocated properties. Bearer strings, `BasicCredential`, header/query/cookie API keys and `AuthorizationProvider` hooks attach only to a selected source security alternative. `RequestOptions.SecurityAlternative` chooses an OR alternative explicitly; otherwise the first complete alternative is used. AND requirements must all be supplied. Scopes/roles and OAuth/OIDC URLs are metadata passed to hooks. Hooks return `AuthorizationValue` with an explicit scheme: the SDK never discovers, acquires or refreshes tokens or infers bearer types. Basic is an explicit ASCII wire profile.\n\n`ClientOptions` and `RequestOptions` support `ServerUrl`, source `ServerIndex`, `ServerVariables` and `DocumentUrl`. Relative servers in local files require an explicit HTTP(S) document base. Unknown variables, invalid enums and malformed URLs fail before sending. `Client.Operations` exposes source server metadata.\n\n## Native data and response dispatch\n\n`Optional<T>` defaults to absent; `Optional<T?>.Present(null)` is present JSON null. `JsonNumber`/`JsonInteger` preserve tokens and mathematical values. Use generated `Codecs`; encoding validates all current mutable values. Sealed union arms validate both their payload and their parent.\n\nSingle-success operations return a direct result. Status ranges/defaults preserve the actual status and success classification. Exact status beats range then default; media is chosen only inside that response. Concrete media beats type wildcards then `*/*`, with matching declared parameters breaking ties. No sniffing or fallback to a less-specific status occurs.\n\nBody alternatives are sealed native classes. JSON, UTF-8 text, `byte[]`, named form/multipart records, and `HttpNoContent` are distinct. HEAD/1xx/204/304 suppress body decoding; missing response content retains bounded bytes. Required typed headers are checked; Links remain inert `ResponseLinkInfo` metadata. Wildcard request media require a concrete Content-Type and cannot bypass a more-specific schema.\n\n## Parts and streaming\n\nNamed multipart records use native part values and explicit filename/media/typed header properties. Filenames are bounded ASCII metadata, never filesystem reads. Form/part structural requiredness, extras and cardinalities are checked separately from item codecs. Binary bytes never enter a JSON validator as null. Streamed multipart and undefined inverse styled response groupings are declined.\n\nA sequential response's `Data` contains `HttpStream<T>` (or a typed media arm containing it). Use `await foreach` and dispose the result or stream if it is never enumerated. Early iteration disposal closes the response. JSON lines validate each actual JSON item. OAS 3.2 SSE validates the HTML-framed event envelope; `data` stays a string, ids persist, multiline data is joined and numeric retry is metadata. No JSON-in-data, `[DONE]`, retry, reconnection or pagination behavior is inferred.\n\n## Failure and lifetime policy\n\nTask methods accept `CancellationToken` and `RequestOptions`. Cancellation remains `OperationCanceledException`; whole-call timeout is `SdkErrorKind.Timeout`, including response streaming. `SdkException` distinguishes request/auth/transport/response/resource failures. Declared API error classes expose source-typed `Data`. Captures are bounded copies excluded from default exception formatting.\n\nThe default HttpClient disables cookies, redirects, proxy discovery, decompression and drain-after-close. Injected clients remain caller-owned and must have empty DefaultRequestHeaders; their handler policies are explicitly application-controlled.\n\n")
+        + "## Limits\n\nDefault ceilings: 32 MiB body/total stream/part, 1 MiB item, 64 KiB headers, 4096-byte capture, 30-second whole-call lifetime, 128 JSON/conversion depth, 4096-byte number operands and finite shared validation/conversion work. Options may lower transport limits. Cleanup preserves primary failures; late completion after cancellation is observed and disposed.\n"
         + "\n## Finite positional multipart\n\nOrdered native records expose `Item1`, `Item2`, … and a typed `Items` list when the source permits a tail. Optional prefix values default to absent; later values cannot skip a missing earlier slot. `minItems`, `maxItems`, closed tails and false-prefix barriers are checked before transport. JSON/text item codecs and raw byte policies remain separate. Positional MIME retains source Content-Disposition headers and permits absent/headerless parts where their declared media allows them. Undefined positional RFC6570 name expansion is a located refusal.\n" + scoped_guide(plan) + "\n## Physical document server bases\n\nRelative servers resolve against ServerInfo.DocumentUrl, the effective physical retrieval document containing the declaration. An implicit default belongs to the entry document; an explicit empty override belongs to its declaring document. Requested redirect aliases and logical ResourceInfo addresses remain separate metadata. Local files require an explicit HTTP(S) DocumentUrl override. ServerInfo.ResolveUrl uses the same RFC 3986 resolver as native requests, preserving encoded dots, slashes and path case. Literal dot segments are removed without decoding percent escapes.\n\nClient/per-call ServerUrl overrides are absolute; DocumentUrl explicitly overrides only relative resolution. OAuth/OIDC hooks receive the selected CredentialContext.ServerUrl and EffectiveServer base classification; their raw endpoint strings are not rebased to logical resource names or fetched by the SDK.\n"
+        + &super::credential_env::guide(plan);
+    crate::first_request::guide(&plan.config.name, &sections)
+}
+fn index(plan: &SdkPlan) -> String {
+    use crate::first_request::Call;
+    crate::first_request::index(
+        &plan.config.name,
+        plan.operations.iter().map(|op| {
+            let parameters = op.parameters.iter().filter(|p| p.required);
+            let body = op.body.iter().filter(|body| body.required);
+            let call = Call {
+                name: op.method_name.clone(),
+                required: parameters
+                    .map(|p| p.property_name.clone())
+                    .chain(body.map(|_| "body".to_owned()))
+                    .collect(),
+            };
+            (&op.wire, call)
+        }),
+    )
 }
 fn scoped_guide(plan: &SdkPlan) -> &'static str {
     if plan.program.version == suspect_schema::OwnedProgram::V3_VERSION {

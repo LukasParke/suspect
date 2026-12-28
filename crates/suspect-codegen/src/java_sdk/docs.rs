@@ -599,7 +599,7 @@ pub(crate) fn coverage(plan: &SdkPlan) -> String {
 /// The operation of the first request and a complete program that calls it:
 /// credentials and the server come from the environment, and the answer is
 /// printed.
-pub(crate) fn quickstart(plan: &SdkPlan) -> Option<(&wire::OperationPlan, String)> {
+pub(crate) fn quickstart(plan: &SdkPlan) -> Option<crate::first_request::Example<'_>> {
     use crate::first_request::{CredentialKind, SERVER, credentials, needs_server, ranked};
     let op = ranked(plan.protocol(), plan.operations(), |op| {
         op.wire.source().use_site().source()
@@ -674,13 +674,37 @@ pub(crate) fn quickstart(plan: &SdkPlan) -> Option<(&wire::OperationPlan, String
             || "response.status()".to_owned(),
             |symbol| format!("{}.encode(response.data())", symbol.name()),
         );
-    Some((
-        &op.wire,
+    let program = |class: &str, about: &str, run: &str| {
         format!(
-            "import {package}.*;\nimport static {package}.JsonRuntime.*;\nimport static {package}.{api}.*;\n\n/** The first request from the README. */\npublic final class GettingStarted {{\n    private GettingStarted() {{}}\n\n    /** Create a client and call it. @param args unused */\n    public static void main(String[] args) {{\n{setup}        try (var client = {client}) {{\n            run(client);\n        }}\n    }}\n\n    /** Call the API and print the answer. @param client client */\n    public static void run({api} client) {{\n        try (var response = client.{}({input})) {{\n            System.out.println({answer});\n        }}\n    }}\n}}\n",
-            op.method_name
+            "import {package}.*;\nimport static {package}.JsonRuntime.*;\nimport static {package}.{api}.*;\n\n/** {about} */\npublic final class {class} {{\n    private {class}() {{}}\n\n    /** Create a client and call it. @param args unused */\n    public static void main(String[] args) {{\n{setup}        try (var client = {client}) {{\n            run(client);\n        }}\n    }}\n\n    /** Call the API and print the answer. @param client client */\n    public static void run({api} client) {{\n{run}    }}\n}}\n"
+        )
+    };
+    let call = format!(
+        "try (var response = client.{}({input})) {{\n    System.out.println({answer});\n}}",
+        op.method_name
+    );
+    let failure = format!(
+        "{call} catch (SdkException error) {{\n    // The status is 0 when the server didn't answer.\n    if (error.status() != 0) System.err.println(\"HTTP \" + error.status());\n    else System.err.println(error.getMessage());\n}}\n"
+    );
+    let indented = |code: &str| {
+        code.lines()
+            .map(|line| format!("        {line}\n"))
+            .collect::<String>()
+    };
+    Some(crate::first_request::Example {
+        operation: &op.wire,
+        program: program(
+            "GettingStarted",
+            "The first request from the README.",
+            &indented(&call),
         ),
-    ))
+        failure_program: program(
+            "HandleErrors",
+            "The failures of a call, from the README.",
+            &indented(&failure),
+        ),
+        failure,
+    })
 }
 fn example_input<'a>(plan: &'a SdkPlan, op: &super::http::JavaOperation) -> Option<&'a str> {
     plan.native_examples()
@@ -694,7 +718,7 @@ pub(crate) fn readme(plan: &SdkPlan) -> String {
     let artifact = &plan.maven().artifact_id;
     let version = &plan.package().version;
     let group = plan.maven_group_id();
-    let mut text = crate::first_request::Opening {
+    crate::first_request::Readme {
         package: &format!("{group}:{artifact}"),
         language: "Java",
         requires: &format!("Java {} or newer", plan.maven().java_release),
@@ -703,14 +727,45 @@ pub(crate) fn readme(plan: &SdkPlan) -> String {
         ),
         fence: "java",
         example: quickstart(plan),
-        file: Some("examples/GettingStarted.java"),
+        files: [
+            Some("examples/GettingStarted.java"),
+            Some("examples/HandleErrors.java"),
+        ],
+        client: "Use one client for many calls; closing it releases its connections. The package has no dependencies.".into(),
         parameters: format!(
             "var options = HttpRuntime.Options.builder()\n    .parameters({})\n    .build();",
             super::client_parameters::literal(&client_parameters::shown(plan.protocol()))
         ),
+        from_environment: &format!("`{api}.fromEnv()`"),
+        credentials: format!("To pass credentials yourself, give options to `new {api}(options)`: the builder has `credential(name, token)`, `apiKey(name, key)`, `basic(name, user, password)` and `authorization(name, provider)`, with the name that the API description uses."),
+        errors: [
+            "the exception class of that response, an `SdkException` of the kind `api`",
+            "an `SdkException` of another `kind()`",
+        ],
+        behaviour: "\
+- Each operation has a method that waits and one that returns a `CompletableFuture`. `future.cancel(true)` or interrupting the thread cancels the call.
+- When an operation can succeed in only one way, `response.data()` is the answer. Otherwise the result is a sealed interface: use a `switch`.
+- Inputs and models come from builders. An optional value that you leave out isn't sent; `Presence` tells a missing value from null.
+- Models are immutable. Numbers are exact: `JsonNumber` and `JsonInteger` keep every digit.
+- `RequestOptions` changes the server, the timeout, the retries or the kind of credentials for one call.
+- An event stream is an `EventStream`: iterate over it, and close it when you stop early.
+- The client keeps no cookies, and doesn't follow redirects or use a proxy from the environment. Pass your own `HttpClient` to change that.
+- Requests, responses and stream items have size limits. Client options can lower them."
+            .into(),
+        timeout: "A call may take 30 seconds, with its retries and the whole body or stream. `timeout` on the options or on `RequestOptions` replaces this.".into(),
+        retries: plan.retries.guide("maxRetries")
+            + "\n\nJava's own `HttpClient` may also open a new connection for a `GET` whose connection closed before any answer, whatever `maxRetries` says.",
+        reference: "\
+- [GUIDE.md](GUIDE.md): values, exact numbers, transports, servers, forms and streams in detail
+- [docs/api.md](docs/api.md): every operation with an example and its responses; the Javadoc has every class
+- [docs/examples.md](docs/examples.md): example values and where they come from"
+            .into(),
     }
-    .render(plan.protocol(), plan.credential_env());
-    text.push_str("The package has no dependencies. Use one client for many calls; closing it releases its connections.\n\n");
+    .render(plan.protocol(), plan.credential_env())
+}
+pub(crate) fn guide(plan: &SdkPlan) -> String {
+    let api = &plan.package().api_name;
+    let mut text = String::new();
     if let Some(policy) = plan.credential_env() {
         text.push_str(&include_str!("readme-credential-env.md").replace("{client}", api));
         text.push_str("\nConfigured source bindings (variable names only):\n\n| Source scheme | Runtime variable | Attachment |\n| --- | --- | --- |\n");
@@ -728,9 +783,31 @@ pub(crate) fn readme(plan: &SdkPlan) -> String {
         }
         text.push('\n');
     }
-    text.push_str(&include_str!("readme-runtime.md").replace("{{retries}}", &plan.retries.guide("maxRetries")));
-    text
+    text.push_str(include_str!("readme-runtime.md"));
+    crate::first_request::guide(
+        &format!("{}:{}", plan.maven_group_id(), plan.maven().artifact_id),
+        &text,
+    )
 }
+pub(crate) fn index(plan: &SdkPlan) -> String {
+    use crate::first_request::Call;
+    crate::first_request::index(
+        &format!("{}:{}", plan.maven_group_id(), plan.maven().artifact_id),
+        plan.operations().iter().map(|op| {
+            let parameters = op.parameters.iter().filter(|p| p.required);
+            let body = op.body.iter().filter(|body| body.required);
+            let call = Call {
+                name: op.method_name.clone(),
+                required: parameters
+                    .map(|p| p.native_name.clone())
+                    .chain(body.map(|_| "body".to_owned()))
+                    .collect(),
+            };
+            (&op.wire, call)
+        }),
+    )
+}
+
 pub(crate) fn reference(plan: &SdkPlan) -> String {
     let mut out = String::from(
         "# Source-bound Java operations\n\nNative Javadoc is built by `mvn package`. All source annotations, server/security choices, response headers and links are retained in `protocol-program.json`.\n\n",

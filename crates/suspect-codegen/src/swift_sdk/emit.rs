@@ -860,11 +860,20 @@ fn docs(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
         coverage["validatedAggregates"] = json!(aggregates);
     }
     let first = super::protocol_examples::first_request(plan, module);
-    let snippet = first.as_ref().map(|(_, program)| OutFile {
-        path: "Snippets/Quickstart.swift".into(),
-        content: program.clone(),
-    });
-    let mut readme = crate::first_request::Opening {
+    let snippets = first
+        .iter()
+        .flat_map(|example| {
+            [
+                ("Quickstart", example.program.clone()),
+                ("Errors", example.failure_program.clone()),
+            ]
+        })
+        .map(|(name, content)| OutFile {
+            path: format!("Snippets/{name}.swift"),
+            content,
+        })
+        .collect::<Vec<_>>();
+    let readme = crate::first_request::Readme {
         package: &package.name,
         language: "Swift",
         requires: "Swift 6 on macOS 13, iOS 16, tvOS 16, watchOS 9 or Linux",
@@ -875,22 +884,35 @@ fn docs(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
         ),
         fence: "swift",
         example: first,
-        file: Some("Snippets/Quickstart.swift"),
+        files: [
+            Some("Snippets/Quickstart.swift"),
+            Some("Snippets/Errors.swift"),
+        ],
+        client: "In the package, `swift run Quickstart` runs it. Use one client for many calls; it is `Sendable`.".into(),
         parameters: format!(
             "let options = ClientOptions(parameters: {})",
             super::client_parameters::literal(
                 &crate::http_protocol::client_parameters::shown(&plan.protocol)
             )
         ),
+        from_environment: "`Client.fromEnvironment()`",
+        credentials: "To pass credentials yourself, give `Credentials` to `Client`; it has a property for each one that the API declares.".into(),
+        errors: ["an `APIError`", "an `SDKError`"],
+        behaviour: "\
+- An input whose fields are all optional can be left out: `try await client.operation()`.
+- When an operation can succeed in only one way, the result has `data`, `status` and `headers`; otherwise it is an enum of the declared answers.
+- Each operation has an error enum with a case for every declared error response, which holds the decoded body.
+- Cancelling the task cancels the call, which then throws `CancellationError`.
+- An event stream is an `AsyncSequence`: `for try await item in result.data`.
+- `ClientOptions` selects a server from the API description, or replaces it with `serverURL`.
+- The client keeps no cookies or cache and doesn't follow redirects.
+- Requests, responses and stream items have size limits. Client options can lower them."
+            .into(),
+        timeout: "A call may take 30 seconds, with its retries and the whole body. `timeout` in `ClientOptions` or `RequestOptions` replaces this.".into(),
+        retries: plan.retries.guide("maxRetries"),
+        reference: format!("- The DocC catalog in `Sources/{module}/{module}.docc` has a guide, every operation and every model. Xcode builds it with Product > Build Documentation."),
     }
     .render(&plan.protocol, plan.credential_env.as_ref());
-    if snippet.is_some() {
-        readme.push_str("Run it with `swift run Quickstart`.\n\n");
-    }
-    let _ = write!(
-        readme,
-        "## Documentation\n\nThe DocC catalog in `Sources/{module}/{module}.docc` has a guide, every operation and every model. Xcode builds it with Product > Build Documentation.\n"
-    );
     vec![
         OutFile {
             path: format!("Sources/{module}/{module}.docc/{module}.md"),
@@ -916,9 +938,13 @@ fn docs(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
             path: "README.md".into(),
             content: readme,
         },
+        OutFile {
+            path: crate::first_request::INDEX.into(),
+            content: index(plan, package),
+        },
     ]
     .into_iter()
-    .chain(snippet)
+    .chain(snippets)
     .chain(
         operation_articles
             .into_iter()
@@ -929,6 +955,25 @@ fn docs(plan: &SdkPlan, package: &PackageConfig) -> Vec<OutFile> {
             }),
     )
     .collect()
+}
+
+fn index(plan: &SdkPlan, package: &PackageConfig) -> String {
+    use crate::first_request::Call;
+    crate::first_request::index(
+        &package.name,
+        plan.operations.iter().map(|op| {
+            let parameters = op.parameters.iter().filter(|p| p.wire.required());
+            let body = op.body.iter().filter(|body| body.wire.required());
+            let call = Call {
+                name: op.method_name.clone(),
+                required: parameters
+                    .map(|p| p.field_name.clone())
+                    .chain(body.map(|_| "body".to_owned()))
+                    .collect(),
+            };
+            (&op.wire, call)
+        }),
+    )
 }
 
 #[cfg(test)]

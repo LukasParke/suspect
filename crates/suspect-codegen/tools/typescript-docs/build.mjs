@@ -402,7 +402,7 @@ if (httpImplemented) {
   const plannedCodecs = new Map(manifest.codecs.map((codec) => [codec.model, codec.name]));
   const clientOptions = one(ReflectionKind.Interface, "ClientOptions");
   const credentialLiterals = (clientOptions.extendedTypes ?? []).flatMap((type) => literals(type));
-  const permittedFunctions = new Set(["createClient", "isSdkError", ...httpManifest.operations.flatMap((operation) => [operation.export, operation.errorGuard])]);
+  const permittedFunctions = new Set(["createClient", "isApiError", "isSdkError", ...httpManifest.operations.flatMap((operation) => [operation.export, operation.errorGuard])]);
   for (const fn of functions) assert.ok(permittedFunctions.has(fn.name), `Unmanifested public operation function ${fn.name}`);
   for (const name of permittedFunctions) assert.equal(functions.filter((fn) => fn.name === name).length, 1, `Missing/ambiguous public operation function ${name}`);
   for (const operation of httpManifest.operations) {

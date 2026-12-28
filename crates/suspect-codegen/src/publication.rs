@@ -254,12 +254,17 @@ pub(crate) fn apply(backend: Backend, version: &str, about: &Publication, files:
                 (
                     "publish = false\ndescription = \"Experimental source-selected OpenAPI models and validated codecs\"\n",
                     format!(
-                        "description = {}\nlicense = {}\nauthors = [{}]\nrepository = {}\nhomepage = {}\nkeywords = [{}]\n",
+                        "description = {}\nlicense = {}\nauthors = [{}]\nrepository = {}\n{}keywords = [{}]\n",
                         quoted(description),
                         quoted(license),
                         list(about.authors.iter().map(|author| quoted(author.trim()))),
                         quoted(repository),
-                        quoted(homepage),
+                        // Cargo warns about a homepage that is the repository.
+                        if homepage == repository {
+                            String::new()
+                        } else {
+                            format!("homepage = {}\n", quoted(homepage))
+                        },
                         // crates.io takes no more than five.
                         list(keywords().take(5))
                     ),
@@ -434,6 +439,37 @@ pub(crate) fn apply(backend: Backend, version: &str, about: &Publication, files:
         );
         file.content = file.content.replacen(old, &new, 1);
     }
+    // PyPI, NuGet and dartdoc show the README without the files next to it.
+    if matches!(backend.name(), "python-http" | "csharp-http" | "dart-http")
+        && let Some(readme) = files
+            .iter_mut()
+            .find(|file| file.path.ends_with("/README.md") && file.path.matches('/').count() == 1)
+    {
+        for name in [crate::first_request::INDEX, crate::first_request::GUIDE] {
+            let link = format!("[{name}]({name})");
+            readme.content = readme.content.replace(&format!("`{name}`"), &link);
+        }
+        readme.content = absolute_links(&readme.content, &format!("{repository}/blob/HEAD/"));
+    }
+}
+
+/// Markdown whose links to files of the package lead to `base` instead.
+fn absolute_links(markdown: &str, base: &str) -> String {
+    let mut parts = markdown.split("](");
+    let mut text = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        text.push_str("](");
+        let target = part.split(')').next().unwrap_or_default();
+        let file = target.contains('.')
+            && target
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'/'));
+        if file {
+            text.push_str(base);
+        }
+        text.push_str(part);
+    }
+    text
 }
 
 fn is_single(license: &str) -> bool {
@@ -466,6 +502,17 @@ mod tests {
             homepage: None,
             keywords: vec!["widgets".into()],
         }
+    }
+
+    #[test]
+    fn only_links_to_files_become_absolute() {
+        assert_eq!(
+            absolute_links(
+                "[a](API.md) `x[0](1)` [b](https://b.test/) [c](#c) [d](docs/d.rst)",
+                "https://x.test/blob/HEAD/"
+            ),
+            "[a](https://x.test/blob/HEAD/API.md) `x[0](1)` [b](https://b.test/) [c](#c) [d](https://x.test/blob/HEAD/docs/d.rst)"
+        );
     }
 
     #[test]
